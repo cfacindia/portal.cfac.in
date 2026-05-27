@@ -1,0 +1,283 @@
+"use client";
+import React, { useState, useEffect } from 'react';
+
+export default function SchoolStudentEnrollment() {
+    const [school, setSchool] = useState(null);
+    const [availableCourses, setAvailableCourses] = useState([]);
+    
+    const [loading, setLoading] = useState(false);
+    const [message, setMessage] = useState({ text: '', type: '' });
+
+    // Files state
+    const [photoFile, setPhotoFile] = useState(null);
+    const [ageProofFile, setAgeProofFile] = useState(null);
+
+    // Generate a quick random password in the background, but don't show it to the admin
+    const generatePassword = () => Math.random().toString(36).slice(-8).toUpperCase();
+
+    const [formData, setFormData] = useState({
+        name: '', email: '', contact_phone: '', gender: '', dob: '', 
+        father_name: '', mother_name: '', father_occupation: '', mother_occupation: '', 
+        address: '', age_proof_type: 'Aadhaar Card', selected_course: '', password: generatePassword()
+    });
+
+    useEffect(() => {
+        const stored = localStorage.getItem('cfac_school_admin');
+        if (!stored) {
+            window.location.href = '/school-portal/login';
+            return;
+        }
+        const parsedSchool = JSON.parse(stored);
+        setSchool(parsedSchool);
+        
+        // Fetch LIVE school data to get the authorized courses
+        fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+            .then(res => res.json())
+            .then(liveSchool => {
+                let courses = [];
+                if (liveSchool && liveSchool.courses_offered) {
+                    let raw = liveSchool.courses_offered;
+                    // Smart Unwrapper
+                    while (typeof raw === 'string') {
+                        try { raw = JSON.parse(raw); } catch(e) { break; }
+                    }
+                    // Auto-Healer for burst arrays
+                    if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && item.length === 1)) {
+                        try { raw = JSON.parse(raw.join('')); } catch(e) {}
+                    }
+                    if (Array.isArray(raw)) {
+                        courses = raw.filter(c => typeof c === 'string' && c.length > 2);
+                    }
+                }
+                setAvailableCourses(courses);
+            })
+            .catch(err => console.error("Failed to load live courses.", err));
+
+    }, []);
+
+    const handleInputChange = (e) => {
+        setFormData({ ...formData, [e.target.name]: e.target.value });
+    };
+
+    const handleFileChange = (e, type) => {
+        const file = e.target.files[0];
+        if (file && file.size > 5 * 1024 * 1024) {
+            alert("File size must be less than 5MB");
+            e.target.value = null;
+            return;
+        }
+        if (type === 'photo') setPhotoFile(file);
+        if (type === 'age_proof') setAgeProofFile(file);
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        if (!formData.selected_course) {
+            setMessage({ text: 'Please select a course.', type: 'error' });
+            return;
+        }
+
+        setLoading(true);
+        setMessage({ text: '', type: '' });
+
+        // Extract Stream and Class Grade from the selected course string
+        let stream = 'General';
+        let class_grade = formData.selected_course;
+        if (formData.selected_course.includes(' - ')) {
+            const parts = formData.selected_course.split(' - ');
+            stream = parts[0].trim();
+            class_grade = parts[1].trim();
+        }
+
+        const submitData = new FormData();
+        submitData.append('school_code', school.code); // Locked to logged-in school
+        
+        submitData.append('enrollment_status', 'Pending'); 
+        
+        submitData.append('stream', stream);
+        submitData.append('class_grade', class_grade);
+        
+        // Append all text fields
+        Object.keys(formData).forEach(key => {
+            if (key !== 'selected_course') {
+                submitData.append(key, formData[key]);
+            }
+        });
+
+        // Append files
+        if (photoFile) submitData.append('photo', photoFile);
+        if (ageProofFile) submitData.append('age_proof', ageProofFile);
+
+        try {
+            const res = await fetch('https://cfac.in/api/students', {
+                method: 'POST',
+                body: submitData 
+            });
+            
+            const data = await res.json();
+            
+            if (res.ok) {
+                setMessage({ text: `Success! Application submitted for CFAC Verification. [Ref: ${data.reference_no}]`, type: 'success' });
+                // Reset form and regenerate a new background password for the next entry
+                setFormData({
+                    name: '', email: '', contact_phone: '', gender: '', dob: '', 
+                    father_name: '', mother_name: '', father_occupation: '', mother_occupation: '', 
+                    address: '', age_proof_type: 'Aadhaar Card', selected_course: '', password: generatePassword()
+                });
+                setPhotoFile(null);
+                setAgeProofFile(null);
+                document.getElementById('photo-upload').value = '';
+                document.getElementById('age-proof-upload').value = '';
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            } else {
+                setMessage({ text: data.error || 'Failed to register student.', type: 'error' });
+            }
+        } catch (error) {
+            setMessage({ text: 'Network Error. Please try again.', type: 'error' });
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    if (!school) return <div className="py-20 text-center text-blue-600 font-bold animate-pulse">Loading Enrollment Engine...</div>;
+
+    return (
+        <div className="max-w-4xl mx-auto space-y-6 animate-fade-in font-sans pb-12">
+            
+            <div className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 relative overflow-hidden">
+                <div className="absolute top-0 right-0 w-64 h-64 bg-blue-50 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3 opacity-60"></div>
+                <div className="relative z-10">
+                    <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
+                        <span className="text-3xl">📝</span> Direct Student Enrollment
+                    </h2>
+                    <p className="text-slate-500 font-medium mt-1">Submit new student applications for <span className="font-bold text-blue-600">{school.name}</span>.</p>
+                </div>
+            </div>
+
+            {message.text && (
+                <div className={`p-4 rounded-xl font-bold text-center shadow-sm border ${message.type === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
+                    {message.text}
+                </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
+                
+                {/* Section 1: Academic Details */}
+                <div className="p-6 md:p-8 border-b border-slate-100 bg-slate-50/50">
+                    <h3 className="text-sm font-black text-blue-600 uppercase tracking-widest mb-6">Academic Selection</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label className="text-xs font-bold text-slate-500 uppercase">Target Institute</label>
+                            <div className="w-full mt-1 p-3.5 bg-slate-100 border border-slate-200 rounded-xl font-black text-slate-700 cursor-not-allowed">
+                                {school.name} ({school.code})
+                            </div>
+                        </div>
+                        <div>
+                            <label className="text-xs font-bold text-slate-500 uppercase">Select Course / Grade <span className="text-red-500">*</span></label>
+                            <select required name="selected_course" value={formData.selected_course} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold text-slate-800 shadow-sm">
+                                <option value="">-- Choose Authorized Course --</option>
+                                {availableCourses.map(course => (
+                                    <option key={course} value={course}>{course}</option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Section 2: Personal Details */}
+                <div className="p-6 md:p-8 border-b border-slate-100">
+                    <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-6">Student Information</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className="md:col-span-2">
+                            <label className="text-xs font-bold text-slate-500 uppercase">Full Name <span className="text-red-500">*</span></label>
+                            <input required type="text" name="name" value={formData.name} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold" placeholder="e.g. John Doe" />
+                        </div>
+                        <div>
+                            <label className="text-xs font-bold text-slate-500 uppercase">Date of Birth <span className="text-red-500">*</span></label>
+                            <input required type="date" name="dob" value={formData.dob} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold text-slate-700" />
+                        </div>
+                        <div>
+                            <label className="text-xs font-bold text-slate-500 uppercase">Gender <span className="text-red-500">*</span></label>
+                            <select required name="gender" value={formData.gender} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold text-slate-700">
+                                <option value="">Select</option>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label className="text-xs font-bold text-slate-500 uppercase">Contact Phone <span className="text-red-500">*</span></label>
+                            <input required type="tel" name="contact_phone" value={formData.contact_phone} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold" placeholder="10-digit number" />
+                        </div>
+                        <div>
+                            <label className="text-xs font-bold text-slate-500 uppercase">Email Address (Optional)</label>
+                            <input type="email" name="email" value={formData.email} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold" placeholder="Used for receipts & notices" />
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="text-xs font-bold text-slate-500 uppercase">Full Residential Address <span className="text-red-500">*</span></label>
+                            <textarea required name="address" rows="2" value={formData.address} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold resize-none"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Section 3: Parent Details */}
+                <div className="p-6 md:p-8 border-b border-slate-100 bg-slate-50/50">
+                    <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-6">Parent / Guardian Information</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label className="text-xs font-bold text-slate-500 uppercase">Father's Name</label>
+                            <input type="text" name="father_name" value={formData.father_name} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" />
+                        </div>
+                        <div>
+                            <label className="text-xs font-bold text-slate-500 uppercase">Father's Occupation</label>
+                            <input type="text" name="father_occupation" value={formData.father_occupation} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" />
+                        </div>
+                        <div>
+                            <label className="text-xs font-bold text-slate-500 uppercase">Mother's Name</label>
+                            <input type="text" name="mother_name" value={formData.mother_name} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" />
+                        </div>
+                        <div>
+                            <label className="text-xs font-bold text-slate-500 uppercase">Mother's Occupation</label>
+                            <input type="text" name="mother_occupation" value={formData.mother_occupation} onChange={handleInputChange} className="w-full mt-1 p-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" />
+                        </div>
+                    </div>
+                </div>
+
+                {/* Section 4: Documents (Security section removed) */}
+                <div className="p-6 md:p-8">
+                    <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-6">Required Documents</h3>
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-4">
+                        {/* Photo Upload */}
+                        <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200">
+                            <label className="text-xs font-black text-slate-700 uppercase block mb-3">Student Passport Photo</label>
+                            <input id="photo-upload" type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'photo')} className="w-full text-sm text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-black file:bg-blue-100 file:text-blue-700 hover:file:bg-blue-200 cursor-pointer" />
+                        </div>
+
+                        {/* Age Proof Upload */}
+                        <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200">
+                            <div className="flex gap-4 mb-3">
+                                <label className="text-xs font-black text-slate-700 uppercase leading-loose">Age Proof Document</label>
+                                <select name="age_proof_type" value={formData.age_proof_type} onChange={handleInputChange} className="text-xs p-1.5 border border-slate-300 rounded font-bold outline-none flex-1">
+                                    <option value="Aadhaar Card">Aadhaar Card</option>
+                                    <option value="Birth Certificate">Birth Certificate</option>
+                                    <option value="School ID">School ID</option>
+                                </select>
+                            </div>
+                            <input id="age-proof-upload" type="file" accept="image/*,.pdf" onChange={(e) => handleFileChange(e, 'age_proof')} className="w-full text-sm text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-black file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300 cursor-pointer" />
+                        </div>
+                    </div>
+                     <div className="bg-amber-50 p-4 rounded-xl border border-amber-200 text-amber-700 text-sm font-bold text-center mt-6">
+                        ⚠️ Note: The Student Portal Password will be visible in your Registry only after CFAC HQ verifies and approves this application.
+                    </div>
+                </div>
+
+                <div className="p-6 md:p-8 border-t border-slate-100 bg-slate-50 flex justify-end">
+                    <button type="submit" disabled={loading} className="w-full md:w-auto bg-blue-600 hover:bg-blue-700 text-white font-black px-12 py-4 rounded-xl shadow-lg transition-transform hover:-translate-y-0.5 disabled:opacity-50 text-lg flex items-center justify-center gap-3">
+                        {loading ? 'Processing...' : <><span>📝</span> Submit for CFAC Verification</>}
+                    </button>
+                </div>
+            </form>
+        </div>
+    );
+}

@@ -1,0 +1,129 @@
+"use client";
+import React, { useState, useEffect } from 'react';
+
+export default function StudentDownloadHub() {
+  const [files, setFiles] = useState([]);
+  const [schoolName, setSchoolName] = useState('Your School');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+      const stored = localStorage.getItem('cfac_student');
+      if (stored) {
+          const parsed = JSON.parse(stored);
+          fetchSchoolName(parsed.school_code);
+          syncAndFetchDownloads(parsed);
+      } else { 
+          setLoading(false); 
+      }
+  }, []);
+
+  const fetchSchoolName = async (code) => {
+      try {
+          const res = await fetch(`https://cfac.in/api/schools/code/${code}`);
+          if (res.ok) { const data = await res.json(); setSchoolName(data.name); }
+      } catch (e) {}
+  };
+
+  // THE FIX: Self-Healing Sync
+  const syncAndFetchDownloads = async (parsed) => {
+      try {
+          let myStream = parsed.stream || '';
+          let myCourse = parsed.class_grade || '';
+
+          // If they logged in before the update and have no stream saved, fix it silently!
+          if (!myStream || !myCourse) {
+              const studRes = await fetch('https://cfac.in/api/students');
+              if (studRes.ok) {
+                  const allStudents = await studRes.json();
+                  const me = allStudents.find(s => s.registration_no === parsed.registration_no);
+                  if (me) {
+                      myStream = me.stream || '';
+                      myCourse = me.class_grade || '';
+                      
+                      // Save it back to localStorage so it never has to do this again
+                      parsed.stream = myStream;
+                      parsed.class_grade = myCourse;
+                      localStorage.setItem('cfac_student', JSON.stringify(parsed));
+                  }
+              }
+          }
+
+          // Fetch the targeted downloads based on the verified DNA
+          const url = `https://cfac.in/api/downloads/student?school_code=${parsed.school_code}&stream=${encodeURIComponent(myStream)}&course=${encodeURIComponent(myCourse)}`;
+          const res = await fetch(url);
+          if (res.ok) setFiles(await res.json());
+
+      } catch (err) {
+          console.error("Failed to fetch targeted downloads", err);
+      } finally {
+          setLoading(false);
+      }
+  };
+
+  if (loading) return <div className="flex justify-center items-center h-64 text-blue-600 font-bold animate-pulse text-lg">Loading Your Study Materials...</div>;
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-8 animate-fade-in pb-12 font-sans">
+      
+      <div className="bg-gradient-to-r from-blue-900 to-indigo-900 rounded-3xl p-8 md:p-10 shadow-xl text-white relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-64 h-64 bg-white opacity-5 rounded-full transform translate-x-1/3 -translate-y-1/3"></div>
+          <div className="relative z-10">
+              <h2 className="text-3xl font-black tracking-tight">Resource Download Center</h2>
+              <p className="text-blue-200 mt-2 font-medium text-lg">Access specific study materials curated for your course.</p>
+          </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {files.length === 0 ? (
+              <div className="col-span-full bg-white rounded-3xl p-16 text-center border border-gray-100 shadow-sm">
+                  <div className="text-5xl mb-4">📂</div>
+                  <h3 className="text-2xl font-bold text-gray-800">No resources available</h3>
+                  <p className="text-gray-500 mt-2">The administration has not uploaded any documents for your specific course yet.</p>
+              </div>
+          ) : files.map(file => {
+              const downloadUrl = `https://cfac.in/api${file.file_path}`;
+              
+              // =========================================================================
+              // THE MAGIC TWEAK: Checks for "School" (Ghostwrite) OR the real school name
+              // =========================================================================
+              const isLocal = file.publisher === 'School' || file.publisher === schoolName;
+              const publisherText = isLocal ? schoolName : (file.publisher || 'CFAC, New Delhi');
+              const publisherIcon = isLocal ? '🏫' : '🏛️';
+              
+              let tCourses = ['ALL'];
+              try { tCourses = JSON.parse(file.target_course); } catch(e){}
+              const isSpecific = !tCourses.includes('ALL');
+
+              return (
+                  <div key={file.id} className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 hover:shadow-lg transition-all duration-300 flex flex-col h-full group hover:-translate-y-1">
+                      
+                      <div className="flex items-start justify-between mb-5">
+                          <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">
+                              {file.file_name.toLowerCase().includes('.pdf') ? '📕' : '📄'}
+                          </div>
+                          <div className="flex flex-col items-end gap-1">
+                              <span className="text-[10px] font-black text-gray-500 bg-gray-50 px-3 py-1.5 rounded-lg uppercase tracking-widest border border-gray-100">{file.category}</span>
+                              {isSpecific && <span className="text-[9px] font-black text-emerald-600 bg-emerald-50 px-2 py-1 rounded uppercase tracking-widest border border-emerald-100">🎯 Course Specific</span>}
+                          </div>
+                      </div>
+                      
+                      <div className="flex-1">
+                          <h3 className="text-xl font-bold text-gray-900 leading-tight mb-3">{file.title}</h3>
+                          
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-100 rounded-lg text-[10px] font-black text-slate-500 tracking-wider uppercase mb-2 shadow-sm">
+                              <span className="text-sm">{publisherIcon}</span> Published By: <span className="text-slate-800">{publisherText}</span>
+                          </div>
+                      </div>
+
+                      <div className="pt-6 mt-4 border-t border-gray-50">
+                          <a href={downloadUrl} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 w-full bg-gray-900 hover:bg-black text-white font-bold py-4 rounded-xl shadow-md transition-colors text-sm">
+                              <span className="text-lg">⬇</span> Download File
+                          </a>
+                      </div>
+                  </div>
+              );
+          })}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body {
+  background-color: #0f172a; /* Changed from white to Dark Blue to prevent the flash */
+  margin: 0;
+  padding: 0;
+}
+
+/* ========================================================= */
+/* PWA / MOBILE APP NATIVE FEEL OPTIMIZATIONS                */
+/* ========================================================= */
+body {
+  /* Prevents the browser "pull-down-to-refresh" rubber-banding effect */
+  overscroll-behavior-y: none; 
+  
+  /* Prevents users from accidentally highlighting text like a webpage */
+  -webkit-user-select: none;
+  user-select: none; 
+  
+  /* Removes the ugly blue flash box when tapping buttons on Android */
+  -webkit-tap-highlight-color: transparent; 
+}
+
+/* We still need students to be able to type and select text in input boxes! */
+input, textarea {
+  -webkit-user-select: auto;
+  user-select: auto;
+}

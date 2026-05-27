@@ -1,0 +1,524 @@
+"use client";
+import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+
+export default function StudentsDashboard() {
+  const router = useRouter();
+  const [students, setStudents] = useState([]);
+  const [schools, setSchools] = useState([]);
+  const [streamsData, setStreamsData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [formMode, setFormMode] = useState('add'); 
+  const [editId, setEditId] = useState(null);
+  
+  const [activeTab, setActiveTab] = useState('Active'); 
+  const [processingId, setProcessingId] = useState(null);
+
+  // --- NEW: SEARCH & FILTER STATES ---
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterSchool, setFilterSchool] = useState('');
+  const [filterStream, setFilterStream] = useState('');
+  const [filterCourse, setFilterCourse] = useState('');
+
+  // UPDATED: Added all missing database fields
+  const initialFormState = {
+      name: '', email: '', school_code: '', class_grade: '', stream: '', contact_phone: '',
+      father_name: '', mother_name: '', gender: '', dob: '', father_occupation: '',
+      mother_occupation: '', address: '', age_proof_type: 'Birth Certificate',
+      password: Math.random().toString(36).slice(-6),
+      photo: null, age_proof: null
+  };
+  const [formData, setFormData] = useState(initialFormState);
+
+  useEffect(() => { 
+      fetchData(); 
+  }, []);
+
+  const fetchData = async () => {
+    try {
+        const [studentsRes, schoolsRes, streamsRes] = await Promise.all([
+            fetch('https://cfac.in/api/students'),
+            fetch('https://cfac.in/api/schools'),
+            fetch('https://cfac.in/api/streams')
+        ]);
+        if(studentsRes.ok) setStudents(await studentsRes.json());
+        if(schoolsRes.ok) setSchools(await schoolsRes.json());
+        if(streamsRes.ok) setStreamsData(await streamsRes.json());
+    } catch(err) {
+        console.error("Failed to fetch data:", err);
+    } finally { 
+        setLoading(false); 
+    }
+  };
+
+  const handleTextChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
+  
+  // Handle File Uploads specifically
+  const handleFileChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.files[0] });
+
+  // --- EXISTING LOGIC: FORM DROPDOWNS ---
+  const getAvailableCourses = () => {
+      const selectedSchool = schools.find(s => s.code === formData.school_code);
+      if (!selectedSchool || !selectedSchool.courses_offered) return [];
+      
+      let allCourses = [];
+      try {
+          let raw = selectedSchool.courses_offered;
+          while (typeof raw === 'string') {
+              try { raw = JSON.parse(raw); } catch(e) { break; }
+          }
+          if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && item.length === 1)) {
+              let joined = raw.join('');
+              try { raw = JSON.parse(joined); } 
+              catch(e) { raw = [joined.replace(/[\[\]"']/g, '')]; }
+          }
+          if (Array.isArray(raw)) {
+              allCourses = raw.filter(c => typeof c === 'string' && c.length > 1);
+          } else if (typeof raw === 'string') {
+              allCourses = [raw];
+          }
+      } catch(e) {}
+
+      if (formData.stream) {
+          return allCourses.filter(c => c.startsWith(formData.stream + " - ")).map(c => c.split(" - ")[1]);
+      }
+      return allCourses.map(c => c.includes(" - ") ? c.split(" - ")[1] : c);
+  };
+
+  const getAvailableStreams = () => {
+      const selectedSchool = schools.find(s => s.code === formData.school_code);
+      if (!selectedSchool || !selectedSchool.courses_offered) return [];
+      
+      let allCourses = [];
+      try {
+          let raw = selectedSchool.courses_offered;
+          while (typeof raw === 'string') {
+              try { raw = JSON.parse(raw); } catch(e) { break; }
+          }
+          if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && item.length === 1)) {
+              let joined = raw.join('');
+              try { raw = JSON.parse(joined); } 
+              catch(e) { raw = [joined.replace(/[\[\]"']/g, '')]; }
+          }
+          if (Array.isArray(raw)) {
+              allCourses = raw.filter(c => typeof c === 'string' && c.length > 1);
+          } else if (typeof raw === 'string') {
+              allCourses = [raw];
+          }
+      } catch(e) {}
+
+      const streams = allCourses.map(c => c.includes(" - ") ? c.split(" - ")[0] : "General");
+      return [...new Set(streams)];
+  };
+
+  // --- NEW LOGIC: FILTER DROPDOWNS ---
+  const getFilterStreams = () => {
+      if (!filterSchool) return [];
+      const selectedSchool = schools.find(s => s.code === filterSchool);
+      if (!selectedSchool || !selectedSchool.courses_offered) return [];
+      
+      let allCourses = [];
+      try {
+          let raw = selectedSchool.courses_offered;
+          while (typeof raw === 'string') {
+              try { raw = JSON.parse(raw); } catch(e) { break; }
+          }
+          if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && item.length === 1)) {
+              let joined = raw.join('');
+              try { raw = JSON.parse(joined); } catch(e) { raw = [joined.replace(/[\[\]"']/g, '')]; }
+          }
+          if (Array.isArray(raw)) {
+              allCourses = raw.filter(c => typeof c === 'string' && c.length > 1);
+          } else if (typeof raw === 'string') {
+              allCourses = [raw];
+          }
+      } catch(e) {}
+
+      const streams = allCourses.map(c => c.includes(" - ") ? c.split(" - ")[0] : "General");
+      return [...new Set(streams)];
+  };
+
+  const getFilterCourses = () => {
+      if (!filterSchool) return [];
+      const selectedSchool = schools.find(s => s.code === filterSchool);
+      if (!selectedSchool || !selectedSchool.courses_offered) return [];
+      
+      let allCourses = [];
+      try {
+          let raw = selectedSchool.courses_offered;
+          while (typeof raw === 'string') {
+              try { raw = JSON.parse(raw); } catch(e) { break; }
+          }
+          if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && item.length === 1)) {
+              let joined = raw.join('');
+              try { raw = JSON.parse(joined); } catch(e) { raw = [joined.replace(/[\[\]"']/g, '')]; }
+          }
+          if (Array.isArray(raw)) {
+              allCourses = raw.filter(c => typeof c === 'string' && c.length > 1);
+          } else if (typeof raw === 'string') {
+              allCourses = [raw];
+          }
+      } catch(e) {}
+
+      if (filterStream) {
+          return allCourses.filter(c => c.startsWith(filterStream + " - ")).map(c => c.split(" - ")[1]);
+      }
+      return allCourses.map(c => c.includes(" - ") ? c.split(" - ")[1] : c);
+  };
+
+  const handleSubmit = async (e) => {
+      e.preventDefault();
+      
+      if (!formData.name || !formData.school_code || !formData.class_grade || !formData.contact_phone || !formData.email) {
+          alert("Please fill out all required fields including Email (marked with *).");
+          return;
+      }
+
+      const submitData = new FormData();
+      Object.keys(formData).forEach(key => {
+          if (formData[key] !== null) {
+              submitData.append(key, formData[key]);
+          }
+      });
+      
+      if (formMode === 'add') submitData.append('enrollment_status', 'Active'); 
+      
+      const url = formMode === 'add' ? 'https://cfac.in/api/students' : `https://cfac.in/api/students/${editId}`;
+      const method = formMode === 'add' ? 'POST' : 'PUT';
+
+      try {
+          const res = await fetch(url, { method, body: submitData });
+          if(res.ok) {
+              alert(formMode === 'add' ? 'Student Registered Successfully!' : 'Student Updated Successfully!');
+              setShowForm(false); 
+              fetchData();
+          } else {
+              const errData = await res.json().catch(() => ({}));
+              alert(`Failed to save: ${errData.error || 'Server error, please check connection.'}`);
+          }
+      } catch(err) { 
+          alert("Network Error. Could not connect to the backend server."); 
+          console.error(err);
+      }
+  };
+
+  const handleEdit = (student) => {
+      setFormMode('edit'); 
+      setEditId(student.id);
+      
+      let safeDob = '';
+      if (student.dob) {
+          try { safeDob = new Date(student.dob).toISOString().split('T')[0]; } catch(e) { safeDob = ''; }
+      }
+
+      setFormData({
+          name: student.name || '', email: student.email || '', school_code: student.school_code || '', 
+          class_grade: student.class_grade || '', stream: student.stream || '', contact_phone: student.contact_phone || '', 
+          father_name: student.father_name || '', mother_name: student.mother_name || '', gender: student.gender || '', 
+          dob: safeDob, father_occupation: student.father_occupation || '', mother_occupation: student.mother_occupation || '',
+          address: student.address || '', age_proof_type: student.age_proof_type || 'Birth Certificate', password: student.password || '',
+          photo: null, age_proof: null // Reset files so it doesn't overwrite unless explicitly selected
+      });
+      setShowForm(true);
+      window.scrollTo(0,0);
+  };
+
+  const handleDelete = async (id) => {
+      if(window.confirm("WARNING: Delete this student permanently? This destroys historical data. Consider Suspending them instead!")) {
+          const res = await fetch(`https://cfac.in/api/students/${id}`, { method: 'DELETE' });
+          if(res.ok) fetchData();
+      }
+  };
+
+  const handleApprove = async (student) => {
+      if(!window.confirm(`Approve ${student.name} for enrollment in ${student.class_grade}? This will generate their invoices and trigger the welcome email.`)) return;
+      
+      setProcessingId(student.id);
+      try {
+          const res = await fetch(`https://cfac.in/api/students/${student.id}/approve`, { method: 'PUT' });
+          if(res.ok) {
+              alert("Student Approved & Fees Generated! Email Sent.");
+              fetchData();
+          } else { alert("Approval failed on the server."); }
+      } catch(err) { alert("Network Error during approval."); 
+      } finally { setProcessingId(null); }
+  };
+
+  const handleDisable = async (id) => {
+      if(window.confirm("Are you sure you want to suspend this student? They will be immediately locked out of their portal.")) {
+          try {
+              const res = await fetch(`https://cfac.in/api/students/${id}/disable`, { method: 'PUT' });
+              if(res.ok) { alert("Student ID Suspended Successfully."); fetchData(); } 
+              else { alert("Failed to suspend student."); }
+          } catch(e) { alert("Network error."); }
+      }
+  };
+
+  const handleEnable = async (id) => {
+      if(window.confirm("Reactivate this student account and restore portal access?")) {
+          try {
+              const res = await fetch(`https://cfac.in/api/students/${id}/enable`, { method: 'PUT' });
+              if(res.ok) { alert("Student ID Reactivated Successfully."); fetchData(); } 
+              else { alert("Failed to reactivate student."); }
+          } catch(e) { alert("Network error."); }
+      }
+  };
+
+  // --- SMART FILTER & SEARCH ENGINE ---
+  let filteredStudents = students;
+
+  if (searchTerm.trim() !== '') {
+      // Global Search Overrides Dropdowns
+      const term = searchTerm.toLowerCase();
+      filteredStudents = students.filter(s => 
+          (s.name && s.name.toLowerCase().includes(term)) ||
+          (s.registration_no && s.registration_no.toLowerCase().includes(term)) ||
+          (s.father_name && s.father_name.toLowerCase().includes(term))
+      );
+  } else {
+      // Apply Dropdown Filters
+      if (filterSchool) filteredStudents = filteredStudents.filter(s => s.school_code === filterSchool);
+      if (filterStream) filteredStudents = filteredStudents.filter(s => s.stream === filterStream);
+      if (filterCourse) filteredStudents = filteredStudents.filter(s => s.class_grade === filterCourse);
+  }
+
+  // --- STUDENT CATEGORIZATION ---
+  const activeStudents = filteredStudents.filter(s => s.enrollment_status === 'Active');
+  const pendingStudents = filteredStudents.filter(s => s.enrollment_status === 'Pending');
+  const disabledStudents = filteredStudents.filter(s => s.enrollment_status === 'Disabled');
+
+  let displayStudents = activeStudents;
+  if (activeTab === 'Pending') displayStudents = pendingStudents;
+  if (activeTab === 'Disabled') displayStudents = disabledStudents;
+
+  return (
+    <div className="space-y-6 animate-fade-in pb-12 font-sans">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-6 rounded-2xl shadow-sm border border-gray-100 gap-4">
+        <div>
+          <h2 className="text-2xl font-extrabold text-gray-900 tracking-tight">Student Directory</h2>
+          <p className="text-gray-500 text-sm mt-1">Manage active enrollments and verify new applications.</p>
+        </div>
+        <button onClick={() => { setShowForm(!showForm); setFormMode('add'); setFormData(initialFormState); }} className="bg-blue-600 text-white px-6 py-3 rounded-xl font-bold hover:bg-blue-700 transition-colors shadow-md">
+          {showForm ? 'Close Form' : '+ Add New Student'}
+        </button>
+      </div>
+
+      {showForm && (
+        <div className="bg-white p-8 rounded-2xl shadow-lg border border-blue-100 relative overflow-hidden animate-fade-in">
+            <div className="absolute top-0 left-0 w-2 h-full bg-blue-600"></div>
+            <h3 className="text-xl font-extrabold text-gray-900 mb-6">{formMode === 'add' ? 'Register New Student' : 'Edit Student Profile'}</h3>
+            <form onSubmit={handleSubmit} className="space-y-6" encType="multipart/form-data">
+                
+                {/* School & Course Details */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-gray-50 p-6 rounded-xl border border-gray-200">
+                    <div>
+                        <label className="text-xs font-bold text-gray-500 uppercase">Select School <span className="text-red-500">*</span></label>
+                        <select name="school_code" value={formData.school_code} onChange={(e) => setFormData({...formData, school_code: e.target.value, stream: '', class_grade: ''})} className="w-full mt-2 p-3 border rounded-lg font-bold">
+                            <option value="">-- Choose --</option>
+                            {schools.map(s => <option key={s.code} value={s.code}>{s.name}</option>)}
+                        </select>
+                    </div>
+                    <div>
+                        <label className="text-xs font-bold text-gray-500 uppercase">Stream</label>
+                        <select name="stream" value={formData.stream} onChange={(e) => setFormData({...formData, stream: e.target.value, class_grade: ''})} disabled={!formData.school_code} className="w-full mt-2 p-3 border rounded-lg font-bold">
+                            <option value="">-- Choose --</option>
+                            {getAvailableStreams().map(st => <option key={st} value={st}>{st}</option>)}
+                        </select>
+                    </div>
+                    <div>
+                        <label className="text-xs font-bold text-gray-500 uppercase">Course/Class <span className="text-red-500">*</span></label>
+                        <select name="class_grade" value={formData.class_grade} onChange={handleTextChange} disabled={!formData.school_code} className="w-full mt-2 p-3 border rounded-lg font-bold">
+                            <option value="">-- Choose --</option>
+                            {getAvailableCourses().map(c => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                    </div>
+                    <div><label className="text-xs font-bold text-gray-500 uppercase">Full Name <span className="text-red-500">*</span></label><input type="text" name="name" value={formData.name} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg font-bold" /></div>
+                </div>
+
+                {/* Personal & Guardian Details */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+                    <div><label className="text-xs font-bold text-gray-500 uppercase">Email Address <span className="text-red-500">*</span></label><input type="email" name="email" value={formData.email} onChange={handleTextChange} placeholder="student@example.com" className="w-full mt-2 p-3 border rounded-lg font-bold" /></div>
+                    <div><label className="text-xs font-bold text-gray-500 uppercase">Contact Phone <span className="text-red-500">*</span></label><input type="text" name="contact_phone" value={formData.contact_phone} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg font-bold" /></div>
+                    <div><label className="text-xs font-bold text-gray-500 uppercase">Date of Birth</label><input type="date" name="dob" value={formData.dob} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg" /></div>
+                    
+                    <div>
+                        <label className="text-xs font-bold text-gray-500 uppercase">Gender</label>
+                        <select name="gender" value={formData.gender} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg">
+                            <option value="">-- Select --</option><option value="Male">Male</option><option value="Female">Female</option>
+                        </select>
+                    </div>
+                    
+                    <div><label className="text-xs font-bold text-gray-500 uppercase">Father's Name</label><input type="text" name="father_name" value={formData.father_name} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg" /></div>
+                    <div><label className="text-xs font-bold text-gray-500 uppercase">Father's Occupation</label><input type="text" name="father_occupation" value={formData.father_occupation} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg" /></div>
+                    
+                    <div><label className="text-xs font-bold text-gray-500 uppercase">Mother's Name</label><input type="text" name="mother_name" value={formData.mother_name} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg" /></div>
+                    <div><label className="text-xs font-bold text-gray-500 uppercase">Mother's Occupation</label><input type="text" name="mother_occupation" value={formData.mother_occupation} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg" /></div>
+                    
+                    <div>
+                        <label className="text-xs font-bold text-gray-500 uppercase">Age Proof Type</label>
+                        <select name="age_proof_type" value={formData.age_proof_type} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg font-bold">
+                            <option value="Birth Certificate">Birth Certificate</option>
+                            <option value="Aadhar Card">Aadhar Card</option>
+                            <option value="School Certificate">School Certificate</option>
+                        </select>
+                    </div>
+
+                    <div className="md:col-span-2"><label className="text-xs font-bold text-gray-500 uppercase">Address</label><textarea name="address" value={formData.address} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg" rows="2"></textarea></div>
+                    <div><label className="text-xs font-bold text-gray-500 uppercase">Portal Password</label><input type="text" name="password" value={formData.password} onChange={handleTextChange} className="w-full mt-2 p-3 border rounded-lg font-bold text-blue-600" /></div>
+                    
+                    {/* File Uploads */}
+                    <div className="md:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-6 mt-4 p-4 bg-blue-50/50 rounded-xl border border-blue-100">
+                        <div>
+                            <label className="text-xs font-bold text-gray-700 uppercase">Student Photo</label>
+                            <input type="file" name="photo" accept="image/*" onChange={handleFileChange} className="w-full mt-2 p-2 bg-white border rounded-lg text-sm" />
+                            {formMode === 'edit' && students.find(s => s.id === editId)?.photo_url && <span className="text-xs text-green-600 mt-1 block">✓ Existing Photo found</span>}
+                        </div>
+                        <div>
+                            <label className="text-xs font-bold text-gray-700 uppercase">Age Proof Document</label>
+                            <input type="file" name="age_proof" accept="image/*,.pdf" onChange={handleFileChange} className="w-full mt-2 p-2 bg-white border rounded-lg text-sm" />
+                            {formMode === 'edit' && students.find(s => s.id === editId)?.age_proof_url && <span className="text-xs text-green-600 mt-1 block">✓ Existing Document found</span>}
+                        </div>
+                    </div>
+
+                </div>
+
+                <button type="submit" className="w-full bg-blue-600 text-white font-extrabold py-4 rounded-xl shadow-lg hover:bg-blue-700 transition-colors">
+                    {formMode === 'add' ? 'Register Student' : 'Save Changes'}
+                </button>
+            </form>
+        </div>
+      )}
+
+      {/* --- NEW: GLOBAL SEARCH & FILTER BAR --- */}
+      <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 mb-6 flex flex-col md:flex-row gap-4 items-center">
+          <div className="w-full md:w-1/3 relative">
+              <span className="absolute left-3 top-3 text-gray-400">🔍</span>
+              <input 
+                  type="text" 
+                  placeholder="Search Reg No, Name, or Father..." 
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-10 pr-4 py-3 rounded-xl border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all font-medium text-sm"
+              />
+          </div>
+          <div className="w-full md:w-2/3 flex flex-col sm:flex-row gap-4">
+              <select 
+                  value={filterSchool} 
+                  onChange={(e) => { setFilterSchool(e.target.value); setFilterStream(''); setFilterCourse(''); }}
+                  className="w-full p-3 rounded-xl border border-gray-200 outline-none text-sm font-bold text-gray-700"
+              >
+                  <option value="">All Schools</option>
+                  {schools.map(s => <option key={s.code} value={s.code}>{s.name}</option>)}
+              </select>
+              <select 
+                  value={filterStream} 
+                  onChange={(e) => { setFilterStream(e.target.value); setFilterCourse(''); }}
+                  disabled={!filterSchool}
+                  className="w-full p-3 rounded-xl border border-gray-200 outline-none text-sm font-bold text-gray-700 disabled:opacity-50"
+              >
+                  <option value="">All Streams</option>
+                  {getFilterStreams().map(st => <option key={st} value={st}>{st}</option>)}
+              </select>
+              <select 
+                  value={filterCourse} 
+                  onChange={(e) => setFilterCourse(e.target.value)}
+                  disabled={!filterSchool}
+                  className="w-full p-3 rounded-xl border border-gray-200 outline-none text-sm font-bold text-gray-700 disabled:opacity-50"
+              >
+                  <option value="">All Courses</option>
+                  {getFilterCourses().map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+          </div>
+      </div>
+
+      {/* TABS SECTION */}
+      <div className="flex border-b border-gray-200 mb-6">
+          <button onClick={() => setActiveTab('Active')} className={`py-4 px-6 md:px-8 font-extrabold text-sm transition-colors ${activeTab === 'Active' ? 'text-blue-700 border-b-4 border-blue-600' : 'text-gray-400 hover:text-gray-700'}`}>
+              Active Students ({activeStudents.length})
+          </button>
+          <button onClick={() => setActiveTab('Pending')} className={`py-4 px-6 md:px-8 font-extrabold text-sm transition-colors flex items-center gap-2 ${activeTab === 'Pending' ? 'text-orange-600 border-b-4 border-orange-500' : 'text-gray-400 hover:text-gray-700'}`}>
+              Pending Verification 
+              {pendingStudents.length > 0 && <span className="bg-orange-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingStudents.length}</span>}
+          </button>
+          <button onClick={() => setActiveTab('Disabled')} className={`py-4 px-6 md:px-8 font-extrabold text-sm transition-colors flex items-center gap-2 ${activeTab === 'Disabled' ? 'text-red-600 border-b-4 border-red-600' : 'text-gray-400 hover:text-gray-700'}`}>
+              Suspended IDs
+              {disabledStudents.length > 0 && <span className="bg-red-500 text-white text-[10px] px-2 py-0.5 rounded-full">{disabledStudents.length}</span>}
+          </button>
+      </div>
+
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-gray-50 border-b border-gray-100 text-gray-500 text-[10px] uppercase tracking-widest">
+                <th className="p-4">Student ID & Name</th>
+                <th className="p-4">Institution</th>
+                <th className="p-4">Course</th>
+                <th className="p-4 text-center">Status</th>
+                <th className="p-4 text-right min-w-[200px]">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {loading ? (
+                <tr><td colSpan="5" className="p-8 text-center text-gray-400 font-bold">Loading records...</td></tr>
+              ) : displayStudents.length === 0 ? (
+                <tr><td colSpan="5" className="p-12 text-center text-gray-400 font-medium">No students found matching your filters.</td></tr>
+              ) : (
+                displayStudents.map((student) => (
+                  <tr key={student.id} className={`transition-colors ${student.enrollment_status === 'Disabled' ? 'bg-red-50/30' : 'hover:bg-blue-50/30'}`}>
+                    <td className="p-4">
+                      <div className="font-extrabold text-gray-900">{student.name}</div>
+                      <div className="text-xs font-mono text-blue-600 mt-0.5">{student.registration_no}</div>
+                    </td>
+                    <td className="p-4">
+                      <div className="font-bold text-gray-800 text-sm">{student.school_name || student.school_code}</div>
+                    </td>
+                    <td className="p-4">
+                      <span className="bg-purple-50 text-purple-700 text-xs font-bold px-2 py-1 rounded border border-purple-100">{student.class_grade}</span>
+                    </td>
+                    <td className="p-4 text-center">
+                        {student.enrollment_status === 'Pending' && <span className="bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-xs font-bold animate-pulse">Under Review</span>}
+                        {student.enrollment_status === 'Active' && <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold">Active</span>}
+                        {student.enrollment_status === 'Disabled' && <span className="bg-red-100 text-red-700 px-3 py-1 rounded-full text-xs font-bold border border-red-200">Suspended</span>}
+                    </td>
+                    <td className="p-4 text-right">
+                        <div className="flex justify-end items-center gap-2">
+                            {student.enrollment_status === 'Pending' && (
+                                <button onClick={() => handleApprove(student)} disabled={processingId === student.id} className="bg-green-500 hover:bg-green-600 text-white font-bold px-3 py-1.5 rounded-lg text-xs transition-colors shadow-sm disabled:opacity-50">
+                                    {processingId === student.id ? '...' : 'Verify & Enroll'}
+                                </button>
+                            )}
+                            
+                            {student.enrollment_status === 'Active' && (
+                                <button onClick={() => handleDisable(student.id)} title="Suspend Student" className="p-2 text-amber-600 bg-amber-50 hover:bg-amber-100 rounded-lg text-sm border border-amber-200">
+                                    ⏸️
+                                </button>
+                            )}
+                            {student.enrollment_status === 'Disabled' && (
+                                <button onClick={() => handleEnable(student.id)} title="Re-activate Student" className="p-2 text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-lg text-sm border border-emerald-200 shadow-sm">
+                                    ▶️
+                                </button>
+                            )}
+
+                            <button onClick={() => router.push(`/dashboard/students/${student.id}`)} title="View Complete Profile" className="p-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg">👁️</button>
+                            <button onClick={() => handleEdit(student)} className="p-2 text-orange-600 bg-orange-50 hover:bg-orange-100 rounded-lg">✏️</button>
+                            <button onClick={() => handleDelete(student.id)} title="Delete Forever" className="p-2 text-red-600 bg-white hover:bg-red-50 border border-gray-200 rounded-lg">🗑️</button>
+                        </div>
+                        
+                        {student.enrollment_status === 'Disabled' && student.disabled_at && (
+                           <span className="text-[10px] text-red-500 font-bold block mt-2 tracking-wide">
+                               Disabled on: {new Date(student.disabled_at).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'})}
+                           </span>
+                        )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

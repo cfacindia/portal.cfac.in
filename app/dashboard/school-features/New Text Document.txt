@@ -1,0 +1,323 @@
+"use client";
+import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+
+export default function SchoolFeatures() {
+  const { t } = useTranslation();
+  const [schools, setSchools] = useState([]);
+  const [activeSchool, setActiveSchool] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  // Advanced Deep-Nested Feature Configuration Schema
+  const defaultFeatures = { 
+      // MODIFIED: Added student_timeline: true
+      student_registry: { enabled: true, download_report: true, edit_profile: true, mark_fees_cash: true, suspend_students: true, student_timeline: true },
+      enroll_students: { enabled: true },
+      syllabus: { enabled: true },
+      fee_master: { enabled: true },
+      fee_approvals: { enabled: true, show_reports: true },
+      student_portal_fees: { enabled: true, allow_online_payments: false },
+      hall_of_fame: { enabled: true },
+      notice_board: { enabled: true },
+      download_hub: { enabled: true },
+      news_events: { enabled: true },
+      results: { enabled: true, download_rank_report: true },
+      id_cards: { enabled: true },
+      admit_cards: { enabled: true },
+      certificates: { enabled: true },
+      payment_gateway: { enabled: true }
+  };
+
+  const [formData, setFormData] = useState({});
+
+  useEffect(() => {
+    fetchSchools();
+  }, []);
+
+  const fetchSchools = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('https://cfac.in/api/schools');
+      const data = await res.json();
+      setSchools(data);
+    } catch (err) {
+      setMessage(t('failed_to_load_schools'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSelectSchool = (school) => {
+    let parsedFeatures = JSON.parse(JSON.stringify(defaultFeatures)); // Deep copy defaults
+    try { 
+        if (school.features_config) {
+            const dbFeatures = typeof school.features_config === 'string' ? JSON.parse(school.features_config) : school.features_config;
+            Object.keys(dbFeatures).forEach(key => {
+                if (parsedFeatures[key]) {
+                    parsedFeatures[key] = { ...parsedFeatures[key], ...dbFeatures[key] };
+                }
+            });
+        }
+    } catch(e){}
+
+    setFormData({
+        ...school,
+        password: school.password || '', 
+        features_config: parsedFeatures
+    });
+    setActiveSchool(school);
+    setMessage('');
+  };
+
+  const handleInputChange = (e) => {
+    setFormData({ ...formData, [e.target.name]: e.target.value });
+  };
+
+  const handleMainToggle = (moduleKey) => {
+      setFormData({
+          ...formData,
+          features_config: { 
+              ...formData.features_config, 
+              [moduleKey]: { ...formData.features_config[moduleKey], enabled: !formData.features_config[moduleKey].enabled } 
+          }
+      });
+  };
+
+  const handleSubToggle = (moduleKey, subKey) => {
+      setFormData({
+          ...formData,
+          features_config: { 
+              ...formData.features_config, 
+              [moduleKey]: { ...formData.features_config[moduleKey], [subKey]: !formData.features_config[moduleKey][subKey] } 
+          }
+      });
+  };
+
+  const saveSchoolUpdates = async () => {
+      setLoading(true);
+      try {
+          const res = await fetch(`https://cfac.in/api/schools/${formData.id}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(formData)
+          });
+          if (res.ok) {
+              setMessage(t('settings_saved_successfully'));
+              fetchSchools();
+              setTimeout(() => setMessage(''), 3000);
+          } else {
+              const errData = await res.json().catch(() => ({}));
+              setMessage(`${t('error_prefix')}: ${errData.error || t('failed_to_save_details')}`);
+          }
+      } catch (err) {
+          setMessage(t('network_error'));
+      } finally {
+          setLoading(false);
+      }
+  };
+
+  const copyLoginCredentials = () => {
+      const loginUrl = `${window.location.origin}/school-portal/login`;
+      const textToCopy = `${t('welcome_to_cfac_msg')}\n\n${t('access_school_admin_portal_msg')}:\n🔗 ${loginUrl}\n\n${t('username_school_code')}: ${formData.code}\n${t('password_label')}: ${formData.password || t('not_set')}\n\n${t('keep_credentials_secure_msg')}`;
+      
+      const textArea = document.createElement("textarea");
+      textArea.value = textToCopy;
+      document.body.appendChild(textArea);
+      textArea.select();
+      try {
+          document.execCommand('copy');
+          setCopied(true);
+          setTimeout(() => setCopied(false), 3000);
+      } catch (err) {}
+      document.body.removeChild(textArea);
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-6 animate-fade-in pb-12 font-sans">
+      
+      <div className="bg-gradient-to-r from-slate-900 to-slate-800 p-8 rounded-3xl shadow-lg text-white flex justify-between items-center relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-64 h-64 bg-white opacity-5 rounded-full transform translate-x-1/3 -translate-y-1/3"></div>
+        <div className="relative z-10">
+            <h2 className="text-3xl font-black tracking-tight">{t('school_features_and_access')}</h2>
+            <p className="text-slate-300 mt-2 font-medium text-sm md:text-base">{t('manage_login_credentials_desc')}</p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-4 bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-[75vh]">
+              <div className="p-5 border-b border-slate-100 bg-slate-50">
+                  <h3 className="font-black text-slate-800">{t('cfac_directory')}</h3>
+              </div>
+              <div className="overflow-y-auto flex-1 p-3 space-y-2">
+                  {schools.map(school => (
+                      <button 
+                          key={school.id} onClick={() => handleSelectSchool(school)}
+                          className={`w-full text-left p-4 rounded-2xl transition-all border-2 ${activeSchool?.id === school.id ? 'bg-blue-50 border-blue-500 shadow-sm' : 'bg-white border-transparent hover:border-slate-200 hover:bg-slate-50'}`}
+                      >
+                          <p className="font-black text-slate-900 text-sm truncate">{school.name}</p>
+                          <p className={`text-xs font-bold mt-1 uppercase tracking-widest ${activeSchool?.id === school.id ? 'text-blue-600' : 'text-slate-400'}`}>{school.code}</p>
+                      </button>
+                  ))}
+              </div>
+          </div>
+
+          <div className="lg:col-span-8">
+              {!activeSchool ? (
+                  <div className="bg-slate-50 rounded-3xl border border-slate-200 border-dashed h-full flex flex-col items-center justify-center p-12 text-center text-slate-400">
+                      <span className="text-6xl mb-4 opacity-50">🏫</span>
+                      <h3 className="text-xl font-bold">{t('select_a_school')}</h3>
+                      <p className="mt-2 text-sm">{t('click_school_directory_desc')}</p>
+                  </div>
+              ) : (
+                  <div className="space-y-6">
+                      {message && <div className={`p-4 rounded-xl border font-bold text-center shadow-sm ${message.includes(t('error_prefix')) ? 'bg-red-50 text-red-700 border-red-200' : 'bg-green-50 text-green-700 border-green-200'}`}>{message}</div>}
+
+                      <div className="bg-white rounded-3xl shadow-sm border border-blue-100 overflow-hidden relative">
+                          <div className="absolute top-0 left-0 w-1.5 h-full bg-blue-500"></div>
+                          <div className="p-6 md:p-8 flex flex-col md:flex-row justify-between gap-6 items-center">
+                              <div className="w-full">
+                                  <h4 className="text-xs font-black text-blue-500 uppercase tracking-widest mb-4">{t('portal_access_credentials')}</h4>
+                                  <div className="flex flex-wrap gap-4 items-center">
+                                      <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex-1">
+                                          <p className="text-[10px] text-slate-400 font-bold uppercase mb-1">{t('username_code')}</p>
+                                          <p className="font-mono font-black text-slate-800 text-lg">{formData.code}</p>
+                                      </div>
+                                      <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex-1">
+                                          <p className="text-[10px] text-slate-400 font-bold uppercase mb-1">{t('portal_password')}</p>
+                                          <input type="text" name="password" value={formData.password || ''} onChange={handleInputChange} className="font-mono font-black text-blue-600 text-lg bg-transparent outline-none w-full" placeholder={t('not_set')} />
+                                      </div>
+                                  </div>
+                              </div>
+                              <button onClick={copyLoginCredentials} className={`shrink-0 h-14 px-6 rounded-xl font-black text-sm transition-all shadow-md flex items-center gap-2 ${copied ? 'bg-green-500 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'}`}>
+                                  {copied ? `✅ ${t('credentials_copied')}` : `🔗 ${t('copy_credentials')}`}
+                              </button>
+                          </div>
+                      </div>
+
+                      <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+                          <div className="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
+                              <h4 className="text-sm font-black text-slate-800">{t('advanced_module_permissions')}</h4>
+                          </div>
+                          
+                          <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+                              
+                              <div className={`border-2 rounded-2xl p-5 transition-all ${formData.features_config?.student_registry?.enabled ? 'border-emerald-500 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
+                                  <div className="flex justify-between items-center mb-4">
+                                      <div className="flex items-center gap-3">
+                                          <span className="text-2xl">🎓</span>
+                                          <p className="font-black text-slate-900">{t('student_registry')}</p>
+                                      </div>
+                                      <input type="checkbox" checked={formData.features_config?.student_registry?.enabled} onChange={() => handleMainToggle('student_registry')} className="w-5 h-5 accent-emerald-500 cursor-pointer" />
+                                  </div>
+                                  <div className="space-y-3 pl-11 border-l-2 border-slate-100 ml-4">
+                                      <label className="flex items-center gap-3 cursor-pointer group">
+                                          <input type="checkbox" disabled={!formData.features_config?.student_registry?.enabled} checked={formData.features_config?.student_registry?.download_report} onChange={() => handleSubToggle('student_registry', 'download_report')} className="w-4 h-4 accent-blue-500 disabled:opacity-50" />
+                                          <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">{t('download_excel_pdf_reports')}</span>
+                                      </label>
+                                      <label className="flex items-center gap-3 cursor-pointer group">
+                                          <input type="checkbox" disabled={!formData.features_config?.student_registry?.enabled} checked={formData.features_config?.student_registry?.edit_profile} onChange={() => handleSubToggle('student_registry', 'edit_profile')} className="w-4 h-4 accent-blue-500 disabled:opacity-50" />
+                                          <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">{t('edit_student_profiles')}</span>
+                                      </label>
+                                      <label className="flex items-center gap-3 cursor-pointer group">
+                                          <input type="checkbox" disabled={!formData.features_config?.student_registry?.enabled} checked={formData.features_config?.student_registry?.mark_fees_cash} onChange={() => handleSubToggle('student_registry', 'mark_fees_cash')} className="w-4 h-4 accent-blue-500 disabled:opacity-50" />
+                                          <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">{t('mark_fees_as_cash_paid')}</span>
+                                      </label>
+                                      <label className="flex items-center gap-3 cursor-pointer group">
+                                          <input type="checkbox" disabled={!formData.features_config?.student_registry?.enabled} checked={formData.features_config?.student_registry?.suspend_students !== false} onChange={() => handleSubToggle('student_registry', 'suspend_students')} className="w-4 h-4 accent-blue-500 disabled:opacity-50" />
+                                          <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">{t('suspend_reactivate_students')}</span>
+                                      </label>
+                                      {/* NEW: TIMELINE TOGGLE */}
+                                      <label className="flex items-center gap-3 cursor-pointer group">
+                                          <input type="checkbox" disabled={!formData.features_config?.student_registry?.enabled} checked={formData.features_config?.student_registry?.student_timeline !== false} onChange={() => handleSubToggle('student_registry', 'student_timeline')} className="w-4 h-4 accent-blue-500 disabled:opacity-50" />
+                                          <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">{t('enable_student_timeline')}</span>
+                                      </label>
+                                  </div>
+                              </div>
+
+                              <div className={`border-2 rounded-2xl p-5 transition-all ${formData.features_config?.results?.enabled ? 'border-emerald-500 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
+                                  <div className="flex justify-between items-center mb-4">
+                                      <div className="flex items-center gap-3">
+                                          <span className="text-2xl">📊</span>
+                                          <p className="font-black text-slate-900">{t('examination_results')}</p>
+                                      </div>
+                                      <input type="checkbox" checked={formData.features_config?.results?.enabled} onChange={() => handleMainToggle('results')} className="w-5 h-5 accent-emerald-500 cursor-pointer" />
+                                  </div>
+                                  <div className="space-y-3 pl-11 border-l-2 border-slate-100 ml-4">
+                                      <label className="flex items-center gap-3 cursor-pointer group">
+                                          <input type="checkbox" disabled={!formData.features_config?.results?.enabled} checked={formData.features_config?.results?.download_rank_report} onChange={() => handleSubToggle('results', 'download_rank_report')} className="w-4 h-4 accent-blue-500 disabled:opacity-50" />
+                                          <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">{t('download_rank_marks_report')}</span>
+                                      </label>
+                                  </div>
+                              </div>
+
+                              <div className={`border-2 rounded-2xl p-5 transition-all ${formData.features_config?.fee_approvals?.enabled ? 'border-emerald-500 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
+                                  <div className="flex justify-between items-center mb-4">
+                                      <div className="flex items-center gap-3">
+                                          <span className="text-2xl">✅</span>
+                                          <p className="font-black text-slate-900">{t('fee_approvals')}</p>
+                                      </div>
+                                      <input type="checkbox" checked={formData.features_config?.fee_approvals?.enabled} onChange={() => handleMainToggle('fee_approvals')} className="w-5 h-5 accent-emerald-500 cursor-pointer" />
+                                  </div>
+                                  <div className="space-y-3 pl-11 border-l-2 border-slate-100 ml-4">
+                                      <label className="flex items-center gap-3 cursor-pointer group">
+                                          <input type="checkbox" disabled={!formData.features_config?.fee_approvals?.enabled} checked={formData.features_config?.fee_approvals?.show_reports !== false} onChange={() => handleSubToggle('fee_approvals', 'show_reports')} className="w-4 h-4 accent-blue-500 disabled:opacity-50" />
+                                          <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">{t('show_financial_analytics_reports')}</span>
+                                      </label>
+                                  </div>
+                              </div>
+
+                              <div className={`border-2 rounded-2xl p-5 transition-all ${formData.features_config?.student_portal_fees?.enabled ? 'border-emerald-500 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
+                                  <div className="flex justify-between items-center mb-4">
+                                      <div className="flex items-center gap-3">
+                                          <span className="text-2xl">💳</span>
+                                          <p className="font-black text-slate-900">{t('student_portal_fees')}</p>
+                                      </div>
+                                      <input type="checkbox" checked={formData.features_config?.student_portal_fees?.enabled} onChange={() => handleMainToggle('student_portal_fees')} className="w-5 h-5 accent-emerald-500 cursor-pointer" />
+                                  </div>
+                                  <div className="space-y-3 pl-11 border-l-2 border-slate-100 ml-4">
+                                      <label className="flex items-center gap-3 cursor-pointer group">
+                                          <input type="checkbox" disabled={!formData.features_config?.student_portal_fees?.enabled} checked={formData.features_config?.student_portal_fees?.allow_online_payments || false} onChange={() => handleSubToggle('student_portal_fees', 'allow_online_payments')} className="w-4 h-4 accent-blue-500 disabled:opacity-50" />
+                                          <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">{t('enable_online_payment_collection')}</span>
+                                      </label>
+                                  </div>
+                              </div>
+
+                              {[
+                                  { key: 'payment_gateway', label: t('fee_gateway_setup'), icon: '⚙️' },
+                                  { key: 'enroll_students', label: t('enroll_students'), icon: '📝' },
+                                  { key: 'hall_of_fame', label: t('hall_of_fame'), icon: '🖼️' },
+                                  { key: 'syllabus', label: t('syllabus_lesson_plans'), icon: '📚' },
+                                  { key: 'fee_master', label: t('fee_master_builder'), icon: '💰' },
+                                  { key: 'notice_board', label: t('notice_board'), icon: '📌' },
+                                  { key: 'download_hub', label: t('download_hub'), icon: '📥' },
+                                  { key: 'news_events', label: t('news_events'), icon: '🗓️' },
+                                  { key: 'id_cards', label: t('id_card_generator'), icon: '🪪' },
+                                  { key: 'admit_cards', label: t('admit_card_generator'), icon: '🎫' },
+                                  { key: 'certificates', label: t('certificate_generator'), icon: '🎓' }
+                              ].map(mod => (
+                                  <div key={mod.key} className={`border-[1.5px] rounded-2xl p-4 flex justify-between items-center transition-all ${formData.features_config?.[mod.key]?.enabled ? 'border-emerald-200 bg-emerald-50/30 shadow-sm' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
+                                      <div className="flex items-center gap-3">
+                                          <span className="text-xl">{mod.icon}</span>
+                                          <p className={`font-bold text-sm ${formData.features_config?.[mod.key]?.enabled ? 'text-slate-900' : 'text-slate-500'}`}>{mod.label}</p>
+                                      </div>
+                                      <input type="checkbox" checked={formData.features_config?.[mod.key]?.enabled} onChange={() => handleMainToggle(mod.key)} className="w-5 h-5 accent-emerald-500 cursor-pointer" />
+                                  </div>
+                              ))}
+
+                          </div>
+                          <div className="p-6 border-t border-slate-100 bg-slate-50 flex justify-end">
+                              <button onClick={saveSchoolUpdates} disabled={loading} className="bg-slate-900 hover:bg-black text-white font-black px-10 py-3 rounded-xl shadow-lg transition-transform hover:-translate-y-0.5 disabled:opacity-50">
+                                  {loading ? t('saving') : `💾 ${t('save_security_settings')}`}
+                              </button>
+                          </div>
+                      </div>
+
+                  </div>
+              )}
+          </div>
+      </div>
+    </div>
+  );
+}
