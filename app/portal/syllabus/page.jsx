@@ -9,7 +9,11 @@ import {
     FaPaintBrush, FaPalette, FaPaw, FaPencilAlt, FaPencilRuler, FaPenFancy, FaPenNib, 
     FaPortrait, FaRecycle, FaRedo, FaRoute, FaSearch, FaSearchPlus, FaShapes, 
     FaSprayCan, FaTheaterMasks, FaTint, FaTree, FaUser, FaUserCircle, FaUserPlus, 
-    FaUsers, FaWater, FaCamera, FaCubes, FaFeather, FaFileSignature, FaGlobe, FaHammer, FaImages, FaObjectGroup, FaUserFriends,
+    FaUsers, FaWater, FaCamera, FaCubes, FaFeather, FaFileSignature, FaGlobe, FaHammer, 
+    FaImages, FaObjectGroup, FaUserFriends,
+    // Newly Added Module Recommended & Alternative Icons
+    FaBezierCurve, FaTools, FaVectorSquare, FaLaptop, FaBriefcase, 
+    FaFolderOpen, FaDrawPolygon, FaPaintRoller, FaDesktop, FaBullhorn, FaTshirt, FaRibbon,
     // UI Icons used outside of the topic list
     FaStar, FaClock, FaTrophy, FaLock, FaCheckCircle 
 } from 'react-icons/fa';
@@ -63,7 +67,12 @@ export default function InteractiveSyllabus() {
         FaUserPlus: <FaUserPlus />, FaUsers: <FaUsers />, FaWater: <FaWater />,
         FaCamera: <FaCamera />, FaCubes: <FaCubes />, FaFeather: <FaFeather />,
         FaFileSignature: <FaFileSignature />, FaGlobe: <FaGlobe />, FaHammer: <FaHammer />,
-        FaImages: <FaImages />, FaObjectGroup: <FaObjectGroup />, FaUserFriends: <FaUserFriends />    
+        FaImages: <FaImages />, FaObjectGroup: <FaObjectGroup />, FaUserFriends: <FaUserFriends />,
+        // Newly Added Module Mappings
+        FaBezierCurve: <FaBezierCurve />, FaTools: <FaTools />, 
+        FaVectorSquare: <FaVectorSquare />, FaLaptop: <FaLaptop />, FaBriefcase: <FaBriefcase />, 
+        FaFolderOpen: <FaFolderOpen />, FaDrawPolygon: <FaDrawPolygon />, FaPaintRoller: <FaPaintRoller />, 
+        FaDesktop: <FaDesktop />, FaBullhorn: <FaBullhorn />, FaTshirt: <FaTshirt />, FaRibbon: <FaRibbon />
     };
 
     useEffect(() => {
