@@ -1,6 +1,6 @@
 "use client";
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { 
     FaAdjust, FaAppleAlt, FaBook, FaBookOpen, FaBrain, FaCube, FaCut, 
@@ -10,11 +10,8 @@ import {
     FaPortrait, FaRecycle, FaRedo, FaRoute, FaSearch, FaSearchPlus, FaShapes, 
     FaSprayCan, FaTheaterMasks, FaTint, FaTree, FaUser, FaUserCircle, FaUserPlus, 
     FaUsers, FaWater, FaCamera, FaCubes, FaFeather, FaFileSignature, FaGlobe, FaHammer, 
-    FaImages, FaObjectGroup, FaUserFriends,
-    // Newly Added Module Recommended & Alternative Icons
-    FaBezierCurve, FaTools, FaVectorSquare, FaLaptop, FaBriefcase, 
-    FaFolderOpen, FaDrawPolygon, FaPaintRoller, FaDesktop, FaBullhorn, FaTshirt, FaRibbon,
-    // UI Icons used outside of the topic list
+    FaImages, FaObjectGroup, FaUserFriends, 
+    FaChevronDown, FaChevronUp, FaBullseye, FaChartLine, FaClipboardCheck, FaPenSquare,
     FaStar, FaClock, FaTrophy, FaLock, FaCheckCircle 
 } from 'react-icons/fa';
 
@@ -42,8 +39,18 @@ const appThemes = [
     { bg: "from-emerald-600 via-emerald-800 to-stone-900", badge: "bg-emerald-400/20 text-emerald-100 border-emerald-400/30", icon: "bg-emerald-100 text-emerald-600" }
 ];
 
+// Utility to safely parse JSON if the API returns it as a string
+const safeParse = (data) => {
+    if (!data) return null;
+    if (typeof data === 'string') {
+        try { return JSON.parse(data); } catch (e) { return null; }
+    }
+    return data;
+};
+
 export default function InteractiveSyllabus() {
     const [syllabus, setSyllabus] = useState(null);
+    const [isDiplomaCourse, setIsDiplomaCourse] = useState(false);
     const { t } = useTranslation();
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
@@ -67,12 +74,7 @@ export default function InteractiveSyllabus() {
         FaUserPlus: <FaUserPlus />, FaUsers: <FaUsers />, FaWater: <FaWater />,
         FaCamera: <FaCamera />, FaCubes: <FaCubes />, FaFeather: <FaFeather />,
         FaFileSignature: <FaFileSignature />, FaGlobe: <FaGlobe />, FaHammer: <FaHammer />,
-        FaImages: <FaImages />, FaObjectGroup: <FaObjectGroup />, FaUserFriends: <FaUserFriends />,
-        // Newly Added Module Mappings
-        FaBezierCurve: <FaBezierCurve />, FaTools: <FaTools />, 
-        FaVectorSquare: <FaVectorSquare />, FaLaptop: <FaLaptop />, FaBriefcase: <FaBriefcase />, 
-        FaFolderOpen: <FaFolderOpen />, FaDrawPolygon: <FaDrawPolygon />, FaPaintRoller: <FaPaintRoller />, 
-        FaDesktop: <FaDesktop />, FaBullhorn: <FaBullhorn />, FaTshirt: <FaTshirt />, FaRibbon: <FaRibbon />
+        FaImages: <FaImages />, FaObjectGroup: <FaObjectGroup />, FaUserFriends: <FaUserFriends />
     };
 
     useEffect(() => {
@@ -86,19 +88,45 @@ export default function InteractiveSyllabus() {
                 const data = await res.json();
                 
                 if (res.ok) {
-                    setSyllabus(data);
-                    // Exact 1-to-1 mapping for all 20 courses
+                    const parsedData = {
+                        ...data,
+                        topics: safeParse(data.topics_json) || data.topics || [],
+                        exams: safeParse(data.exams_json) || data.exams || [],
+                        meta: safeParse(data.meta_json) || data.meta || {},
+                        objectives: safeParse(data.objectives_json) || data.objectives || [],
+                        outcomes: safeParse(data.outcomes_json) || data.outcomes || []
+                    };
+                    
+                    setSyllabus(parsedData);
+                    
+                    // ========================================================
+                    // STRICT DIPLOMA LIST LOGIC 
+                    // Add new diploma course database names inside this bracket
+                    // ========================================================
+                    const diplomaCoursesList = [
+                        "DADP I",
+                        "DADP II",
+                        "DADP III",
+                        "DADP IV"
+                    ];
+
+                    // Check if the current course is exactly inside the list above
+                    const currentCourseDbName = parsedData.course_name.trim().toUpperCase();
+                    const isDiploma = diplomaCoursesList.some(course => course.toUpperCase() === currentCourseDbName);
+                    
+                    setIsDiplomaCourse(isDiploma);
+                    // ========================================================
+                    
                     const courseList = [
                         "Beginner I", "Beginner-II", "Primary I", "Primary II", "Primary III", 
                         "1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year", "6th Year", "7th Year", 
                         "FAD I", "FAD II", "FAD III", "FAD IV", "ACCDC I", "ACCDC II", "DDP I", "DDP II"
                     ];
 
-                    // Find the course's exact position in the list (if not found, it defaults to 0)
                     let themeIndex = courseList.indexOf(data.course_name);
                     if (themeIndex === -1) themeIndex = 0; 
-
                     setTheme(appThemes[themeIndex]);
+
                 } else {
                     setError(data.error);
                 }
@@ -111,12 +139,11 @@ export default function InteractiveSyllabus() {
         fetchSyllabus();
     }, [t]);
 
-    // IP PROTECTION: Disable context menus and drag events
     const secureProps = {
         onContextMenu: (e) => e.preventDefault(),
         onDragStart: (e) => e.preventDefault(),
         style: { 
-            WebkitTouchCallout: 'none', // Disables long-press popup on iOS/Android
+            WebkitTouchCallout: 'none', 
             WebkitUserSelect: 'none', 
             userSelect: 'none' 
         }
@@ -137,10 +164,15 @@ export default function InteractiveSyllabus() {
         </div>
     );
 
+    // ================= DIPLOMA RENDERING ================= //
+    if (isDiplomaCourse) {
+        return <PremiumUniversitySyllabus syllabus={syllabus} secureProps={secureProps} iconMap={iconMap} t={t} />;
+    }
+
+    // ================= STANDARD CERTIFICATE RENDERING ================= //
     return (
         <div {...secureProps} className="pb-10 max-w-3xl mx-auto">
             
-            {/* ================= NATIVE HERO CARD (Redesigned Hierarchy) ================= */}
             <motion.div 
                 initial={{ opacity: 0, scale: 0.98, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={{ type: "spring", stiffness: 200, damping: 20 }}
                 className={`bg-gradient-to-br ${theme.bg} rounded-[1.5rem] p-6 text-white shadow-xl shadow-slate-900/10 relative overflow-hidden mb-8`}
@@ -149,8 +181,6 @@ export default function InteractiveSyllabus() {
                 <div className="absolute -bottom-10 -left-10 w-32 h-32 bg-black opacity-20 rounded-full blur-2xl pointer-events-none"></div>
                 
                 <div className="relative z-10 flex flex-col h-full">
-                    
-                    {/* Top Badges */}
                     <div className="flex flex-wrap gap-2 mb-4">
                         <span className={`px-3 py-1.5 backdrop-blur-md rounded-lg text-[9px] font-black uppercase tracking-widest border ${theme.badge}`}>
                             {t('cfac_syllabus', 'CFAC SYLLABUS')}
@@ -162,20 +192,16 @@ export default function InteractiveSyllabus() {
                         )}
                     </div>
                     
-                    {/* Main Title & Description */}
                     <div className="mb-3">
                         <h1 className="text-3xl md:text-4xl font-black tracking-tighter mb-2 uppercase drop-shadow-sm leading-none">
-                            {syllabus.course_name}
+                            {syllabus.meta?.display_title || syllabus.course_name}
                         </h1>
                         <p className="text-white/85 text-xs md:text-sm font-medium max-w-xl leading-relaxed">
                             {syllabus.description}
                         </p>
                     </div>
 
-                    {/* Academic Endorsements & Marks Footer */}
                     <div className="pt-2 border-t border-white/20 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                        
-                        {/* Approvals Stack */}
                         <div className="flex flex-col gap-3 border-l-2 border-white/30 pl-3">
                             <div className="flex flex-col gap-0.5">
                                 <span className="text-[10px] tracking-wide text-white/80 font-semibold">
@@ -195,7 +221,6 @@ export default function InteractiveSyllabus() {
                             </div>
                         </div>
 
-                        {/* Marks Badge aligned to bottom right on desktop */}
                         {syllabus.total_marks && (
                             <div className={`inline-flex items-center gap-2 px-4 py-2 backdrop-blur-md border rounded-xl shadow-sm self-start sm:self-end mt-1 sm:mt-0 ${theme.badge}`}>
                                 <FaCheckCircle className="text-sm drop-shadow-sm" />
@@ -203,11 +228,10 @@ export default function InteractiveSyllabus() {
                             </div>
                         )}
                     </div>
-
                 </div>
             </motion.div>
 
-            {/* ================= CORE CURRICULUM (Scaled Down) ================= */}
+            {/* Core Curriculum */}
             <div className="mb-10">
                 <div className="flex items-center gap-3 mb-5 px-1">
                     <div className="p-2.5 bg-slate-900 text-white rounded-xl shadow-md"><FaStar className="text-base" /></div>
@@ -232,7 +256,7 @@ export default function InteractiveSyllabus() {
                 </div>
             </div>
 
-            {/* ================= EXAMINATION STRUCTURE (Scaled Down) ================= */}
+            {/* Examination Structure */}
             <div>
                 <div className="flex items-center gap-3 mb-5 px-1">
                     <div className="p-2.5 bg-slate-900 text-white rounded-xl shadow-md"><FaTrophy className="text-base" /></div>
@@ -246,7 +270,6 @@ export default function InteractiveSyllabus() {
                             key={index} 
                             className="bg-white rounded-[1.25rem] shadow-sm border border-slate-200/60 relative overflow-hidden flex flex-col"
                         >
-                            {/* Native Accent Tab */}
                             <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-slate-900"></div>
                             
                             <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center ml-1.5">
@@ -281,8 +304,323 @@ export default function InteractiveSyllabus() {
                 </div>
             </div>
 
-            {/* ================= ACADEMIC FOOTER ================= */}
+            {/* Academic Footer */}
             <div className="mt-8 -mb-10 text-center select-none flex flex-col gap-1">
+                <p className="text-[13px] font-black text-slate-400">
+                    © {new Date().getFullYear()}
+                </p>
+                <p className="text-[12px] font-bold tracking-wide text-slate-400">
+                    {t('cfac_org_name', 'Contemporary Foundation For Art and Craft (CFAC)')}
+                </p>
+                <p className="text-[10px] font-semibold tracking-widest text-slate-400 uppercase">
+                    {t('all_rights_reserved', 'All Rights Reserved')}
+                </p>
+            </div>
+            
+        </div>
+    );
+}
+
+// =================================================================================
+// SMART PREMIUM INSTITUTIONAL LAYOUT 
+// =================================================================================
+function PremiumUniversitySyllabus({ syllabus, secureProps, iconMap, t }) {
+    const [activeModule, setActiveModule] = useState(null);
+    const [activeAssessment, setActiveAssessment] = useState(null);
+
+    const getSemester = (dbName, displayTitle) => {
+        const combinedName = dbName + " " + (displayTitle || "");
+        const match = combinedName.match(/\b(I|II|III|IV|V|VI|VII|VIII)\b/i);
+        return match ? match[0].toUpperCase() : null;
+    };
+    const semester = getSemester(syllabus.course_name, syllabus.meta?.display_title);
+
+    const toggleModule = (index) => {
+        setActiveModule(activeModule === index ? null : index);
+    };
+
+    const toggleAssessment = (catIndex, subIndex) => {
+        const id = `${catIndex}-${subIndex}`;
+        setActiveAssessment(activeAssessment === id ? null : id);
+    };
+
+    const renderDuration = (durationStr) => {
+        if (!durationStr) return null;
+        const parts = durationStr.split('(');
+        if (parts.length > 1) {
+            return (
+                <div className="text-sm font-bold text-slate-800 flex flex-col items-center leading-tight mt-1">
+                    <span>{parts[0].trim()}</span>
+                    <span className="text-[11px] text-slate-500 font-medium">({parts[1]}</span>
+                </div>
+            );
+        }
+        return <div className="text-sm font-bold text-slate-800 mt-1">{durationStr}</div>;
+    };
+
+    return (
+        <div {...secureProps} className="pb-10 max-w-3xl mx-auto font-sans text-slate-900 selection:bg-amber-100">
+            
+            {/* HERO SECTION */}
+            <motion.div 
+                initial={{ opacity: 0, y: -15 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}
+                className="bg-gradient-to-br from-white to-stone-50 border border-slate-200 rounded-[1.5rem] shadow-sm p-6 md:p-8 mb-6 relative overflow-hidden"
+            >
+                <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-amber-50/50 to-transparent rounded-full -translate-y-1/2 translate-x-1/3 pointer-events-none"></div>
+                
+                <div className="relative z-10 flex flex-col md:flex-row md:justify-between md:items-start gap-4">
+                    <div className="flex-1">
+                        
+                        {/* POLISHED UNIVERSITY BADGE */}
+                        <div className="inline-flex items-center gap-2.5 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-2 mb-4 shadow-sm">
+                            <FaLandmark className="text-amber-600 text-[16px] shrink-0 opacity-90" />
+                            <div className="flex flex-col">
+                                <span className="font-bold text-amber-700/90 text-[8px] md:text-[9px] uppercase tracking-widest leading-tight">
+                                    Approved by the academic team of
+                                </span>
+                                <span className="font-black text-amber-900 text-[11px] md:text-[12px] uppercase tracking-widest leading-tight">
+                                    SOAD, K.R. Mangalam University
+                                </span>
+                            </div>
+                        </div>
+
+                        <h1 className="text-3xl md:text-4xl font-serif text-slate-900 font-bold leading-tight tracking-tight mb-3">
+                            {syllabus.meta?.display_title || syllabus.course_name}
+                        </h1>
+                        <p className="text-slate-600 text-[15px] md:text-base max-w-3xl leading-relaxed">
+                            {syllabus.description}
+                        </p>
+                    </div>
+                    {syllabus.meta?.course_code && (
+                        <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 shrink-0 text-center shadow-sm w-full md:w-auto mt-2 md:mt-0">
+                            <p className="text-[11px] text-slate-500 uppercase tracking-widest font-bold mb-1">Program Code</p>
+                            <p className="text-xl font-mono font-black text-slate-900">{syllabus.meta.course_code}</p>
+                        </div>
+                    )}
+                </div>
+            </motion.div>
+
+            {/* COMPACT METADATA MATRIX */}
+            <motion.div 
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }}
+                className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8"
+            >
+                {syllabus.meta?.credits && (
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col items-center justify-center text-center shadow-sm">
+                        <p className="text-[11px] font-bold tracking-widest text-slate-400 uppercase">Credits (L-T-P-C)</p>
+                        <p className="text-base font-mono font-bold text-slate-800 mt-1">{syllabus.meta.credits}</p>
+                    </div>
+                )}
+                {syllabus.meta?.contact_hours && (
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col items-center justify-center text-center shadow-sm">
+                        <p className="text-[11px] font-bold tracking-widest text-slate-400 uppercase">Contact Hours</p>
+                        <p className="text-[15px] font-bold text-slate-800 mt-1">{syllabus.meta.contact_hours}</p>
+                    </div>
+                )}
+                {syllabus.meta?.duration && (
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col items-center justify-center text-center shadow-sm">
+                        <p className="text-[11px] font-bold tracking-widest text-slate-400 uppercase">Duration</p>
+                        {renderDuration(syllabus.meta.duration)}
+                    </div>
+                )}
+                <div className="bg-gradient-to-b from-amber-50 to-amber-100/50 border border-amber-200 rounded-xl p-4 flex flex-col items-center justify-center text-center shadow-sm">
+                    <p className="text-[11px] font-bold tracking-widest text-amber-700 uppercase">Total Marks</p>
+                    <p className="text-2xl font-mono font-black text-amber-900 mt-1">{syllabus.total_marks || '100'}</p>
+                </div>
+            </motion.div>
+
+            {/* OBJECTIVES & OUTCOMES */}
+            {(syllabus.objectives?.length > 0 || syllabus.outcomes?.length > 0) && (
+                <motion.div 
+                    initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
+                    className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-10"
+                >
+                    {syllabus.objectives?.length > 0 && (
+                        <div className="bg-white rounded-[1.25rem] border border-slate-200 p-6 shadow-sm">
+                            <h2 className="text-[15px] font-black text-slate-800 uppercase tracking-wide mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+                                <FaBullseye className="text-amber-500 text-lg" /> Course Objectives
+                            </h2>
+                            <ul className="space-y-3">
+                                {syllabus.objectives.map((obj, i) => (
+                                    <li key={i} className="flex items-start gap-3 text-[14.5px] text-slate-600 leading-relaxed">
+                                        <div className="w-1.5 h-1.5 bg-amber-400 rounded-full mt-2 shrink-0"></div>
+                                        <span>{obj}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+
+                    {syllabus.outcomes?.length > 0 && (
+                        <div className="bg-white rounded-[1.25rem] border border-slate-200 p-6 shadow-sm">
+                            <h2 className="text-[15px] font-black text-slate-800 uppercase tracking-wide mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+                                <FaChartLine className="text-emerald-500 text-lg" /> Learning Outcomes
+                            </h2>
+                            <ul className="space-y-3">
+                                {syllabus.outcomes.map((out, i) => (
+                                    <li key={i} className="flex items-start gap-3 text-[14.5px] text-slate-600 leading-relaxed">
+                                        <div className="w-1.5 h-1.5 bg-emerald-400 rounded-full mt-2 shrink-0"></div>
+                                        <span>{out}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                </motion.div>
+            )}
+
+            {/* DYNAMIC SYLLABUS MODULES */}
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4 }} className="mb-10">
+                <div className="flex items-center gap-3 mb-5 px-1">
+                    <div className="w-1.5 h-6 bg-amber-500 rounded-full"></div>
+                    <h2 className="text-2xl font-serif font-bold text-slate-900">
+                        {semester ? `Syllabus & Topics Covered in Semester ${semester}` : 'Syllabus & Topics Covered'}
+                    </h2>
+                </div>
+
+                <div className="flex flex-col gap-3">
+                    {syllabus.topics.map((topic, index) => (
+                        <div key={index} className="bg-white border border-slate-200 rounded-[1.25rem] shadow-sm overflow-hidden transition-all hover:border-amber-200">
+                            <button 
+                                onClick={() => toggleModule(index)}
+                                className="w-full px-5 py-4 flex items-center justify-between text-left focus:outline-none active:bg-slate-50"
+                            >
+                                <div className="flex items-center gap-4">
+                                    <div className="w-12 h-12 bg-slate-50 text-slate-400 rounded-xl flex items-center justify-center text-xl border border-slate-100 shrink-0">
+                                        {iconMap[topic.icon] || <FaBookOpen />}
+                                    </div>
+                                    <div>
+                                        <span className="font-mono text-[10px] text-amber-600 font-bold tracking-widest uppercase block mb-1">
+                                            MODULE {(index + 1).toString().padStart(2, '0')}
+                                        </span>
+                                        <h3 className="font-bold text-slate-900 text-[15px] md:text-base leading-tight pr-2">
+                                            {topic.title}
+                                        </h3>
+                                    </div>
+                                </div>
+                                <div className={`w-8 h-8 flex items-center justify-center rounded-full shrink-0 transition-colors ${activeModule === index ? 'bg-amber-100 text-amber-700' : 'bg-slate-50 text-slate-400'}`}>
+                                    {activeModule === index ? <FaChevronUp className="text-[11px]" /> : <FaChevronDown className="text-[11px]" />}
+                                </div>
+                            </button>
+                            
+                            {/* SMOOTH ANIMATION APPLIED HERE */}
+                            <AnimatePresence initial={false}>
+                                {activeModule === index && topic.description && (
+                                    <motion.div 
+                                        initial={{ height: 0, opacity: 0 }} 
+                                        animate={{ height: 'auto', opacity: 1 }} 
+                                        exit={{ height: 0, opacity: 0 }}
+                                        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                                        style={{ overflow: "hidden" }}
+                                    >
+                                        <div className="bg-slate-50/80 border-t border-slate-100">
+                                            <div className="px-5 py-4 ml-[4rem] text-[14.5px] text-slate-600 leading-relaxed border-l-2 border-amber-300">
+                                                {topic.description}
+                                            </div>
+                                        </div>
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
+                        </div>
+                    ))}
+                </div>
+            </motion.div>
+
+            {/* REVAMPED ASSESSMENT DASHBOARD (NOW INTERACTIVE) */}
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}>
+                <div className="flex items-center gap-3 mb-5 px-1">
+                    <div className="w-1.5 h-6 bg-slate-900 rounded-full"></div>
+                    <h2 className="text-2xl font-serif font-bold text-slate-900">
+                        {semester ? `Assessment Structure - Sem ${semester}` : 'Assessment & Evaluation Rubric'}
+                    </h2>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    {syllabus.exams.map((examCat, catIndex) => {
+                        const isInternal = examCat.category.toLowerCase().includes('internal') || examCat.category.toLowerCase().includes('cia');
+                        const CatIcon = isInternal ? FaClipboardCheck : FaPenSquare;
+                        const cardColor = isInternal ? 'border-blue-200 bg-blue-50/30' : 'border-emerald-200 bg-emerald-50/30';
+                        const iconColor = isInternal ? 'text-blue-500 bg-blue-100' : 'text-emerald-500 bg-emerald-100';
+                        const accentColor = isInternal ? 'bg-blue-400' : 'bg-emerald-400';
+
+                        return (
+                            <div key={catIndex} className={`bg-white rounded-[1.25rem] border ${cardColor} p-6 shadow-sm flex flex-col relative overflow-hidden`}>
+                                <div className={`absolute top-0 left-0 right-0 h-1 ${accentColor}`}></div>
+                                
+                                <div className="flex items-start gap-4 mb-5 pt-1">
+                                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-xl shrink-0 ${iconColor}`}>
+                                        <CatIcon />
+                                    </div>
+                                    <div className="flex-1 pr-1">
+                                        <h3 className="font-serif font-bold text-slate-900 text-[16px] md:text-lg leading-snug mb-2">
+                                            {examCat.category}
+                                        </h3>
+                                        {examCat.total_time && (
+                                            <span className="inline-flex items-center gap-1.5 bg-white text-slate-500 text-[10px] font-bold px-2.5 py-1 rounded-md uppercase tracking-widest border border-slate-200 shadow-sm">
+                                                <FaClock /> {examCat.total_time}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                                
+                                <div className="mt-auto space-y-3">
+                                    {examCat.subjects && examCat.subjects.map((subject, subIdx) => {
+                                        const isExpanded = activeAssessment === `${catIndex}-${subIdx}`;
+                                        
+                                        return (
+                                            <div key={subIdx} className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden transition-all hover:border-slate-300">
+                                                <button 
+                                                    onClick={() => toggleAssessment(catIndex, subIdx)}
+                                                    className={`w-full p-3.5 flex justify-between items-start text-left focus:outline-none ${subject.description ? 'cursor-pointer hover:bg-slate-50' : 'cursor-default'}`}
+                                                >
+                                                    <div className="flex items-start gap-3 pr-2 flex-1">
+                                                        <div className={`w-2 h-2 rounded-full shrink-0 mt-1.5 ${accentColor}`}></div>
+                                                        <span className="text-[14px] text-slate-700 font-bold leading-tight">
+                                                            {subject.name}
+                                                        </span>
+                                                    </div>
+                                                    
+                                                    <div className="flex items-center gap-2.5 shrink-0 mt-0.5">
+                                                        <span className="font-mono font-black text-slate-900 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 text-[13px] shadow-sm whitespace-nowrap shrink-0">
+                                                            {subject.marks} Marks
+                                                        </span>
+                                                        {subject.description && (
+                                                            <span className={`flex items-center justify-center w-6 h-6 rounded-full shrink-0 ${isExpanded ? 'bg-slate-200 text-slate-600' : 'bg-slate-100 text-slate-400'}`}>
+                                                                {isExpanded ? <FaChevronUp className="text-[10px]" /> : <FaChevronDown className="text-[10px]" />}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </button>
+                                                
+                                                {/* SMOOTH ANIMATION APPLIED HERE */}
+                                                <AnimatePresence initial={false}>
+                                                    {isExpanded && subject.description && (
+                                                        <motion.div 
+                                                            initial={{ height: 0, opacity: 0 }} 
+                                                            animate={{ height: 'auto', opacity: 1 }} 
+                                                            exit={{ height: 0, opacity: 0 }}
+                                                            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                                                            style={{ overflow: "hidden" }}
+                                                        >
+                                                            <div className="bg-slate-50 border-t border-slate-100">
+                                                                <div className="px-4 py-3 text-[14px] text-slate-600 leading-relaxed border-l-2 border-slate-300 ml-2">
+                                                                    {subject.description}
+                                                                </div>
+                                                            </div>
+                                                        </motion.div>
+                                                    )}
+                                                </AnimatePresence>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            </motion.div>
+
+            <div className="mt-6 -mb-6 text-center select-none flex flex-col gap-1">
                 <p className="text-[13px] font-black text-slate-400">
                     © {new Date().getFullYear()}
                 </p>

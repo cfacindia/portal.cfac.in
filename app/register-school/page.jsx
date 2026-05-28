@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaUniversity, FaUserTie, FaMapMarkerAlt, FaCheckCircle, FaPalette, FaMusic, FaTheaterMasks, FaGuitar, FaCalendarCheck, FaIdCard, FaBuilding, FaRegFileAlt, FaTimes } from 'react-icons/fa';
 
@@ -14,6 +14,8 @@ export default function SchoolRegistrationForm() {
     
     const [personalFiles, setPersonalFiles] = useState([]);
     const [orgFiles, setOrgFiles] = useState([]);
+	const [feeAmount, setFeeAmount] = useState(1000);
+    const [requiresPayment, setRequiresPayment] = useState(true);
     
     const [formData, setFormData] = useState({
         institutionType: 'Art School', institutionName: '', officialEmail: '', contactNo: '', designation: '',
@@ -31,7 +33,26 @@ export default function SchoolRegistrationForm() {
         drama: { selected: false, details: '', icon: <FaTheaterMasks />, label: 'Drama / Theatre', color: 'from-purple-400 to-fuchsia-500', text: 'text-purple-600', bg: 'bg-purple-50', border: 'border-purple-200' }
     });
 
-    const getMinDateTime = () => {
+    useEffect(() => {
+    // Look for the special VIP token in the URL
+    const urlParams = new URLSearchParams(window.location.search);
+    const token = urlParams.get('token');
+    
+    if (token) {
+        try {
+            const decoded = atob(token); // Decode the token
+            if (decoded.startsWith('cfac_vip_')) {
+                const customAmount = parseInt(decoded.split('_')[2]);
+                setFeeAmount(customAmount);
+                if (customAmount === 0) setRequiresPayment(false); 
+            }
+        } catch (error) {
+            console.error("Invalid VIP token.");
+        }
+    }
+}, []);
+	
+	const getMinDateTime = () => {
         const tomorrow = new Date();
         tomorrow.setHours(tomorrow.getHours() + 24);
         return `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}T${String(tomorrow.getHours()).padStart(2, '0')}:${String(tomorrow.getMinutes()).padStart(2, '0')}`;
@@ -72,15 +93,28 @@ export default function SchoolRegistrationForm() {
             }
 
             const response = await fetch('https://cfac.in/api/applications/submit', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ form_type: 'Institution Registration', applicant_email: formData.officialEmail, applicant_phone: formData.contactNo, form_data: { ...formData, subjects: selectedSubjects, uploaded_documents: uploadedFileUrls }, requires_payment: true, amount: 1000 })
-            });
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ 
+        form_type: 'Institution Registration', 
+        applicant_email: formData.officialEmail, 
+        applicant_phone: formData.contactNo, 
+        form_data: { ...formData, subjects: selectedSubjects, uploaded_documents: uploadedFileUrls }, 
+        requires_payment: requiresPayment, 
+        amount: feeAmount 
+    })
+});
 
-            const result = await response.json();
-            if (!result.success) throw new Error(result.error);
+const result = await response.json();
+if (!result.success) throw new Error(result.error);
 
-            const res = await loadRazorpayScript();
-            if (!res) throw new Error("Razorpay SDK failed to load.");
+// 🚀 IF PAYMENT IS WAIVED, SKIP RAZORPAY ENTIRELY
+if (!result.requires_payment) {
+    window.location.href = "/registration-success";
+    return;
+}
+
+const res = await loadRazorpayScript();
+if (!res) throw new Error("Razorpay SDK failed to load.");
 
             const options = {
                 key: result.key_id, amount: result.amount, currency: result.currency, name: "CFAC Foundation", description: "Institutional Registration Fee", image: "https://cfac.in/logo%202.png", order_id: result.order_id,
@@ -437,7 +471,12 @@ export default function SchoolRegistrationForm() {
                                             <p className="font-black text-slate-800 text-sm border-b border-slate-100 pb-2">Key Terms of Association</p>
                                             
                                             <div className="bg-gradient-to-r from-amber-50 to-orange-50 border-l-4 border-amber-500 p-3 rounded-r-lg my-3">
-                                                <p className="text-amber-900 font-bold">A verification fee of ₹1000/- is required. If your application is not approved, this fee is fully refunded within 48 to 72 business hours.</p>
+                                                <p className="text-amber-900 font-bold">
+    {requiresPayment 
+        ? `A verification fee of ₹${feeAmount}/- is required. If your application is not approved, this fee is fully refunded within 48 to 72 business hours.`
+        : "✨ Your institutional verification fee has been officially waived by the administration."
+    }
+</p>
                                             </div>
                                             
                                             <ul className="space-y-2 font-medium mb-2">
@@ -460,7 +499,9 @@ export default function SchoolRegistrationForm() {
                                             </div>
                                             <div>
                                                 <p className="font-black text-slate-800 text-sm group-hover:text-indigo-700 transition-colors">I accept all Terms & Conditions</p>
-                                                <p className="text-[10px] text-slate-500 mt-0.5 font-medium">I agree to pay the ₹1000 verification fee.</p>
+                                                <p className="text-[10px] text-slate-500 mt-0.5 font-medium">
+    {requiresPayment ? `I agree to pay the ₹${feeAmount} verification fee.` : "I agree to the verification process."}
+</p>
                                             </div>
                                         </label>
                                     </div>
@@ -492,7 +533,7 @@ export default function SchoolRegistrationForm() {
                             >
                                 {isSubmitting ? (
                                     <> <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"></div> Processing... </>
-                                ) : 'Pay ₹1000 & Submit'}
+                                ) : requiresPayment ? `Pay ₹${feeAmount} & Submit` : 'Submit Application'}
                             </button>
                         )}
                     </div>

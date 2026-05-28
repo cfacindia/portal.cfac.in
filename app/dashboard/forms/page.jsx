@@ -460,29 +460,124 @@ export default function FormsManager() {
                 )}
 
                 {/* ================= ACTIVE FORMS TAB ================= */}
-                {activeTab === 'active' && (
-                    <motion.div key="active" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {activeForms.map(form => (
-                            <div key={form.id} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex flex-col justify-between">
-                                <div>
-                                    <div className="flex justify-between items-start mb-4">
-                                        <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl"><FaWpforms className="text-xl" /></div>
-                                        {form.requires_payment === 1 && <span className="bg-emerald-100 text-emerald-700 text-[10px] font-black px-3 py-1 rounded-full">₹{form.fee_amount}</span>}
-                                    </div>
-                                    <h3 className="font-black text-lg text-slate-800 mb-1">{form.title}</h3>
-                                    <p className="text-xs text-slate-500 mb-6">{form.description.substring(0, 60)}...</p>
-                                </div>
-                                <div className="space-y-3">
-                                    <div className="flex items-center gap-2 bg-slate-50 p-2 rounded-lg border border-slate-100">
-                                        <input type="text" readOnly value={`https://cfac.in/f/${form.id}`} className="w-full bg-transparent text-[11px] font-bold text-slate-600 outline-none px-2" />
-                                        <button onClick={() => navigator.clipboard.writeText(`https://cfac.in/f/${form.id}`)} className="p-2 bg-white hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 rounded-md shadow-sm"><FaCopy /></button>
-                                        <a href={`/f/${form.id}`} target="_blank" rel="noreferrer" className="p-2 bg-white hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 rounded-md shadow-sm"><FaExternalLinkAlt /></a>
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </motion.div>
-                )}
+{activeTab === 'active' && (
+    <motion.div key="active" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {activeForms.map(form => (
+            <div key={form.id} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex flex-col justify-between">
+                <div>
+                    <div className="flex justify-between items-start mb-4">
+                        <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl"><FaWpforms className="text-xl" /></div>
+                        
+                        {/* THE FIX: Inline Fee Editor */}
+                        <div className="flex items-center gap-2 bg-slate-50 p-1 rounded-lg border border-slate-200">
+                            <label className="flex items-center gap-2 cursor-pointer px-2">
+                                <input 
+                                    type="checkbox" 
+                                    defaultChecked={form.requires_payment === 1} 
+                                    id={`toggle-${form.id}`}
+                                    className="w-3 h-3 accent-indigo-600"
+                                />
+                                <span className="text-[10px] font-black text-slate-500 uppercase">Fee:</span>
+                            </label>
+                            <input 
+                                type="number" 
+                                id={`fee-${form.id}`}
+                                defaultValue={form.fee_amount} 
+                                className="w-16 bg-white border border-slate-200 rounded p-1 text-xs font-bold text-center outline-none focus:border-indigo-500"
+                            />
+                            <button 
+                                onClick={async () => {
+                                    const isRequired = document.getElementById(`toggle-${form.id}`).checked;
+                                    const feeAmt = document.getElementById(`fee-${form.id}`).value;
+                                    try {
+                                        const res = await fetch(`https://cfac.in/api/forms/schemas/${form.id}`, {
+                                            method: 'PUT',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ requires_payment: isRequired, fee_amount: feeAmt })
+                                        });
+                                        if (res.ok) {
+                                            alert(`✅ Settings Updated!\nPayment Required: ${isRequired ? 'Yes' : 'No'}\nAmount: ₹${feeAmt}`);
+                                            fetchActiveForms(); // Refresh UI
+                                        }
+                                    } catch (e) { alert("Failed to save settings."); }
+                                }}
+                                className="p-1.5 bg-emerald-50 text-emerald-600 hover:bg-emerald-500 hover:text-white rounded transition-colors"
+                                title="Save Fee Settings"
+                            >
+                                <FaSave />
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <h3 className="font-black text-lg text-slate-800 mb-1">{form.title}</h3>
+                    <p className="text-xs text-slate-500 mb-6">{form.description.substring(0, 60)}...</p>
+                </div>
+                
+                <div className="space-y-4">
+                    {/* Standard Public Link */}
+{/* SMART ROUTING: Checks if it's your hardcoded form or a dynamic one */}
+<div className="flex items-center gap-2 bg-slate-50 p-2 rounded-lg border border-slate-100">
+    <input 
+        type="text" 
+        readOnly 
+        value={form.id === 'register-school' ? `https://portal.cfac.in/${form.id}` : `https://portal.cfac.in/f/${form.id}`} 
+        className="w-full bg-transparent text-[11px] font-bold text-slate-600 outline-none px-2" 
+    />
+    <button 
+        onClick={() => {
+            const url = form.id === 'register-school' ? `https://portal.cfac.in/${form.id}` : `https://portal.cfac.in/f/${form.id}`;
+            navigator.clipboard.writeText(url);
+        }} 
+        className="p-2 bg-white hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 rounded-md shadow-sm" 
+        title="Copy Standard Link"
+    >
+        <FaCopy />
+    </button>
+    <a 
+        href={form.id === 'register-school' ? `/${form.id}` : `/f/${form.id}`} 
+        target="_blank" 
+        rel="noreferrer" 
+        className="p-2 bg-white hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 rounded-md shadow-sm"
+    >
+        <FaExternalLinkAlt />
+    </a>
+</div>
+
+{/* VIP Link Generator */}
+{form.requires_payment === 1 && (
+    <div className="pt-4 border-t border-slate-100">
+        <p className="text-[10px] font-black text-indigo-500 uppercase tracking-widest mb-2 flex items-center gap-1">✨ Generate VIP Link</p>
+        <div className="flex gap-2">
+            <input 
+                type="number" 
+                id={`vip-fee-${form.id}`} 
+                placeholder="New Fee (0 = Free)" 
+                className="w-full bg-indigo-50/50 border border-indigo-100 rounded-lg p-2 text-xs font-bold outline-none focus:border-indigo-400 text-indigo-800"
+            />
+            <button 
+                onClick={() => {
+                    const val = document.getElementById(`vip-fee-${form.id}`).value;
+                    if(val === '') return alert('Enter a custom amount (e.g., 0).');
+                    
+                    const secretToken = btoa(`cfac_vip_${val}`);
+                    const baseUrl = form.id === 'register-school' ? `https://portal.cfac.in/${form.id}` : `https://portal.cfac.in/f/${form.id}`;
+                    const vipLink = `${baseUrl}?token=${secretToken}`;
+                    
+                    navigator.clipboard.writeText(vipLink);
+                    alert(`✅ VIP Link Copied!\n\nLink: ${vipLink}`);
+                }}
+                className="px-3 py-2 bg-indigo-100 text-indigo-700 hover:bg-indigo-600 hover:text-white rounded-lg text-xs font-black transition-colors whitespace-nowrap shadow-sm"
+            >
+                Copy VIP
+            </button>
+        </div>
+    </div>
+)}
+                </div>
+            </div>
+        ))}
+    </motion.div>
+)}
             </AnimatePresence>
         </div>
     );
