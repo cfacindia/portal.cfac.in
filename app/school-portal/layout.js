@@ -168,13 +168,24 @@ export default function SchoolPortalLayout({ children }) {
             items: [ 
                 { name: 'Fee Master Builder', icon: '💰', path: '/school-portal/fee-master', show: isEnabled('fee_master') }, 
                 { name: 'Fee Approvals', icon: '✅', path: '/school-portal/fee-approvals', show: isEnabled('fee_approvals') },
-                // --- ADDED THE NEW ANALYTICS LINK HERE ---
                 { name: 'Fee Analytics', icon: '📊', path: '/school-portal/fee-analytics', show: features?.fee_approvals?.show_reports !== false },
                 { name: 'Fee Gateway Setup', icon: '⚙️', path: '/school-portal/payment-setup', show: isEnabled('payment_gateway') }
             ] 
         },
         { title: "Examinations & Docs", showSection: isEnabled('results') || isEnabled('id_cards') || isEnabled('admit_cards') || isEnabled('certificates'),
-            items: [ { name: 'View Results', icon: '📊', path: '/school-portal/results', show: isEnabled('results') }, { name: 'Generate ID Cards', icon: '🪪', path: '/school-portal/id-cards', show: isEnabled('id_cards') }, { name: 'Generate Admit Cards', icon: '🎫', path: '/school-portal/admit-cards', show: isEnabled('admit_cards') }, { name: 'Generate Certificates', icon: '🎓', path: '/school-portal/certificates', show: isEnabled('certificates') } ] }
+            items: [ 
+                { name: 'View Results', icon: '📊', path: '/school-portal/results', show: isEnabled('results') }, 
+                { name: 'Generate ID Cards', icon: '🪪', path: '/school-portal/id-cards', show: isEnabled('id_cards') }, 
+                { name: 'Generate Admit Cards', icon: '🎫', path: '/school-portal/admit-cards', show: isEnabled('admit_cards') }, 
+                { name: 'Generate Certificates', icon: '🎓', path: '/school-portal/certificates', show: isEnabled('certificates') } 
+            ] 
+        },
+        // --- ADDED: NATIONAL ART OLYMPIAD SECTION ---
+        { title: "Competitions", showSection: true,
+            items: [ 
+                { name: 'National Art Olympiad', icon: '🏆', path: '/school-portal/olympiad', show: true } 
+            ] 
+        }
     ];
 
     return (
