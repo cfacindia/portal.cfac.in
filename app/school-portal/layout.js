@@ -134,6 +134,18 @@ export default function SchoolPortalLayout({ children }) {
     const handleNavigation = (path) => {
         setIsMobileMenuOpen(false);
         setIsProfileMenuOpen(false);
+        
+        // --- NEW SSO LOGIC ---
+        if (path === 'OLYMPIAD_SSO') {
+            // Automatically switch between localhost ports or live domains
+            const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+            const targetBaseUrl = isLocal ? 'http://localhost:3000' : 'https://cfac.in';
+            
+            // Send the user to the Olympiad portal with their code attached
+            window.location.href = `${targetBaseUrl}/art-olympiad-2026/school?sso_code=${school.code}`;
+            return;
+        }
+
         window.location.href = path;
     };
 
@@ -183,7 +195,8 @@ export default function SchoolPortalLayout({ children }) {
         // --- ADDED: NATIONAL ART OLYMPIAD SECTION ---
         { title: "Competitions", showSection: true,
             items: [ 
-                { name: 'National Art Olympiad', icon: '🏆', path: '/school-portal/olympiad', show: true } 
+                // Changed path to our new trigger keyword
+                { name: 'National Art Olympiad', icon: '🏆', path: 'OLYMPIAD_SSO', show: true } 
             ] 
         }
     ];
