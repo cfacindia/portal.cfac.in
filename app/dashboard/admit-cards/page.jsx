@@ -31,9 +31,11 @@ export default function AdmitCardGenerator() {
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [printTarget, setPrintTarget] = useState([]); 
   const [studentsToPrint, setStudentsToPrint] = useState([]); 
+  const [isPreparingPrint, setIsPreparingPrint] = useState(false);
+  const [printProgress, setPrintProgress] = useState(0);
   
   const [printSettings, setPrintSettings] = useState({
-      headerText: "(A PAN-INDIA REGISTERED NATIONAL LEVEL SOCIETY), REGISTERED UNDER THE\nSOCIETIES REGISTRATION ACT XXI OF 1860 (GOVT. OF INDIA). REGISTRATION NO-S/RS/DW(SW)/1618/2019.\nREG.OFFICE-RZI-9/211, WEST SAGARPUR, NEW DELHI-110046.\n\"SYLLABUS FOR CHILD ART & CRAFT\"- RECOGNIZED BY THE GLOBAL OPEN UNIVERSITY.\nREGISTERED UNDER THE GOVT. OF INDIA. WEBSITE-WWW.CFAC.IN",
+      headerText: "(A pan-India registered National level society), Registered under the Societies Registration Act XXI of 1860 (Govt. of India). Registration No-S/RS/DW(SW)/1618/2019.\nReg. Office-RZI-9/211, West Sagarpur, New Delhi-110046. Registered Under E-Anudaan (Ministry of Social Justice & Empowerment), CSR (Ministry of Corporate Affairs), Niti Aayog (Govt. of India).\n\"Syllabus for child art & craft\" - Recognized by The Global Open University & Approved by the academic team of SOAD, K.R Mangalam University. Registered under the Copyright Act (Govt. of India). www.cfac.in",
       courseStage: "", 
       examCenter: "" 
   });
@@ -87,14 +89,37 @@ export default function AdmitCardGenerator() {
       setShowPrintModal(true); 
   };
 
-  const executePrint = () => {
+  const executePrint = async () => {
       setShowPrintModal(false);
-      setStudentsToPrint(printTarget);
-      
+      setIsPreparingPrint(true);
+      setPrintProgress(0);
+
+      const total = printTarget.length;
+      // Chunk size 12 means 6 A4 pages per tick. Keeps UI perfectly smooth.
+      const chunkSize = 12; 
+      let renderedSoFar = [];
+
+      // Progressive Rendering Loop
+      for (let i = 0; i < total; i += chunkSize) {
+          const chunk = printTarget.slice(i, i + chunkSize);
+          renderedSoFar = [...renderedSoFar, ...chunk];
+          setStudentsToPrint(renderedSoFar);
+          
+          setPrintProgress(Math.min(100, Math.round((renderedSoFar.length / total) * 100)));
+          
+          // Yield thread: Lets browser paint the DOM and fetch images without freezing!
+          await new Promise(resolve => setTimeout(resolve, 80)); 
+      }
+
+      // Wait slightly longer for the very last batch of photos to download
       setTimeout(() => {
           window.print();
-          setTimeout(() => setStudentsToPrint([]), 500); 
-      }, 1500); 
+          setTimeout(() => {
+              setStudentsToPrint([]);
+              setIsPreparingPrint(false);
+              setPrintProgress(0);
+          }, 1000); 
+      }, 2000); 
   };
 
   const uniqueStreams = [...new Set(dbStreams.map(s => s.category).filter(Boolean))];
@@ -102,10 +127,9 @@ export default function AdmitCardGenerator() {
   const activeSchoolData = schools.find(s => s.code === selectedSchool);
 
   // =========================================================================
-  // THE ADMIT CARD TEMPLATE (A4 PORTRAIT - 2 A5 ADMIT CARDS PER PAGE)
+  // THE ADMIT CARD TEMPLATE (A4 PORTRAIT - HIGH SPEED PRINT PREVIEW OPTIMIZED)
   // =========================================================================
   const pdfAdmitCards = (() => {
-      // 1. Group students into pairs so 2 A5 cards fit on exactly 1 A4 page.
       const chunkedStudents = [];
       for (let i = 0; i < studentsToPrint.length; i += 2) {
           chunkedStudents.push(studentsToPrint.slice(i, i + 2));
@@ -114,114 +138,86 @@ export default function AdmitCardGenerator() {
       return (
           <div id="print-portal" className="print-only bg-white w-full flex-col items-center z-[99999]" style={{ fontFamily: 'Arial, sans-serif' }}>
               {chunkedStudents.map((pageStudents, pageIdx) => (
-                  
-                  // THE A4 PAGE CONTAINER (Holds up to 2 A5 Admit Cards)
                   <div key={`page-${pageIdx}`} className="w-[210mm] h-[297mm] bg-white flex flex-col items-center justify-start page-break box-border">
-                      
                       {pageStudents.map((student, idx) => {
-                          const printStyle = { WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' };
                           
-                          // HIGHER DENSITY & HIGHER OPACITY WATERMARKS
                           const watermarkCSS = `url("data:image/svg+xml,%3Csvg width='110' height='24' xmlns='http://www.w3.org/2000/svg'%3E%3Ctext x='5' y='18' font-family='Arial' font-size='12.5' font-weight='900' fill='%23000000' fill-opacity='0.20'%3E CFAC CFAC %3C/text%3E%3C/svg%3E")`;
-                          
                           const displayExamCenter = printSettings.examCenter.trim() !== "" ? printSettings.examCenter : `${activeSchoolData?.city || ''}, ${activeSchoolData?.state || ''}`;
 
-                          // --- DYNAMIC SCALING (No empty rows) ---
                           const subCount = subjects.length;
                           const isFew = subCount <= 3;
                           const isMedium = subCount > 3 && subCount <= 5;
+                          const isDense = subCount >= 7; 
                           
-                          // Fonts scaled UP slightly because removing the curved header gave us more vertical space!
-                          const tablePadding = isFew ? 'py-1.5' : isMedium ? 'py-1' : 'py-0.5';
-                          const tableTextSize = isFew ? 'text-[12px]' : isMedium ? 'text-[11px]' : 'text-[10px]';
-                          const tableHeaderSize = isFew ? 'text-[11px]' : isMedium ? 'text-[10px]' : 'text-[9.5px]';
-                          const detailTextSize = isFew ? 'text-[10.5px]' : isMedium ? 'text-[10px]' : 'text-[9.5px]';
-                          const detailSpace = isFew ? 'space-y-1.5' : 'space-y-[3px]';
+                          const tablePadding = isFew ? 'py-1.5' : isMedium ? 'py-1' : isDense ? 'py-[2px]' : 'py-0.5';
+                          const tableTextSize = isFew ? 'text-[12px]' : isMedium ? 'text-[11px]' : isDense ? 'text-[9.5px]' : 'text-[10px]';
+                          const tableHeaderSize = isFew ? 'text-[11px]' : isMedium ? 'text-[10px]' : isDense ? 'text-[9px]' : 'text-[9.5px]';
+                          const detailTextSize = isFew ? 'text-[10.5px]' : isMedium ? 'text-[10px]' : isDense ? 'text-[9px]' : 'text-[9.5px]';
+                          const detailSpace = isFew ? 'space-y-1.5' : isDense ? 'space-y-[1px]' : 'space-y-[3px]';
 
                           return (
-                              // EXACT A5 LANDSCAPE DIMENSIONS (Half of A4)
-                              <div key={student.id} className="w-[210mm] h-[148.5mm] relative bg-white flex items-center justify-center overflow-hidden shrink-0" style={printStyle}>
+                              <div key={student.id} className="w-[210mm] h-[148.5mm] relative bg-white flex items-center justify-center overflow-hidden shrink-0">
                                   
-                                  {/* OUTER YELLOW/ORANGE FRAME */}
-                                  <div className="w-[200mm] h-[138.5mm] relative overflow-hidden text-black bg-[#FCE7A1] border-[8px] border-[#E88F23] box-border flex flex-col justify-between" style={printStyle}>
+                                  {/* OUTER YELLOW/ORANGE FRAME (Removed shadow-sm & printStyle) */}
+                                  <div className="w-[200mm] h-[138.5mm] relative overflow-hidden text-black bg-[#FCE7A1] border-[8px] border-[#E88F23] box-border flex flex-col justify-between">
                                       
-                                      {/* 1. TOP HEADER (Straight Text & Top-Left Logo) */}
                                       <div className="px-5 pt-2 pb-1 flex items-center shrink-0 z-20 gap-3">
-                                          
-                                          {/* Top Left Logo */}
                                           <img src="/logo m.png" className="w-[52px] h-[52px] object-contain shrink-0" />
-                                          
-                                          {/* Straight Header Text taking the remaining width */}
                                           <div className="flex-1 flex flex-col items-center text-center">
-                                              {/* whitespace-nowrap guarantees it NEVER breaks into 2 lines */}
                                               <h1 className="font-black text-[21px] tracking-tight leading-none w-full whitespace-nowrap" style={{ fontFamily: 'Times New Roman, serif' }}>
                                                   CONTEMPORARY FOUNDATION FOR ART &amp; CRAFT (C.F.A.C)
                                               </h1>
-                                              
-                                              {/* Ultra-compressed Organization Text */}
-                                              <div className="text-[7px] leading-[1.2] mt-1 text-gray-900 font-serif w-full font-bold uppercase">
-                                                  {printSettings.headerText.split('\n').map((line, i) => (
-                                                      <p key={i}>{line}</p>
-                                                  ))}
+                                              <div className="text-[8px] leading-[1.2] mt-1 text-gray-900 font-serif w-full font-bold uppercase">
+                                                  {printSettings.headerText.split('\n').map((line, i) => {
+                                                      if (line.includes('www.cfac.in')) {
+                                                          const parts = line.split('www.cfac.in');
+                                                          return (
+                                                              <p key={i}>
+                                                                  {parts[0]}
+                                                                  <svg className="w-[8.5px] h-[8.5px] inline-block mb-[1.5px] opacity-80 mr-[2px]" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+                                                                  www.cfac.in{parts[1]}
+                                                              </p>
+                                                          );
+                                                      }
+                                                      return <p key={i}>{line}</p>;
+                                                  })}
                                               </div>
                                           </div>
                                       </div>
 
-                                      {/* 2. FLEXIBLE MIDDLE CONTENT AREA */}
-                                      <div className={`flex-1 min-h-0 mx-4 mb-1 bg-white border-[1px] border-gray-400 shadow-sm flex flex-col px-4 py-1.5 relative overflow-hidden z-10`} style={printStyle}>
-                                          
-                                          {/* STRAIGHT REPEATING WATERMARK */}
-                                          <div className="absolute inset-0 z-0 pointer-events-none" style={{ backgroundImage: watermarkCSS, ...printStyle }}></div>
-                                          
-                                          {/* COLORED CENTRAL LOGO (Opacity increased to 40%) */}
+                                      <div className={`flex-1 min-h-0 mx-4 mb-1 bg-white border-[1px] border-gray-400 flex flex-col px-4 py-1.5 relative overflow-hidden z-10`}>
+                                          <div className="absolute inset-0 z-0 pointer-events-none" style={{ backgroundImage: watermarkCSS }}></div>
                                           <div className="absolute inset-0 z-0 flex items-center justify-center opacity-[0.40] pointer-events-none">
                                               <img src="/logo m.png" className="w-[180px] h-[180px] object-contain" />
                                           </div>
-
                                           <div className="relative z-10 flex flex-col h-full">
-                                              
-                                              {/* Admit Card Title (Stream Added Here!) */}
                                               <div className="text-center mb-1">
                                                   <h2 className="text-[12px] font-black underline tracking-widest uppercase">
                                                       ADMIT CARD {selectedStream ? `(${selectedStream}) ` : ''}- {printSettings.courseStage ? `${printSettings.courseStage} ` : ''}{selectedCourse} ({session})
                                                   </h2>
                                               </div>
 
-                                              {/* Compact Student Details Matrix */}
                                               <div className="flex justify-between items-start mb-1">
-                                                  <div className={`${detailTextSize} font-bold flex-1 uppercase bg-white/70 p-1 z-20 flex flex-col ${detailSpace}`} style={printStyle}>
-                                                      <div className="grid grid-cols-[130px_1fr]"><span className="opacity-90 whitespace-nowrap">REGISTRATION NO :</span> <span className="font-black text-[110%]">{student.registration_no}</span></div>
-                                                      <div className="grid grid-cols-[130px_1fr]"><span className="opacity-90 whitespace-nowrap">NAME :</span> <span className="font-black text-[110%]">{student.name}</span></div>
-                                                      <div className="grid grid-cols-[130px_1fr]"><span className="opacity-90 whitespace-nowrap">D.O.B :</span> <span className="font-black">{student.dob ? new Date(student.dob).toLocaleDateString('en-IN', {day:'2-digit', month:'2-digit', year:'numeric'}).replace(/\//g, '-') : '-'}</span></div>
-                                                      
-                                                      {/* EXACT WIDTH FLEX: Keeps Mother's Name perfectly aligned and much closer to Father's name */}
+                                                  <div className={`${detailTextSize} font-bold flex-1 uppercase bg-white/70 p-1 z-20 flex flex-col ${detailSpace}`}>
                                                       <div className="flex items-start w-full">
-                                                          <div className="flex w-[310px] pr-2">
-                                                              <span className="w-[130px] shrink-0 opacity-90 whitespace-nowrap">FATHER'S NAME :</span> 
-                                                              <span className="font-black truncate">{student.father_name || '-'}</span>
-                                                          </div>
-                                                          <div className="flex flex-1">
-                                                              <span className="w-[107px] shrink-0 opacity-90 whitespace-nowrap">MOTHER'S NAME :</span> 
-                                                              <span className="font-black truncate">{student.mother_name || '-'}</span>
-                                                          </div>
+                                                          <div className="flex w-[290px] pr-2"><span className="w-[125px] shrink-0 opacity-90 whitespace-nowrap">REGISTRATION NO :</span> <span className="font-black text-[110%]">{student.registration_no}</span></div>
+                                                          <div className="flex flex-1"><span className="w-[50px] shrink-0 opacity-90 whitespace-nowrap">D.O.B :</span> <span className="font-black">{student.dob ? new Date(student.dob).toLocaleDateString('en-IN', {day:'2-digit', month:'2-digit', year:'numeric'}).replace(/\//g, '-') : '-'}</span></div>
                                                       </div>
-                                                      
-                                                      <div className="grid grid-cols-[130px_1fr]"><span className="opacity-90 whitespace-nowrap">SCHOOL NAME :</span> <span className="font-black leading-tight">{activeSchoolData?.name || ''}.</span></div>
-                                                      <div className="grid grid-cols-[130px_1fr]"><span className="opacity-90 whitespace-nowrap">EXAM CENTER :</span> <span className="font-black leading-tight">{displayExamCenter}.</span></div>
+                                                      <div className="grid grid-cols-[125px_1fr]"><span className="opacity-90 whitespace-nowrap">NAME :</span> <span className="font-black text-[110%]">{student.name}</span></div>
+                                                      <div className="flex items-start w-full">
+                                                          <div className="flex w-[290px] pr-2"><span className="w-[125px] shrink-0 opacity-90 whitespace-nowrap">FATHER'S NAME :</span> <span className="font-black truncate">{student.father_name || '-'}</span></div>
+                                                          <div className="flex flex-1"><span className="w-[107px] shrink-0 opacity-90 whitespace-nowrap">MOTHER'S NAME :</span> <span className="font-black truncate">{student.mother_name || '-'}</span></div>
+                                                      </div>
+                                                      <div className="grid grid-cols-[125px_1fr]"><span className="opacity-90 whitespace-nowrap">SCHOOL NAME :</span> <span className="font-black leading-tight truncate">{activeSchoolData?.name || ''}.</span></div>
+                                                      <div className="grid grid-cols-[125px_1fr]"><span className="opacity-90 whitespace-nowrap">EXAM CENTER :</span> <span className="font-black leading-tight truncate">{displayExamCenter}.</span></div>
                                                   </div>
-                                                  
-                                                  <div className="w-[20mm] h-[26mm] border-[1.5px] border-black bg-white flex items-center justify-center overflow-hidden shrink-0 ml-2 p-0.5 z-20 shadow-sm" style={printStyle}>
-                                                      {student.photo_url ? (
-                                                          <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" />
-                                                      ) : (
-                                                          <span className="text-[7px] text-gray-400 font-bold">PHOTO</span>
-                                                      )}
+                                                  <div className="w-[20mm] h-[26mm] border-[1.5px] border-black bg-white flex items-center justify-center overflow-hidden shrink-0 ml-2 p-0.5 z-20">
+                                                      {student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="text-[7px] text-gray-400 font-bold">PHOTO</span>}
                                                   </div>
                                               </div>
 
-                                              {/* 4-COLUMN DYNAMIC TABLE */}
                                               <div className="w-full flex-1 flex flex-col min-h-0 overflow-hidden pb-0.5 mt-0.5">
-                                                  <table className={`w-full h-full border-collapse border-[1.5px] border-black bg-transparent ${tableTextSize} font-bold z-20 relative`} style={printStyle}>
+                                                  <table className={`w-full h-full border-collapse border-[1.5px] border-black bg-transparent ${tableTextSize} font-bold z-20 relative`}>
                                                       <thead>
                                                           <tr className={`border-[1.5px] border-black text-center bg-gray-100/60 ${tableHeaderSize}`}>
                                                               <th className={`border-[1.5px] border-black px-2 py-1 w-[40%] text-left`}>PAPER & SUBJECTS</th>
@@ -245,21 +241,18 @@ export default function AdmitCardGenerator() {
                                           </div>
                                       </div>
 
-                                      {/* 3. BOTTOM FOOTER */}
                                       <div className="px-10 pb-3 pt-1 flex justify-between items-end shrink-0 z-20">
-                                          
                                           <div className="text-center pb-0.5">
                                               <div className="w-[160px] border-b-[1.5px] border-black mb-1.5"></div>
                                               <p className="text-[11px] font-bold">In-charge of Institution</p>
                                           </div>
-                                          
                                           <div className="text-center pb-0.5">
                                               <div className="w-[160px] h-[35px] border-b-[1.5px] border-black mb-1.5 relative flex items-end justify-center">
-                                                  <img src="/signature.png" className="h-7 object-contain absolute bottom-0 mix-blend-multiply" onError={(e) => e.target.style.display='none'} />
+                                                  {/* Signature without mix-blend-multiply */}
+                                                  <img src="/signature.png" className="h-7 object-contain absolute bottom-0" onError={(e) => e.target.style.display='none'} />
                                               </div>
                                               <p className="text-[11px] font-bold font-serif italic">Controller of Examinations</p>
                                           </div>
-
                                       </div>
                                   </div>
                               </div>
@@ -274,17 +267,45 @@ export default function AdmitCardGenerator() {
   return (
     <div className="max-w-[1600px] mx-auto space-y-6 animate-fade-in pb-2 font-sans relative">
       
-      {/* MAGIC A4 PORTRAIT CSS (Handles 2x A5 Cards) */}
+      {/* MAGIC A4 PORTRAIT CSS (Upgraded for High-Speed Rendering) */}
       <style dangerouslySetInnerHTML={{__html: `
+        @media screen {
+            #print-portal {
+                position: fixed !important;
+                top: 0; left: 0;
+                width: 1px; height: 1px;
+                overflow: hidden;
+                opacity: 0.01;
+                pointer-events: none;
+                z-index: -9999;
+            }
+        }
         @media print {
             @page { size: A4 portrait; margin: 0 !important; }
             body { margin: 0 !important; padding: 0 !important; background: #ffffff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
             body > * { display: none !important; }
-            body > #print-portal { display: flex !important; flex-direction: column; width: 100%; align-items: center; background: white; }
+            body > #print-portal { display: flex !important; flex-direction: column; width: 100%; align-items: center; background: white; opacity: 1 !important; position: static !important; width: 100% !important; height: auto !important; overflow: visible !important; }
             .page-break { page-break-after: always; }
             ::-webkit-scrollbar { display: none; }
         }
       `}} />
+	  
+	  {/* FULL SCREEN PROGRESS BAR OVERLAY */}
+      {isPreparingPrint && (
+          <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[9999] flex flex-col items-center justify-center p-4 print-hide text-white">
+              <div className="w-20 h-20 border-4 border-slate-600 border-t-blue-500 rounded-full animate-spin mb-6"></div>
+              <h3 className="text-2xl font-black mb-2">Preparing High-Res Print Spooler...</h3>
+              <p className="text-slate-300 font-bold mb-8">Please wait. Processing large batches can take a few seconds.</p>
+              
+              <div className="w-full max-w-md bg-slate-800 rounded-full h-4 overflow-hidden border border-slate-700 p-0.5 shadow-inner">
+                  <div 
+                      className="bg-blue-500 h-full rounded-full transition-all duration-300 shadow-[0_0_15px_rgba(59,130,246,0.6)]"
+                      style={{ width: `${printProgress}%` }}
+                  ></div>
+              </div>
+              <p className="mt-3 font-mono font-bold text-blue-400">{printProgress}% Completed</p>
+          </div>
+      )}
 
       {/* PRINT CONFIGURATION MODAL */}
       {showPrintModal && (
