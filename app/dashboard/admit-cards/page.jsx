@@ -62,23 +62,23 @@ export default function AdmitCardGenerator() {
       setLoading(true);
       setHasLoaded(false); 
       try {
-          // Fetch Students
-          const stuRes = await fetch('https://cfac.in/api/students');
+          // FAST FETCH: Asks the DB for the exact examinees needed, skipping the frontend filter entirely
+          const stuRes = await fetch(`https://cfac.in/api/students/roster?school_code=${encodeURIComponent(selectedSchool)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}`);
+          
           if (stuRes.ok) {
-              const allStudents = await stuRes.json();
-              const filtered = allStudents.filter(s => 
-                  s.school_code === selectedSchool && 
-                  s.stream === selectedStream && 
-                  s.class_grade === selectedCourse
-              );
-              setStudents(filtered);
+              setStudents(await stuRes.json());
           }
 
           // Fetch Subjects (No marks needed for admit cards!)
           const subRes = await fetch(`https://cfac.in/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
           if (subRes.ok) setSubjects(await subRes.json());
 
-      } catch (err) { console.error("Failed to load roster", err); } finally { setLoading(false); setHasLoaded(true); }
+      } catch (err) { 
+          console.error("Failed to load roster", err); 
+      } finally { 
+          setLoading(false); 
+          setHasLoaded(true); 
+      }
   };
 
   const openPrintConfig = (studentList) => {
@@ -272,7 +272,7 @@ export default function AdmitCardGenerator() {
   })();
 
   return (
-    <div className="max-w-[1600px] mx-auto space-y-6 animate-fade-in pb-12 font-sans relative">
+    <div className="max-w-[1600px] mx-auto space-y-6 animate-fade-in pb-2 font-sans relative">
       
       {/* MAGIC A4 PORTRAIT CSS (Handles 2x A5 Cards) */}
       <style dangerouslySetInnerHTML={{__html: `

@@ -25,7 +25,8 @@ export default function SchoolFeatures() {
       admit_cards: { enabled: true },
       certificates: { enabled: true },
 	  payment_gateway: { enabled: true },
-	  academic_syllabus: { enabled: false }
+	  academic_syllabus: { enabled: false },
+	  national_art_olympiad: { enabled: false }
   };
 
   const [formData, setFormData] = useState({});
@@ -320,7 +321,9 @@ export default function SchoolFeatures() {
                                   { key: 'news_events', label: 'News & Events', icon: '🗓️' },
                                   { key: 'id_cards', label: 'ID Card Generator', icon: '🪪' },
                                   { key: 'admit_cards', label: 'Admit Card Generator', icon: '🎫' },
-                                  { key: 'certificates', label: 'Certificate Generator', icon: '🎓' }
+                                  { key: 'certificates', label: 'Certificate Generator', icon: '🎓' },
+                              // --- NEW: Added National Art Olympiad Toggle ---
+                                  { key: 'national_art_olympiad', label: 'National Art Olympiad', icon: '🏆' }
                               ].map(mod => (
                                   <div key={mod.key} className={`border-[1.5px] rounded-2xl p-4 flex justify-between items-center transition-all ${formData.features_config?.[mod.key]?.enabled ? 'border-emerald-200 bg-emerald-50/30 shadow-sm' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
                                       <div className="flex items-center gap-3">

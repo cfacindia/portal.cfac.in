@@ -193,10 +193,9 @@ export default function SchoolPortalLayout({ children }) {
             ] 
         },
         // --- ADDED: NATIONAL ART OLYMPIAD SECTION ---
-        { title: "Competitions", showSection: true,
+        { title: "Competitions", showSection: features?.national_art_olympiad?.enabled === true,
             items: [ 
-                // Changed path to our new trigger keyword
-                { name: 'National Art Olympiad', icon: '🏆', path: 'OLYMPIAD_SSO', show: true } 
+                { name: 'National Art Olympiad', icon: '🏆', path: 'OLYMPIAD_SSO', show: features?.national_art_olympiad?.enabled === true } 
             ] 
         }
     ];
