@@ -70,16 +70,17 @@ export default function ResultsAndGrading() {
       
       setLoading(true); setHasLoaded(false); 
       try {
-          const stuRes = await fetch('https://cfac.in/api/students');
+          // FAST FETCH: Asks the DB for the exact examinees needed, skipping the heavy frontend filter
+          const stuRes = await fetch(`https://cfac.in/api/students/roster?school_code=${encodeURIComponent(selectedSchool)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}`);
           if (stuRes.ok) {
-              const allStudents = await stuRes.json();
-              const filtered = allStudents.filter(s => s.school_code === selectedSchool && s.stream === selectedStream && s.class_grade === selectedCourse);
-              setStudents(filtered);
+              setStudents(await stuRes.json());
           }
 
+          // Fetch Subjects
           const subRes = await fetch(`https://cfac.in/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
           if (subRes.ok) setSubjects(await subRes.json());
 
+          // Fetch Marks Status Data (Untouched - works exactly as before)
           const marksRes = await fetch(`https://cfac.in/api/exam-marks?session=${encodeURIComponent(session)}`);
           if (marksRes.ok) {
               const existingMarks = await marksRes.json();
@@ -94,7 +95,11 @@ export default function ResultsAndGrading() {
               setMarksData(marksMap);
               setMarksStatusData(statusMap);
           }
-      } catch (err) { console.error("Failed to load roster", err); } finally { setLoading(false); setHasLoaded(true); }
+      } catch (err) { 
+          console.error("Failed to load roster", err); 
+      } finally { 
+          setLoading(false); setHasLoaded(true); 
+      }
   };
 
   const getRuleName = (percent, ruleArray, defaultName) => {
@@ -186,7 +191,38 @@ export default function ResultsAndGrading() {
 
   const openPrintConfig = (studentList) => {
       if(subjects.length === 0) return alert("No subjects mapped!");
-      setPrintTarget(studentList);
+
+      // --- NEW: STRICT MARKS VALIDATION ---
+      const eligibleStudents = [];
+      const skippedStudents = [];
+
+      studentList.forEach(student => {
+          // Check if THIS student has any subject with 0 or missing marks
+          const hasZeroOrMissing = subjects.some(sub => {
+              const mark = marksData[student.id]?.[sub.id];
+              // Catches undefined, empty strings (""), or explicitly "0"
+              return !mark || parseFloat(mark) === 0; 
+          });
+
+          if (hasZeroOrMissing) {
+              skippedStudents.push(`• ${student.name} (${student.registration_no})`);
+          } else {
+              eligibleStudents.push(student);
+          }
+      });
+
+      // Scenario 1: Single Print failed, or Bulk Print had ZERO eligible students
+      if (eligibleStudents.length === 0) {
+          return alert(`Print Blocked: No eligible students found.\nAll selected students have missing or 0 marks.\n\nSkipped:\n${skippedStudents.join('\n')}`);
+      }
+
+      // Scenario 2: Bulk Print had a mix. Warn the admin about who was skipped, but continue!
+      if (skippedStudents.length > 0) {
+          alert(`Notice: ${skippedStudents.length} student(s) were skipped because they have missing or 0 marks.\n\nSkipped Students:\n${skippedStudents.join('\n')}`);
+      }
+
+      // Proceed ONLY with the fully eligible students
+      setPrintTarget(eligibleStudents);
       setShowPrintModal(true); 
   };
 
