@@ -386,7 +386,10 @@ export default function DashboardLayout({ children }) {
              <span className={getIconClasses(isPathActive('/dashboard/certificates'))}>🎓</span> Certificates
           </a>
 		  
-		  <a href="/dashboard/olympiad" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/olympiad'))}`}>
+          <a 
+            href={typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'http://localhost:3000/art-olympiad-2026/admin/olympiad?source=erp' : '/art-olympiad-2026/admin/olympiad?source=erp'} 
+            className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/olympiad'))}`}
+          >
             <span className={getIconClasses(isPathActive('/dashboard/olympiad'))}>🎨</span> Art Olympiad
           </a>
 
