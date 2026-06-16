@@ -39,7 +39,7 @@ export default function DashboardLayout({ children }) {
               const timeString = minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
               let moduleName = currentPath === '/dashboard' ? 'Executive Overview' : currentPath.split('/').pop().replace('-', ' ');
 
-              // 🚨 THE FIX: Use URLSearchParams to bypass CORS preflights during page unload!
+              // THE FIX: Use URLSearchParams to bypass CORS preflights during page unload!
               const payload = new URLSearchParams();
               payload.append('admin_name', user.name || user.full_name || 'Admin');
               payload.append('admin_email', user.email || 'System');
@@ -201,6 +201,47 @@ export default function DashboardLayout({ children }) {
       } finally {
           setPwdLoading(false);
       }
+  };
+
+  // =======================================================================
+  // CROSS-SERVER MAGIC HANDOVER CLICK ROUTER (BULLETPROOF VERSION)
+  // =======================================================================
+  const handleOlympiadClick = (e) => {
+    e.preventDefault();
+    
+    let activeUser = user;
+    if (!activeUser) {
+      const stored = localStorage.getItem('cfac_user');
+      if (stored) {
+        try { activeUser = JSON.parse(stored); } catch (e) {}
+      }
+    }
+
+    if (!activeUser) {
+       alert("Session data missing. Please log out and log back into the main portal.");
+       return;
+    }
+
+    try {
+        const tokenPayload = { 
+            id: activeUser.id, 
+            name: activeUser.full_name || activeUser.name || 'Admin', 
+            email: activeUser.email, 
+            role: activeUser.role 
+        };
+        
+        // --- THE FIX: Double-Encode to protect against URL corruption ---
+        const jsonString = JSON.stringify(tokenPayload);
+        const base64String = btoa(encodeURIComponent(jsonString));
+        const token = encodeURIComponent(base64String); 
+        
+        const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        const baseUrl = isLocal ? 'http://localhost:3000' : 'https://cfac.in';
+        
+        window.location.href = `${baseUrl}/art-olympiad-2026/admin/olympiad?source=erp&handover=${token}`;
+    } catch (err) {
+        console.error("Routing error:", err);
+    }
   };
 
   if (!mounted) return null; 
@@ -386,8 +427,12 @@ export default function DashboardLayout({ children }) {
              <span className={getIconClasses(isPathActive('/dashboard/certificates'))}>🎓</span> Certificates
           </a>
 		  
+          {/* ========================================================= */}
+          {/* MAGIC HANDOVER BUTTON */}
+          {/* ========================================================= */}
           <a 
-            href={typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'http://localhost:3000/art-olympiad-2026/admin/olympiad?source=erp' : '/art-olympiad-2026/admin/olympiad?source=erp'} 
+            href="#" 
+            onClick={handleOlympiadClick}
             className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/olympiad'))}`}
           >
             <span className={getIconClasses(isPathActive('/dashboard/olympiad'))}>🎨</span> Art Olympiad
@@ -433,9 +478,6 @@ export default function DashboardLayout({ children }) {
         </div>
       </div>
 
-      {/* ========================================== */}
-      {/* MAIN CONTENT AREA                            */}
-      {/* ========================================== */}
       <div className="flex-1 flex flex-col overflow-hidden relative">
         <header className="bg-white/60 backdrop-blur-xl border-b border-slate-200/60 h-[80px] flex items-center justify-between px-8 md:px-10 z-10 sticky top-0 shadow-[0_4px_30px_rgba(0,0,0,0.01)]">
           <div className="flex items-center gap-5">
