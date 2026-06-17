@@ -24,7 +24,51 @@ export default function StudentLogin() {
   const [vaultAccounts, setVaultAccounts] = useState([]);
   const [showSelector, setShowSelector] = useState(false);
 
-  useEffect(() => {
+  // =======================================================================
+  // NEW: THE SMART ROUTER ENGINE (WITH MOBILE NETWORK DETECTION)
+  // =======================================================================
+  const routeStudent = (studentData) => {
+      // 1. Save to local storage
+      localStorage.setItem('cfac_student', JSON.stringify(studentData));
+
+      // 2. Read the enrollment type
+      const enrollment = studentData.enrollment_type;
+
+      // 3. If they are Purely Olympiad students, beam them across!
+      if (enrollment === 'Solo' || enrollment === 'School_Olympiad_Only') {
+          try {
+              const tokenPayload = { 
+                  id: studentData.id, 
+                  name: studentData.full_name || studentData.name || 'Student', 
+                  email: studentData.email, 
+                  role: 'Student' 
+              };
+              
+              const jsonString = JSON.stringify(tokenPayload);
+              const base64String = btoa(encodeURIComponent(jsonString));
+              const token = encodeURIComponent(base64String); 
+              
+              // --- THE FIX: SMART IP DETECTION ---
+              const hostname = window.location.hostname;
+              const isLocal = hostname === 'localhost' || hostname === '127.0.0.1' || hostname.startsWith('192.168.') || hostname.startsWith('172.');
+              
+              // If local, use the EXACT IP address being tested on, otherwise use live
+              const baseUrl = isLocal ? `http://${hostname}:3000` : 'https://cfac.in';
+              
+              window.location.href = `${baseUrl}/art-olympiad-2026/student/dashboard?source=direct&handover=${token}`;
+          } catch (e) {
+              console.error("Routing error", e);
+              window.location.href = '/portal/dashboard'; 
+          }
+      } 
+      // 4. Regular ERP students stay in the app
+      else {
+          window.location.href = '/portal/dashboard';
+      }
+  };
+  // =======================================================================
+
+ useEffect(() => {
     const initApp = async () => {
         let isBioSupported = false;
         try {
@@ -40,34 +84,44 @@ export default function StudentLogin() {
         const activeStudentStr = localStorage.getItem('cfac_student');
         const isAddingAccount = sessionStorage.getItem('cfac_add_account') === 'true';
 
-        // 1. If the user clicked "Add Account", bypass everything and show the form
+        // =======================================================
+        // THE FIX: SMART SPLASH SCREEN TIMING (ANTI-FOUC)
+        // =======================================================
+        const safelyRevealApp = async () => {
+            setFormReady(true);
+            try { await SplashScreen.hide(); } catch (e) {}
+        };
+
+        const waitForStyles = () => {
+            // Wait for the 'Outfit' font and all CSS to physically finish rendering
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(() => setTimeout(safelyRevealApp, 150));
+            } else {
+                // Safe fallback for older devices
+                setTimeout(safelyRevealApp, 800);
+            }
+        };
+        // =======================================================
+
+        // 1. If the user clicked "Add Account"
         if (isAddingAccount) {
             sessionStorage.removeItem('cfac_add_account');
-            setTimeout(async () => {
-                setFormReady(true);
-                try { await SplashScreen.hide(); } catch (e) {}
-            }, 300);
+            waitForStyles();
             return;
         }
 
-        // 2. If multiple accounts are saved and nobody is currently active, show the Selector
+        // 2. If multiple accounts are saved and nobody is currently active
         if (savedVault.length > 0 && !activeStudentStr) {
             setVaultAccounts(savedVault);
             setShowSelector(true);
-            setTimeout(async () => {
-                setFormReady(true);
-                try { await SplashScreen.hide(); } catch (e) {}
-            }, 300);
+            waitForStyles();
             return;
         }
 
         // 3. Single Account with Fingerprint
         if (isBioEnabled && isBioSupported && activeStudentStr) {
-            setTimeout(async () => {
-                setFormReady(true);
-                try { await SplashScreen.hide(); } catch (e) {}
-                setTimeout(() => handleBiometricLogin(), 500); 
-            }, 300);
+            waitForStyles();
+            setTimeout(() => handleBiometricLogin(), 800); 
         } 
         // 4. Account is already actively logged in
         else if (activeStudentStr) {
@@ -75,10 +129,7 @@ export default function StudentLogin() {
         } 
         // 5. First time ever opening the app
         else {
-            setTimeout(async () => {
-                setFormReady(true);
-                try { await SplashScreen.hide(); } catch (e) {}
-            }, 300);
+            waitForStyles();
         }
     };
 
@@ -109,13 +160,9 @@ export default function StudentLogin() {
               
               // --- CORE VAULT SAVING LOGIC ---
               let vault = JSON.parse(localStorage.getItem('cfac_vault') || '[]');
-              // Remove if already exists so we don't duplicate
               vault = vault.filter(acc => acc.registration_no !== data.student.registration_no);
-              // Push to the front of the list
               vault.unshift(data.student);
-              // Max 3 accounts allowed
               if (vault.length > 3) vault.pop(); 
-              
               localStorage.setItem('cfac_vault', JSON.stringify(vault));
               // -------------------------------
               
@@ -125,8 +172,8 @@ export default function StudentLogin() {
                   setShowBioSetup(true);
                   setLoading(false);
               } else {
-                  localStorage.setItem('cfac_student', JSON.stringify(data.student));
-                  window.location.href = '/portal/dashboard';
+                  // --- FIX: Use the Smart Router here ---
+                  routeStudent(data.student);
               }
           } else {
               try { Haptics.impact({ style: ImpactStyle.Heavy }); } catch(e){}
@@ -163,13 +210,13 @@ export default function StudentLogin() {
           localStorage.setItem('cfac_bio_enabled', 'true');
           try { Haptics.impact({ style: ImpactStyle.Medium }); } catch(e){}
       } catch (e) { }
-      localStorage.setItem('cfac_student', JSON.stringify(tempStudentData));
-      window.location.href = '/portal/dashboard';
+      // --- FIX: Use the Smart Router here too ---
+      routeStudent(tempStudentData);
   };
 
   const skipBioSetup = () => {
-      localStorage.setItem('cfac_student', JSON.stringify(tempStudentData));
-      window.location.href = '/portal/dashboard';
+      // --- FIX: Use the Smart Router here too ---
+      routeStudent(tempStudentData);
   };
 
   const handleVerifyIdentity = (e) => {
@@ -217,8 +264,8 @@ export default function StudentLogin() {
                           key={index}
                           onClick={() => {
                               try { Haptics.impact({ style: ImpactStyle.Light }); } catch(e){}
-                              localStorage.setItem('cfac_student', JSON.stringify(acc));
-                              window.location.href = '/portal/dashboard';
+                              // --- FIX: Use the Smart Router when clicking a saved account! ---
+                              routeStudent(acc);
                           }}
                           className="w-full flex items-center justify-between p-4 bg-slate-50 hover:bg-blue-50 border border-slate-100 hover:border-blue-200 rounded-2xl transition-all active:scale-95 group"
                       >

@@ -13,11 +13,12 @@ import {
 } from 'react-icons/fi';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { NavigationBar } from '@capgo/capacitor-navigation-bar';
+import { App as CapacitorApp } from '@capacitor/app'; // <--- NEW: Added Capacitor App Plugin
 
 export default function PortalLayout({ children }) {
   const { t, i18n } = useTranslation();
-  const router = useRouter(); // <--- ADD THIS
-  const pathname = usePathname(); // <--- ADD THIS
+  const router = useRouter();
+  const pathname = usePathname();
   
   const [studentData, setStudentData] = useState(null);
   const [firstName, setFirstName] = useState(t('student_default_name', 'Student'));
@@ -102,26 +103,48 @@ export default function PortalLayout({ children }) {
     document.head.appendChild(meta);
 
     // ==========================================
-    // CAPACITOR NATIVE PLUGINS INJECTION
+    // CAPACITOR NATIVE PLUGINS INJECTION (SMART TIMING)
     // ==========================================
     try {
         NavigationBar.setColor({ color: '#ffffff', darkButtons: true }).catch(() => {});
         
-        // Hide the native splash screen smoothly now that React is ready!
-        SplashScreen.hide().catch(() => {});
+        // THE FIX: Hold the Splash Screen until the UI is perfectly styled
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(() => {
+                setTimeout(() => SplashScreen.hide().catch(() => {}), 150);
+            });
+        } else {
+            setTimeout(() => SplashScreen.hide().catch(() => {}), 800);
+        }
     } catch (e) {
         console.warn('Capacitor initialization skipped (likely in browser).');
     }
 
     setMounted(true);
+
+    // ==========================================
+    // NEW: NATIVE HARDWARE BACK BUTTON
+    // ==========================================
+    try {
+        CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+            if (canGoBack) {
+                window.history.back();
+            } else {
+                CapacitorApp.exitApp();
+            }
+        });
+    } catch (e) {
+        console.warn('Capacitor App plugin not loaded (likely testing in browser).');
+    }
+    // ==========================================
 	
 	// --- NEW: LOAD VAULT ON BOOT ---
     setVaultAccounts(JSON.parse(localStorage.getItem('cfac_vault') || '[]'));
     
     const storedStudent = localStorage.getItem('cfac_student');
     
-    if (!storedStudent && pathname !== '/portal/login') { // <-- Changed to pathname
-      router.push('/portal/login'); // <-- Upgraded to smooth router push!
+    if (!storedStudent && pathname !== '/portal/login') { 
+      router.push('/portal/login'); 
       return;
     }
     
@@ -166,16 +189,19 @@ export default function PortalLayout({ children }) {
         const me = allStudents.find(s => s.registration_no === regNo);
         if (me) {
             setStudentData(me);
-            setFirstName(me.name.split(' ')[0]);
+            
+            // THE FIX: Smart Name Detection to fix the "S" avatar issue!
+            const fullName = me.name || me.full_name || me.first_name || 'Student';
+            setFirstName(fullName.split(' ')[0]);
 
-            // --- NEW: Sync the profile picture to the offline Vault ---
+            // --- Sync the profile picture to the offline Vault ---
             let vault = JSON.parse(localStorage.getItem('cfac_vault') || '[]');
             const vaultIndex = vault.findIndex(acc => acc.registration_no === me.registration_no);
             
             if (vaultIndex !== -1 && vault[vaultIndex].photo_url !== me.photo_url) {
                 vault[vaultIndex].photo_url = me.photo_url;
                 localStorage.setItem('cfac_vault', JSON.stringify(vault));
-                setVaultAccounts(vault); // Instantly updates the dropdown UI
+                setVaultAccounts(vault); 
             }
             // --------------------------------------------------------
         }
@@ -268,8 +294,59 @@ export default function PortalLayout({ children }) {
   };
 
   const handleNavigation = (path) => {
-      // Trigger Premium App Haptic Feedback
       try { Haptics.impact({ style: ImpactStyle.Light }); } catch(e){}
+
+      // =========================================================
+      // INTERCEPT OLYMPIAD CLICK FOR MAGIC HANDOVER
+      // =========================================================
+      if (path === '/portal/olympiad') {
+          
+          // FAST-FETCH: Grab the data directly from storage
+          let activeStudent = studentData;
+          if (!activeStudent) {
+              const stored = localStorage.getItem('cfac_student');
+              if (stored) {
+                  try { activeStudent = JSON.parse(stored); } catch(e){}
+              }
+          }
+
+          if (!activeStudent) {
+              alert("Student session data missing. Please log out and log back in.");
+              return;
+          }
+
+          try {
+              const tokenPayload = { 
+                  id: activeStudent.id, 
+                  name: activeStudent.name || activeStudent.full_name || activeStudent.first_name || 'Student', 
+                  email: activeStudent.email, 
+                  role: 'Student' 
+              };
+              const jsonString = JSON.stringify(tokenPayload);
+              const base64String = btoa(encodeURIComponent(jsonString));
+              const token = encodeURIComponent(base64String); 
+              
+              // 1. Safely grab the exact URL path to return to later
+              const currentExactPath = encodeURIComponent(window.location.pathname || '/portal/dashboard');
+              
+              // 2. Smart Mobile & PC IP Detection
+              const hostname = window.location.hostname;
+              const isLocal = hostname === 'localhost' || hostname === '127.0.0.1' || hostname.startsWith('192.168.') || hostname.startsWith('172.');
+              
+              // 3. THE EXACT PORT MAPPING: Olympiad is on 3000
+              const baseUrl = isLocal ? `http://${hostname}:3000` : 'https://cfac.in';
+              
+              // 4. Execute the Teleport
+              window.location.href = `${baseUrl}/art-olympiad-2026/student/dashboard?source=erp&handover=${token}&returnTo=${currentExactPath}`;
+          } catch (err) {
+              console.error("Routing error:", err);
+              alert("There was an error routing to the Olympiad server. Please try again.");
+          }
+          
+          // CRITICAL: This stops the app from rendering a blank page!
+          return; 
+      }
+      // =========================================================
 
       setIsMobileMenuOpen(false);
       setIsNotifMenuOpen(false);
@@ -354,6 +431,11 @@ export default function PortalLayout({ children }) {
             -moz-osx-font-smoothing: grayscale;
             text-rendering: optimizeLegibility;
             letter-spacing: -0.01em;
+
+            /* --- NEW: DISABLE COPY & PASTE --- */
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
         }
         
         .safe-top { padding-top: max(env(safe-area-inset-top), 1rem); }
@@ -365,7 +447,10 @@ export default function PortalLayout({ children }) {
             border: 1px solid rgba(226, 232, 240, 0.8) !important;
         }
 
+        /* --- NEW: EXPLICITLY ALLOW INPUT FIELDS TO BE SELECTABLE --- */
         input, select, textarea {
+            -webkit-user-select: auto !important;
+            user-select: auto !important;
             background-color: #f8fafc !important;
             border: 1px solid #e2e8f0 !important;
             border-radius: 1rem !important;

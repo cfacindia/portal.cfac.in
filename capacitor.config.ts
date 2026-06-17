@@ -7,7 +7,14 @@ const config: CapacitorConfig = {
   server: {
     url: 'https://portal.cfac.in/portal/login',
     cleartext: true,
-    errorPath: 'error.html' // <--- THIS TELLS THE APP TO SHOW YOUR CUSTOM SCREEN
+    errorPath: 'error.html', // <--- THIS TELLS THE APP TO SHOW YOUR CUSTOM SCREEN
+    
+    // --- THE FIX: KEEP OLYMPIAD INSIDE THE APP ---
+    allowNavigation: [
+      "portal.cfac.in",
+      "cfac.in",
+      "*.cfac.in"
+    ]
   },
   plugins: {
     StatusBar: {
@@ -22,8 +29,8 @@ const config: CapacitorConfig = {
       androidSpinnerStyle: "large",
       spinnerColor: "#000000",
       splashFullScreen: true,
-      splashImmersive: true
-	  fadeOutDuration: 800
+      splashImmersive: true,    // Added missing comma here!
+      fadeOutDuration: 800
     },
     // --- NEW: BLOCKS SCREENSHOTS & SCREEN RECORDING ---
     PrivacyScreen: {
