@@ -18,13 +18,58 @@ export default function StudentLogin() {
   const [showBioSetup, setShowBioSetup] = useState(false);
   const [tempStudentData, setTempStudentData] = useState(null);
 
-  // Controls the beautiful crossfade from the native splash screen
   const [formReady, setFormReady] = useState(false);
+  
+  // --- MULTI-ACCOUNT VAULT STATES ---
+  const [vaultAccounts, setVaultAccounts] = useState([]);
+  const [showSelector, setShowSelector] = useState(false);
 
-  // ==========================================
-  // 1. SEQUENCED CROSSFADE & BIOMETRICS
-  // ==========================================
-  useEffect(() => {
+  // =======================================================================
+  // NEW: THE SMART ROUTER ENGINE (WITH MOBILE NETWORK DETECTION)
+  // =======================================================================
+  const routeStudent = (studentData) => {
+      // 1. Save to local storage
+      localStorage.setItem('cfac_student', JSON.stringify(studentData));
+
+      // 2. Read the enrollment type
+      const enrollment = studentData.enrollment_type;
+
+      // 3. If they are Purely Olympiad students, beam them across!
+      if (enrollment === 'Solo' || enrollment === 'School_Olympiad_Only') {
+          try {
+              const tokenPayload = { 
+                  id: studentData.id, 
+                  name: studentData.full_name || studentData.name || 'Student', 
+                  email: studentData.email, 
+                  role: 'Student',
+                  enrollment_type: studentData.enrollment_type
+              };
+              
+              const jsonString = JSON.stringify(tokenPayload);
+              const base64String = btoa(encodeURIComponent(jsonString));
+              const token = encodeURIComponent(base64String); 
+              
+              // --- THE FIX: SMART IP DETECTION ---
+              const hostname = window.location.hostname;
+              const isLocal = hostname === 'localhost' || hostname === '127.0.0.1' || hostname.startsWith('192.168.') || hostname.startsWith('172.');
+              
+              // If local, use the EXACT IP address being tested on, otherwise use live
+              const baseUrl = isLocal ? `http://${hostname}:3000` : 'https://cfac.in';
+              
+              window.location.href = `${baseUrl}/art-olympiad-2026/student/dashboard?source=direct&handover=${token}`;
+          } catch (e) {
+              console.error("Routing error", e);
+              window.location.href = '/portal/dashboard'; 
+          }
+      } 
+      // 4. Regular ERP students stay in the app
+      else {
+          window.location.href = '/portal/dashboard';
+      }
+  };
+  // =======================================================================
+
+ useEffect(() => {
     const initApp = async () => {
         let isBioSupported = false;
         try {
@@ -35,42 +80,70 @@ export default function StudentLogin() {
             console.warn("Biometrics not available.");
         }
 
-        const savedStudent = localStorage.getItem('cfac_student');
+        const savedVault = JSON.parse(localStorage.getItem('cfac_vault') || '[]');
         const isBioEnabled = localStorage.getItem('cfac_bio_enabled') === 'true';
+        const activeStudentStr = localStorage.getItem('cfac_student');
+        const isAddingAccount = sessionStorage.getItem('cfac_add_account') === 'true';
 
-        // SCENARIO A: Fingerprint Enabled
-        if (isBioEnabled && isBioSupported) {
-            // Hide splash and fade in form first
-            setTimeout(async () => {
-                setFormReady(true);
-                try { await SplashScreen.hide(); } catch (e) {}
-                
-                // Wait for the UI to settle (500ms), THEN pop the secure fingerprint dialog
-                setTimeout(() => {
-                    handleBiometricLogin();
-                }, 500); 
-            }, 300);
+        // =======================================================
+        // THE FIX: SMART SPLASH SCREEN TIMING (ANTI-FOUC)
+        // =======================================================
+        const safelyRevealApp = async () => {
+            setFormReady(true);
+            try { await SplashScreen.hide(); } catch (e) {}
+        };
+
+        const waitForStyles = () => {
+            // Wait for the 'Outfit' font and all CSS to physically finish rendering
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(() => setTimeout(safelyRevealApp, 150));
+            } else {
+                // Safe fallback for older devices
+                setTimeout(safelyRevealApp, 800);
+            }
+        };
+        // =======================================================
+
+        // 1. If the user clicked "Add Account"
+        if (isAddingAccount) {
+            sessionStorage.removeItem('cfac_add_account');
+            waitForStyles();
+            return;
+        }
+
+        // 2. If multiple accounts are saved and nobody is currently active
+        if (savedVault.length > 0 && !activeStudentStr) {
+            setVaultAccounts(savedVault);
+            setShowSelector(true);
+            waitForStyles();
+            return;
+        }
+
+        // 3. Single Account with Fingerprint
+        if (isBioEnabled && isBioSupported && activeStudentStr) {
+            waitForStyles();
+            setTimeout(() => handleBiometricLogin(), 800); 
         } 
-        // SCENARIO B: Logged in, NO fingerprint
-        else if (savedStudent) {
-            // Skip directly to dashboard. Do NOT hide splash screen here for a seamless jump!
-            window.location.href = '/portal/dashboard';
-        } 
-        // SCENARIO C: First time login
+        // 4. Account is already actively logged in - BUT check if we were forced to login screen
+        else if (activeStudentStr) {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('force') === 'login') {
+                // If forced, clear the active student to show the login screen
+                localStorage.removeItem('cfac_student');
+                waitForStyles(); 
+            } else {
+                window.location.href = '/portal/dashboard';
+            }
+        }
+        // 5. First time ever opening the app
         else {
-            setTimeout(async () => {
-                setFormReady(true);
-                try { await SplashScreen.hide(); } catch (e) {}
-            }, 300);
+            waitForStyles();
         }
     };
 
     initApp();
   }, []);
 
-  // ==========================================
-  // LOGIN API LOGIC
-  // ==========================================
   const executeLogin = async (regId, pass) => {
       setLoading(true);
       try {
@@ -93,14 +166,22 @@ export default function StudentLogin() {
           if (response.ok) {
               try { Haptics.impact({ style: ImpactStyle.Medium }); } catch(e){}
               
+              // --- CORE VAULT SAVING LOGIC ---
+              let vault = JSON.parse(localStorage.getItem('cfac_vault') || '[]');
+              vault = vault.filter(acc => acc.registration_no !== data.student.registration_no);
+              vault.unshift(data.student);
+              if (vault.length > 3) vault.pop(); 
+              localStorage.setItem('cfac_vault', JSON.stringify(vault));
+              // -------------------------------
+              
               const isBioSetup = localStorage.getItem('cfac_bio_enabled');
               if (bioAvailable && !isBioSetup) {
                   setTempStudentData(data.student);
                   setShowBioSetup(true);
                   setLoading(false);
               } else {
-                  localStorage.setItem('cfac_student', JSON.stringify(data.student));
-                  window.location.href = '/portal/dashboard';
+                  // --- FIX: Use the Smart Router here ---
+                  routeStudent(data.student);
               }
           } else {
               try { Haptics.impact({ style: ImpactStyle.Heavy }); } catch(e){}
@@ -118,21 +199,13 @@ export default function StudentLogin() {
       executeLogin(regNumber, password);
   };
 
-  // ==========================================
-  // BIOMETRIC HANDLERS
-  // ==========================================
   const handleBiometricLogin = async () => {
       try {
           try { Haptics.impact({ style: ImpactStyle.Light }); } catch(e){}
-          await NativeBiometric.verifyIdentity({
-              reason: "Log in to My CFAC App",
-              title: "My CFAC Login",
-          });
+          await NativeBiometric.verifyIdentity({ reason: "Log in to My CFAC App", title: "My CFAC Login" });
           const credentials = await NativeBiometric.getCredentials({ server: "cfac.in" });
           executeLogin(credentials.username, credentials.password);
       } catch (e) {
-          console.warn("Biometric login cancelled, failed, or Keystore empty.");
-          // SELF-HEAL: Turn off the fingerprint flag and force the manual login form to appear
           localStorage.removeItem('cfac_bio_enabled');
           setFormReady(true);
       }
@@ -140,27 +213,18 @@ export default function StudentLogin() {
 
   const confirmBioSetup = async () => {
       try {
-          // THE FIX: Forcibly delete corrupted Keystore data from previous app uninstalls
           try { await NativeBiometric.deleteCredentials({ server: "cfac.in" }); } catch(e){}
-          
-          await NativeBiometric.setCredentials({
-              username: regNumber,
-              password: password,
-              server: "cfac.in"
-          });
+          await NativeBiometric.setCredentials({ username: regNumber, password: password, server: "cfac.in" });
           localStorage.setItem('cfac_bio_enabled', 'true');
           try { Haptics.impact({ style: ImpactStyle.Medium }); } catch(e){}
-      } catch (e) { 
-          console.error("Failed to save credentials"); 
-      }
-      
-      localStorage.setItem('cfac_student', JSON.stringify(tempStudentData));
-      window.location.href = '/portal/dashboard';
+      } catch (e) { }
+      // --- FIX: Use the Smart Router here too ---
+      routeStudent(tempStudentData);
   };
 
   const skipBioSetup = () => {
-      localStorage.setItem('cfac_student', JSON.stringify(tempStudentData));
-      window.location.href = '/portal/dashboard';
+      // --- FIX: Use the Smart Router here too ---
+      routeStudent(tempStudentData);
   };
 
   const handleVerifyIdentity = (e) => {
@@ -199,35 +263,87 @@ export default function StudentLogin() {
               <h1 className="text-3xl font-black text-slate-900 tracking-tight">My CFAC App</h1>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-5 text-left">
-            <div className="premium-input transition-all">
-              <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-1.5 transition-all pl-1">Registration ID</label>
-              <input type="text" required placeholder="E.G. CFAC-AKN-001" className="w-full px-5 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all font-bold text-slate-900 uppercase placeholder-slate-400 outline-none shadow-inner" value={regNumber} onChange={(e) => setRegNumber(e.target.value)} />
-            </div>
+          {showSelector ? (
+              <div className="space-y-4 animate-fade-in w-full text-left">
+                  <p className="text-sm font-bold text-slate-500 text-center mb-4">Select an account to continue</p>
+                  
+                  {vaultAccounts.map((acc, index) => (
+                      <button 
+                          key={index}
+                          onClick={() => {
+                              try { Haptics.impact({ style: ImpactStyle.Light }); } catch(e){}
+                              // --- FIX: Use the Smart Router when clicking a saved account! ---
+                              routeStudent(acc);
+                          }}
+                          className="w-full flex items-center justify-between p-4 bg-slate-50 hover:bg-blue-50 border border-slate-100 hover:border-blue-200 rounded-2xl transition-all active:scale-95 group"
+                      >
+                          <div className="flex items-center gap-4">
+    <div className="w-12 h-12 rounded-xl bg-indigo-100 text-indigo-600 font-black text-lg flex items-center justify-center overflow-hidden border-2 border-white shadow-sm shrink-0">
+        {acc.photo_url ? (
+            <img 
+                src={`https://cfac.in/api${acc.photo_url}`} 
+                alt={acc.name} 
+                className="w-full h-full object-cover" 
+                onError={(e) => { e.target.style.display='none'; e.target.nextSibling.style.display='flex'; }}
+            />
+        ) : null}
+        <span style={{ display: acc.photo_url ? 'none' : 'flex' }} className="w-full h-full items-center justify-center">
+            {acc.name.charAt(0)}
+        </span>
+    </div>
+    <div className="text-left">
+        <p className="font-bold text-slate-900 leading-tight">{acc.name}</p>
+        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{acc.registration_no}</p>
+    </div>
+</div>
+                          <span className="text-blue-400 group-hover:text-blue-600 font-bold">➔</span>
+                      </button>
+                  ))}
 
-            <div className="premium-input transition-all">
-              <div className="flex justify-between items-center mb-1.5 pl-1 pr-1">
-                <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-widest transition-all">Secure Password</label>
-                <button type="button" onClick={() => { try{Haptics.impact({style: ImpactStyle.Light})}catch(e){} setShowForgotModal(true); }} className="text-[10px] font-black text-blue-600 hover:text-blue-800 transition-colors uppercase tracking-widest">Forgot?</button>
+                  <button 
+                      onClick={() => setShowSelector(false)} 
+                      className="w-full mt-4 py-4 border-2 border-dashed border-slate-200 text-slate-500 hover:text-blue-600 hover:border-blue-300 hover:bg-blue-50 rounded-2xl font-bold transition-all active:scale-95 text-xs uppercase tracking-widest"
+                  >
+                      + Add Another Account
+                  </button>
               </div>
-              <input type="password" required placeholder="••••••••" className="w-full px-5 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all font-bold text-slate-900 placeholder-slate-400 outline-none text-lg tracking-widest shadow-inner" value={password} onChange={(e) => setPassword(e.target.value)} />
-            </div>
+          ) : (
+              <form onSubmit={handleLogin} className="space-y-5 text-left animate-fade-in">
+                <div className="premium-input transition-all">
+                  <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-1.5 transition-all pl-1">Registration ID</label>
+                  <input type="text" required placeholder="E.G. CFAC-AKN-001" className="w-full px-5 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all font-bold text-slate-900 uppercase placeholder-slate-400 outline-none shadow-inner" value={regNumber} onChange={(e) => setRegNumber(e.target.value)} />
+                </div>
 
-            <div className="pt-3 flex gap-3">
-              <button type="submit" disabled={loading} className="flex-1 bg-slate-900 hover:bg-black text-white font-black py-4 rounded-2xl shadow-xl shadow-slate-900/20 transition-all active:scale-95 text-xs uppercase tracking-widest flex justify-center items-center h-14 disabled:opacity-50">
-                {loading ? 'Verifying...' : 'Sign In'}
-              </button>
+                <div className="premium-input transition-all">
+                  <div className="flex justify-between items-center mb-1.5 pl-1 pr-1">
+                    <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-widest transition-all">Secure Password</label>
+                    <button type="button" onClick={() => { try{Haptics.impact({style: ImpactStyle.Light})}catch(e){} setShowForgotModal(true); }} className="text-[10px] font-black text-blue-600 hover:text-blue-800 transition-colors uppercase tracking-widest">Forgot?</button>
+                  </div>
+                  <input type="password" required placeholder="••••••••" className="w-full px-5 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all font-bold text-slate-900 placeholder-slate-400 outline-none text-lg tracking-widest shadow-inner" value={password} onChange={(e) => setPassword(e.target.value)} />
+                </div>
 
-              {bioAvailable && (
-                <button type="button" onClick={handleBiometricLogin} className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl border border-blue-100 flex items-center justify-center text-2xl active:scale-90 transition-all hover:bg-blue-100 shrink-0">
-                  <svg stroke="currentColor" fill="none" strokeWidth="2" viewBox="0 0 24 24" height="1em" width="1em" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"></path></svg>
-                </button>
-              )}
-            </div>
-          </form>
+                <div className="pt-3 flex gap-3">
+                  <button type="submit" disabled={loading} className="flex-1 bg-slate-900 hover:bg-black text-white font-black py-4 rounded-2xl shadow-xl shadow-slate-900/20 transition-all active:scale-95 text-xs uppercase tracking-widest flex justify-center items-center h-14 disabled:opacity-50">
+                    {loading ? 'Verifying...' : 'Sign In'}
+                  </button>
+
+                  {bioAvailable && (
+                    <button type="button" onClick={handleBiometricLogin} className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl border border-blue-100 flex items-center justify-center text-2xl active:scale-90 transition-all hover:bg-blue-100 shrink-0">
+                      <svg stroke="currentColor" fill="none" strokeWidth="2" viewBox="0 0 24 24" height="1em" width="1em" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"></path></svg>
+                    </button>
+                  )}
+                </div>
+                
+                {vaultAccounts.length > 0 && (
+                    <button type="button" onClick={() => setShowSelector(true)} className="w-full mt-2 text-[10px] font-bold text-slate-400 hover:text-slate-600 uppercase tracking-widest transition-colors">
+                        ← Back to Saved Accounts
+                    </button>
+                )}
+              </form>
+          )}
         </div>
       </div>
-	  
+      
       <div className={`mt-8 mb-4 text-center text-[10px] text-slate-500 space-y-1.5 relative z-10 w-full max-w-sm mx-auto px-4 transition-all duration-1000 delay-200 ${formReady ? 'opacity-100' : 'opacity-0'}`}>
           <p className="font-bold text-slate-700">Contemporary Foundation for Art and Craft (CFAC)</p>
           <p>📍 RZI-9/211, West Sagarpur, New Delhi – 110046</p>

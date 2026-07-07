@@ -41,7 +41,8 @@ export default function StudentLogin() {
                   id: studentData.id, 
                   name: studentData.full_name || studentData.name || 'Student', 
                   email: studentData.email, 
-                  role: 'Student' 
+                  role: 'Student',
+                  enrollment_type: studentData.enrollment_type
               };
               
               const jsonString = JSON.stringify(tokenPayload);
@@ -79,13 +80,20 @@ export default function StudentLogin() {
             console.warn("Biometrics not available.");
         }
 
+        // 🔐 STORAGE SEGREGATION: Pull both vaults cleanly
         const savedVault = JSON.parse(localStorage.getItem('cfac_vault') || '[]');
+        const savedOlyVault = JSON.parse(localStorage.getItem('olympiad_vault') || '[]');
+        
         const isBioEnabled = localStorage.getItem('cfac_bio_enabled') === 'true';
-        const activeStudentStr = localStorage.getItem('cfac_student');
+        
+        // 👉 FIX 1: Change to 'let' so we can update them if force=login is active
+        let activeStudentStr = localStorage.getItem('cfac_student');
+        let activeOlyStr = localStorage.getItem('olympiad_active_session');
+        
         const isAddingAccount = sessionStorage.getItem('cfac_add_account') === 'true';
 
         // =======================================================
-        // THE FIX: SMART SPLASH SCREEN TIMING (ANTI-FOUC)
+        // THE SMART SPLASH SCREEN TIMING (ANTI-FOUC)
         // =======================================================
         const safelyRevealApp = async () => {
             setFormReady(true);
@@ -93,11 +101,9 @@ export default function StudentLogin() {
         };
 
         const waitForStyles = () => {
-            // Wait for the 'Outfit' font and all CSS to physically finish rendering
             if (document.fonts && document.fonts.ready) {
                 document.fonts.ready.then(() => setTimeout(safelyRevealApp, 150));
             } else {
-                // Safe fallback for older devices
                 setTimeout(safelyRevealApp, 800);
             }
         };
@@ -110,24 +116,69 @@ export default function StudentLogin() {
             return;
         }
 
-        // 2. If multiple accounts are saved and nobody is currently active
-        if (savedVault.length > 0 && !activeStudentStr) {
+        const params = new URLSearchParams(window.location.search);
+        const isForceLogin = params.get('force') === 'login';
+
+        // 👉 FIX 2: Process 'force=login' BEFORE evaluating vaults!
+        // This ensures the active session is wiped first, allowing the vault logic to trigger.
+        if (isForceLogin) {
+            localStorage.removeItem('cfac_student');
+            localStorage.removeItem('olympiad_active_session');
+            activeStudentStr = null;
+            activeOlyStr = null;
+            
+            // Clean the URL so a manual refresh doesn't cause weird side effects
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
+
+        // 2. CHECK FOR ACTIVE OLYMPIAD SESSION (Option B Live Clearance Relay)
+        if (activeOlyStr) {
+            try {
+                const sessionUser = JSON.parse(activeOlyStr);
+                const relayRes = await fetch(`/api/student/dashboard?regNo=${sessionUser.registration_no || sessionUser.registration_id}`);
+                
+                if (relayRes.ok) {
+                    const freshData = await relayRes.json();
+                    if (freshData.success && freshData.data.sessionStatus === 'Active') {
+                        routeStudent(sessionUser);
+                        return;
+                    }
+                }
+                localStorage.removeItem('olympiad_active_session');
+                activeOlyStr = null; // Update local variable
+            } catch (err) {
+                console.error("Olympiad background verification relay failed", err);
+            }
+        }
+
+        // 3. If multiple ERP accounts are saved and nobody is currently active
+        if (savedVault.length > 0 && !activeStudentStr && !activeOlyStr) {
             setVaultAccounts(savedVault);
             setShowSelector(true);
             waitForStyles();
             return;
         }
 
-        // 3. Single Account with Fingerprint
+        // 3B. If no ERP accounts exist, but OLYMPIAD vault accounts exist
+        if (savedVault.length === 0 && savedOlyVault.length > 0 && !activeStudentStr && !activeOlyStr) {
+            setVaultAccounts(savedOlyVault);
+            setShowSelector(true);
+            waitForStyles();
+            return;
+        }
+
+        // 4. Single Account with Fingerprint (Strictly ERP only)
         if (isBioEnabled && isBioSupported && activeStudentStr) {
             waitForStyles();
             setTimeout(() => handleBiometricLogin(), 800); 
         } 
-        // 4. Account is already actively logged in
-        else if (activeStudentStr) {
-            window.location.href = '/portal/dashboard';
-        } 
-        // 5. First time ever opening the app
+        // 5. Account is already actively logged in (This handles normal auto-login)
+        else if (activeStudentStr || activeOlyStr) {
+            // FIX: Don't blindly redirect. Parse the session and use your Smart Router.
+            const sessionUser = activeOlyStr ? JSON.parse(activeOlyStr) : JSON.parse(activeStudentStr);
+            routeStudent(sessionUser);
+        }
+        // 6. First time ever opening the app (or forced login with empty vaults)
         else {
             waitForStyles();
         }
@@ -158,16 +209,28 @@ export default function StudentLogin() {
           if (response.ok) {
               try { Haptics.impact({ style: ImpactStyle.Medium }); } catch(e){}
               
-              // --- CORE VAULT SAVING LOGIC ---
-              let vault = JSON.parse(localStorage.getItem('cfac_vault') || '[]');
-              vault = vault.filter(acc => acc.registration_no !== data.student.registration_no);
-              vault.unshift(data.student);
-              if (vault.length > 3) vault.pop(); 
-              localStorage.setItem('cfac_vault', JSON.stringify(vault));
+              const isOlyTrack = data.student.enrollment_type === 'Solo' || data.student.enrollment_type === 'School_Olympiad_Only';
+
+              // --- CORE VAULT SAVING LOGIC (Quarantined Universes) ---
+              if (isOlyTrack) {
+                  let olyVault = JSON.parse(localStorage.getItem('olympiad_vault') || '[]');
+                  olyVault = olyVault.filter(acc => (acc.registration_no || acc.registration_id) !== (data.student.registration_no || data.student.registration_id));
+                  olyVault.unshift(data.student);
+                  if (olyVault.length > 3) olyVault.pop();
+                  localStorage.setItem('olympiad_vault', JSON.stringify(olyVault));
+                  localStorage.setItem('olympiad_active_session', JSON.stringify(data.student));
+              } else {
+                  let vault = JSON.parse(localStorage.getItem('cfac_vault') || '[]');
+                  vault = vault.filter(acc => acc.registration_no !== data.student.registration_no);
+                  vault.unshift(data.student);
+                  if (vault.length > 3) vault.pop(); 
+                  localStorage.setItem('cfac_vault', JSON.stringify(vault));
+              }
               // -------------------------------
               
               const isBioSetup = localStorage.getItem('cfac_bio_enabled');
-              if (bioAvailable && !isBioSetup) {
+              // 🚨 BIOMETRIC LOCKDOWN: Suppress fingerprint modal entirely for Olympiad tracks
+              if (bioAvailable && !isBioSetup && !isOlyTrack) {
                   setTempStudentData(data.student);
                   setShowBioSetup(true);
                   setLoading(false);
@@ -259,38 +322,49 @@ export default function StudentLogin() {
               <div className="space-y-4 animate-fade-in w-full text-left">
                   <p className="text-sm font-bold text-slate-500 text-center mb-4">Select an account to continue</p>
                   
-                  {vaultAccounts.map((acc, index) => (
+                  {vaultAccounts.map((acc, index) => {
+                      const isOlyAccount = acc.enrollment_type === 'Solo' || acc.enrollment_type === 'School_Olympiad_Only';
+                      return (
                       <button 
                           key={index}
                           onClick={() => {
                               try { Haptics.impact({ style: ImpactStyle.Light }); } catch(e){}
+                              if (isOlyAccount) {
+                                  localStorage.setItem('olympiad_active_session', JSON.stringify(acc));
+                              }
                               // --- FIX: Use the Smart Router when clicking a saved account! ---
                               routeStudent(acc);
                           }}
-                          className="w-full flex items-center justify-between p-4 bg-slate-50 hover:bg-blue-50 border border-slate-100 hover:border-blue-200 rounded-2xl transition-all active:scale-95 group"
+                          className="w-full flex items-center justify-between p-4 bg-slate-50 hover:bg-blue-50 border border-slate-100 hover:border-blue-200 rounded-2xl transition-all active:scale-95 group relative"
                       >
                           <div className="flex items-center gap-4">
-    <div className="w-12 h-12 rounded-xl bg-indigo-100 text-indigo-600 font-black text-lg flex items-center justify-center overflow-hidden border-2 border-white shadow-sm shrink-0">
-        {acc.photo_url ? (
-            <img 
-                src={`https://cfac.in/api${acc.photo_url}`} 
-                alt={acc.name} 
-                className="w-full h-full object-cover" 
-                onError={(e) => { e.target.style.display='none'; e.target.nextSibling.style.display='flex'; }}
-            />
-        ) : null}
-        <span style={{ display: acc.photo_url ? 'none' : 'flex' }} className="w-full h-full items-center justify-center">
-            {acc.name.charAt(0)}
-        </span>
-    </div>
-    <div className="text-left">
-        <p className="font-bold text-slate-900 leading-tight">{acc.name}</p>
-        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{acc.registration_no}</p>
-    </div>
-</div>
+                              <div className="w-12 h-12 rounded-xl bg-indigo-100 text-indigo-600 font-black text-lg flex items-center justify-center overflow-hidden border-2 border-white shadow-sm shrink-0">
+                                  {acc.photo_url ? (
+                                      <img 
+                                          src={`https://cfac.in/api${acc.photo_url}`} 
+                                          alt={acc.name || acc.first_name} 
+                                          className="w-full h-full object-cover" 
+                                          onError={(e) => { e.target.style.display='none'; e.target.nextSibling.style.display='flex'; }}
+                                      />
+                                  ) : null}
+                                  <span style={{ display: acc.photo_url ? 'none' : 'flex' }} className="w-full h-full items-center justify-center">
+                                      {(acc.name || acc.first_name || 'S').charAt(0)}
+                                  </span>
+                              </div>
+                              <div className="text-left">
+                                  <div className="flex items-center gap-2">
+                                      <p className="font-bold text-slate-900 leading-tight">{acc.name || `${acc.first_name || ''} ${acc.last_name || ''}`.trim()}</p>
+                                      {isOlyAccount && (
+                                          <span className="bg-indigo-100 text-indigo-700 text-[8px] font-black px-1.5 py-0.5 rounded tracking-widest uppercase">Olympiad</span>
+                                      )}
+                                  </div>
+                                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">{acc.registration_no || acc.registration_id}</p>
+                              </div>
+                          </div>
                           <span className="text-blue-400 group-hover:text-blue-600 font-bold">➔</span>
                       </button>
-                  ))}
+                      );
+                  })}
 
                   <button 
                       onClick={() => setShowSelector(false)} 

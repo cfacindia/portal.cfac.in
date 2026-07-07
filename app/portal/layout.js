@@ -150,6 +150,30 @@ export default function PortalLayout({ children }) {
     
     if (storedStudent) {
       const parsed = JSON.parse(storedStudent);
+      
+      // 👉 FIX: The Passive Gatekeeper Intercept
+      if (parsed.enrollment_type === 'Solo' || parsed.enrollment_type === 'School_Olympiad_Only') {
+          // Stop ERP execution and beam them to the Olympiad server immediately
+          const tokenPayload = { 
+              id: parsed.id, 
+              name: parsed.name || parsed.full_name || parsed.first_name || 'Student', 
+              email: parsed.email, 
+              role: 'Student',
+              enrollment_type: parsed.enrollment_type
+          };
+          const jsonString = JSON.stringify(tokenPayload);
+          const base64String = btoa(encodeURIComponent(jsonString));
+          const token = encodeURIComponent(base64String); 
+          
+          const hostname = window.location.hostname;
+          const isLocal = hostname === 'localhost' || hostname === '127.0.0.1' || hostname.startsWith('192.168.') || hostname.startsWith('172.');
+          const baseUrl = isLocal ? `http://${hostname}:3000` : 'https://cfac.in';
+          
+          window.location.replace(`${baseUrl}/art-olympiad-2026/student/dashboard?source=direct&handover=${token}`);
+          return; 
+      }
+
+      // If they are regular School_Associated students, proceed as normal
       fetchFullProfile(parsed.registration_no);
       fetchNotifications(parsed.registration_no);
       fetchLiveFeatures(parsed.school_code);

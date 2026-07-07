@@ -50,10 +50,10 @@ export default function LoginPage() {
         @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap');
         body { font-family: 'Outfit', sans-serif !important; margin: 0; padding: 0; background: #ffffff; }
         
-        /* Ambient Background Animations */
-        .ambient-orb-1 { animation: float-orb 14s ease-in-out infinite; }
-        .ambient-orb-2 { animation: float-orb 20s ease-in-out infinite reverse; }
-        .ambient-orb-3 { animation: float-orb 16s ease-in-out infinite 2s; }
+        /* Ambient Background Animations - Optimized for GPU */
+        .ambient-orb-1 { animation: float-orb 14s ease-in-out infinite; will-change: transform; }
+        .ambient-orb-2 { animation: float-orb 20s ease-in-out infinite reverse; will-change: transform; }
+        .ambient-orb-3 { animation: float-orb 16s ease-in-out infinite 2s; will-change: transform; }
         
         @keyframes float-orb {
             0% { transform: translate(0px, 0px) scale(1); }
@@ -63,11 +63,11 @@ export default function LoginPage() {
         }
 
         /* Staggered Cinematic Entrance */
-        .fade-up-1 { animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards; opacity: 0; }
-        .fade-up-2 { animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.2s forwards; opacity: 0; }
-        .fade-up-3 { animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.3s forwards; opacity: 0; }
-        .fade-up-4 { animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.4s forwards; opacity: 0; }
-        .fade-up-form { animation: fadeRight 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.4s forwards; opacity: 0; }
+        .fade-up-1 { animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards; opacity: 0; will-change: transform, opacity; }
+        .fade-up-2 { animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.2s forwards; opacity: 0; will-change: transform, opacity; }
+        .fade-up-3 { animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.3s forwards; opacity: 0; will-change: transform, opacity; }
+        .fade-up-4 { animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.4s forwards; opacity: 0; will-change: transform, opacity; }
+        .fade-up-form { animation: fadeRight 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.4s forwards; opacity: 0; will-change: transform, opacity; }
         
         @keyframes fadeUp {
             0% { opacity: 0; transform: translateY(40px); }
@@ -95,11 +95,11 @@ export default function LoginPage() {
       {/* ========================================== */}
       <div className="hidden lg:flex w-[50%] lg:w-[55%] xl:w-[60%] bg-[#030712] relative flex-col justify-between py-10 px-10 lg:px-14 xl:px-20 border-r border-slate-800 shadow-[20px_0_50px_rgba(0,0,0,0.5)] z-20 overflow-hidden min-h-screen">
           
-          {/* Animated Background Mesh */}
+          {/* Animated Background Mesh - Performance Optimized */}
           <div className="absolute inset-0 pointer-events-none">
-              <div className="absolute top-[-20%] left-[-10%] w-[50vw] h-[50vw] rounded-full bg-blue-600/20 blur-[120px] ambient-orb-1"></div>
-              <div className="absolute bottom-[-10%] right-[-20%] w-[45vw] h-[45vw] rounded-full bg-emerald-500/10 blur-[100px] ambient-orb-2"></div>
-              <div className="absolute top-[30%] left-[30%] w-[30vw] h-[30vw] rounded-full bg-indigo-600/15 blur-[90px] ambient-orb-3"></div>
+              <div className="absolute top-[-20%] left-[-10%] w-[50vw] h-[50vw] rounded-full bg-[radial-gradient(circle,rgba(37,99,235,0.15)_0%,transparent_70%)] ambient-orb-1"></div>
+              <div className="absolute bottom-[-10%] right-[-20%] w-[45vw] h-[45vw] rounded-full bg-[radial-gradient(circle,rgba(16,185,129,0.1)_0%,transparent_70%)] ambient-orb-2"></div>
+              <div className="absolute top-[30%] left-[30%] w-[30vw] h-[30vw] rounded-full bg-[radial-gradient(circle,rgba(79,70,229,0.12)_0%,transparent_70%)] ambient-orb-3"></div>
           </div>
 
           {/* Top Logo Section (SOLID WHITE BOX WITH ORIGINAL LOGO) */}
