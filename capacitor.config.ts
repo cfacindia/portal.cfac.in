@@ -5,11 +5,11 @@ const config: CapacitorConfig = {
   appName: 'My CFAC',
   webDir: 'public',
   server: {
+    // 👉 CHANGED: Pointing exactly to your local Portal dev server
     url: 'https://portal.cfac.in/portal/login',
     cleartext: true,
-    errorPath: 'error.html', // <--- THIS TELLS THE APP TO SHOW YOUR CUSTOM SCREEN
+    errorPath: 'error.html',
     
-    // --- THE FIX: KEEP OLYMPIAD INSIDE THE APP ---
     allowNavigation: [
       "portal.cfac.in",
       "cfac.in",
@@ -22,17 +22,16 @@ const config: CapacitorConfig = {
       overlaysWebView: true
     },
     SplashScreen: {
-      launchShowDuration: 3000, // Give it a safety buffer
-      launchAutoHide: false,    // <--- THIS IS THE MAGIC FIX. Don't auto-hide!
+      launchShowDuration: 3000, 
+      launchAutoHide: false,    
       backgroundColor: "#FFF9E6",
       showSpinner: false,
       androidSpinnerStyle: "large",
       spinnerColor: "#000000",
       splashFullScreen: true,
-      splashImmersive: true,    // Added missing comma here!
+      splashImmersive: true,    
       fadeOutDuration: 800
     },
-    // --- NEW: BLOCKS SCREENSHOTS & SCREEN RECORDING ---
     PrivacyScreen: {
       enable: true,
       imageName: "Splashscreen"

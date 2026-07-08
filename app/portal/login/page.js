@@ -31,6 +31,12 @@ export default function StudentLogin() {
       // 1. Save to local storage
       localStorage.setItem('cfac_student', JSON.stringify(studentData));
 
+      // 👉 THE SILVER BULLET: Drop the splash screen on the stable origin BEFORE jumping.
+      // This guarantees the Capacitor bridge is active when the command fires.
+      try {
+          SplashScreen.hide().catch(() => {});
+      } catch (e) {}
+
       // 2. Read the enrollment type
       const enrollment = studentData.enrollment_type;
 

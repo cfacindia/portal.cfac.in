@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- This style will ONLY be used by devices running Android 12 (API 31) and higher -->
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        
+        <!-- 1. The background color -->
+        <item name="windowSplashScreenBackground">#FFF9E6</item>
+        
+        <!-- 2. The main center logo (the one you are adding padding to!) -->
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        
+        <!-- 3. The branding image at the bottom of the screen -->
+        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>
+        
+        <!-- 4. The theme to switch to after the splash screen finishes -->
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        
+    </style>
+</resources>
