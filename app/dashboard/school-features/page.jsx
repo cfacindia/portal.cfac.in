@@ -26,8 +26,12 @@ export default function SchoolFeatures() {
       certificates: { enabled: true },
 	  payment_gateway: { enabled: true },
 	  academic_syllabus: { enabled: false },
-	  national_art_olympiad: { enabled: false }
-  };
+	  national_art_olympiad: { 
+        enabled: false, 
+        school_portal: false, 
+        student_portal: false 
+    }
+};
 
   const [formData, setFormData] = useState({});
 
@@ -260,6 +264,51 @@ export default function SchoolFeatures() {
                                       </label>
                                   </div>
                               </div>
+							  
+							  <div className={`border-2 rounded-2xl p-5 transition-all ${formData.features_config?.national_art_olympiad?.enabled ? 'border-emerald-500 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
+    <div className="flex justify-between items-center mb-4">
+        <div className="flex items-center gap-3">
+            <span className="text-2xl">🏆</span>
+            <p className="font-black text-slate-900">National Art Olympiad</p>
+        </div>
+        {/* The Master Toggle */}
+        <input 
+            type="checkbox" 
+            checked={formData.features_config?.national_art_olympiad?.enabled || false} 
+            onChange={() => handleMainToggle('national_art_olympiad')} 
+            className="w-5 h-5 accent-emerald-500 cursor-pointer" 
+        />
+    </div>
+    
+    {/* The Sub-Toggles */}
+    <div className="space-y-3 pl-11 border-l-2 border-slate-100 ml-4">
+        <label className="flex items-center gap-3 cursor-pointer group">
+            <input 
+                type="checkbox" 
+                disabled={!formData.features_config?.national_art_olympiad?.enabled} 
+                checked={formData.features_config?.national_art_olympiad?.school_portal || false} 
+                onChange={() => handleSubToggle('national_art_olympiad', 'school_portal')} 
+                className="w-4 h-4 accent-blue-500 disabled:opacity-50" 
+            />
+            <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">
+                Show in School Admin Portal
+            </span>
+        </label>
+        
+        <label className="flex items-center gap-3 cursor-pointer group">
+            <input 
+                type="checkbox" 
+                disabled={!formData.features_config?.national_art_olympiad?.enabled} 
+                checked={formData.features_config?.national_art_olympiad?.student_portal || false} 
+                onChange={() => handleSubToggle('national_art_olympiad', 'student_portal')} 
+                className="w-4 h-4 accent-blue-500 disabled:opacity-50" 
+            />
+            <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">
+                Show in Student App
+            </span>
+        </label>
+    </div>
+</div>
 
                               <div className={`border-2 rounded-2xl p-5 transition-all ${formData.features_config?.results?.enabled ? 'border-emerald-500 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
                                   <div className="flex justify-between items-center mb-4">
@@ -322,8 +371,7 @@ export default function SchoolFeatures() {
                                   { key: 'id_cards', label: 'ID Card Generator', icon: '🪪' },
                                   { key: 'admit_cards', label: 'Admit Card Generator', icon: '🎫' },
                                   { key: 'certificates', label: 'Certificate Generator', icon: '🎓' },
-                              // --- NEW: Added National Art Olympiad Toggle ---
-                                  { key: 'national_art_olympiad', label: 'National Art Olympiad', icon: '🏆' }
+
                               ].map(mod => (
                                   <div key={mod.key} className={`border-[1.5px] rounded-2xl p-4 flex justify-between items-center transition-all ${formData.features_config?.[mod.key]?.enabled ? 'border-emerald-200 bg-emerald-50/30 shadow-sm' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
                                       <div className="flex items-center gap-3">

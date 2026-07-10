@@ -433,7 +433,7 @@ export default function PortalLayout({ children }) {
     { id: 'tour-menu-results', name: t('menu_results'), icon: <FiAward />, path: '/portal/exams', show: schoolFeatures?.results?.enabled !== false, iconBg: 'bg-violet-100', iconColor: 'text-violet-600', activeText: 'text-violet-700' },
     { id: 'tour-menu-events', name: t('menu_events'), icon: <FiCalendar />, path: '/portal/events', show: schoolFeatures?.news_events?.enabled !== false, iconBg: 'bg-pink-100', iconColor: 'text-pink-600', activeText: 'text-pink-700' },
     { id: 'tour-menu-gallery', name: t('menu_hall_of_fame'), icon: <FiImage />, path: '/portal/gallery', show: schoolFeatures?.hall_of_fame?.enabled !== false, iconBg: 'bg-fuchsia-100', iconColor: 'text-fuchsia-600', activeText: 'text-fuchsia-700' },
-    { id: 'tour-menu-olympiad', name: t('menu_national_art_olympiad'), icon: <FiStar />, path: '/portal/olympiad', show: true, iconBg: 'bg-orange-100', iconColor: 'text-orange-600', activeText: 'text-orange-700' },
+    { id: 'tour-menu-olympiad', name: t('menu_national_art_olympiad'), icon: <FiStar />, path: '/portal/olympiad', show: schoolFeatures?.national_art_olympiad?.student_portal === true, iconBg: 'bg-orange-100', iconColor: 'text-orange-600', activeText: 'text-orange-700' },
   ].filter(item => item.show);
 
   const photoUrl = studentData?.photo_url ? `https://cfac.in/api${studentData.photo_url}` : null;
