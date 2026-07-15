@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import 'react-quill-new/dist/quill.snow.css';
 
@@ -9,6 +9,7 @@ export default function LessonPlanViewer() {
   const [lessons, setLessons] = useState([]);
   const [courses, setCourses] = useState([]); 
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(null); // Added to prevent infinite loading screens
   const [selectedCourse, setSelectedCourse] = useState('');
   
   const [activeModal, setActiveModal] = useState(null);
@@ -16,7 +17,6 @@ export default function LessonPlanViewer() {
   const [editData, setEditData] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [isCompressing, setIsCompressing] = useState(false);
 
@@ -27,16 +27,25 @@ export default function LessonPlanViewer() {
         fetch('https://cfac.in/api/streams')
       ]);
       
-      if (lessonsRes.ok) setLessons(await lessonsRes.json());
+      if (lessonsRes.ok) {
+        setLessons(await lessonsRes.json());
+      } else {
+        setFetchError("Failed to load lesson plans from server.");
+      }
+
       if (streamsRes.ok) {
         const streamData = await streamsRes.json();
         const names = streamData.map(s => s.name || "Unnamed Course");
-        setCourses(names);
         
-        if (names.length > 0) setSelectedCourse(names[0]);
+        // ✨ Eliminates duplicate keys (like two '7th Year' courses)
+        const uniqueNames = [...new Set(names)];
+        setCourses(uniqueNames);
+        
+        if (uniqueNames.length > 0) setSelectedCourse(uniqueNames[0]);
       }
     } catch (error) {
       console.error("Error fetching data:", error);
+      setFetchError("Network error: Could not connect to API.");
     } finally {
       setLoading(false);
     }
@@ -44,11 +53,23 @@ export default function LessonPlanViewer() {
 
   useEffect(() => { fetchAllData(); }, []);
 
+  // --- MEMOIZED DATA MAP (Eliminates O(N) Loop Lag / Browser Freezing) ---
+  const lessonsMap = useMemo(() => {
+    const map = new Map();
+    lessons.forEach(l => {
+      if (l.course_name === selectedCourse || selectedCourse === '') {
+        if (!map.has(l.week_number)) {
+          map.set(l.week_number, l);
+        }
+      }
+    });
+    return map;
+  }, [lessons, selectedCourse]);
+
   // --- DYNAMIC DATE CALCULATOR ---
-  const getDatesForWeek = (weekNum) => {
-    // Calculates the dates based on a January 1st academic session start
+  const getDatesForWeek = useCallback((weekNum) => {
     const currentYear = new Date().getFullYear();
-    const sessionStart = new Date(currentYear, 0, 1); // <--- Month 0 is January
+    const sessionStart = new Date(currentYear, 0, 1); 
     
     const weekStart = new Date(sessionStart);
     weekStart.setDate(sessionStart.getDate() + (weekNum - 1) * 7);
@@ -58,36 +79,34 @@ export default function LessonPlanViewer() {
     
     const formatDate = (date) => date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     return `${formatDate(weekStart)} - ${formatDate(weekEnd)}`;
-  };
-  // -------------------------------
+  }, []);
 
-  // Safely extract and clean image paths
-  const modalImages = activeModal?.file_path ? activeModal.file_path.split(',').map(s => s.trim()).filter(s => s !== '') : [];
+  const modalImages = useMemo(() => {
+    return activeModal?.file_path ? activeModal.file_path.split(',').map(s => s.trim()).filter(s => s !== '') : [];
+  }, [activeModal]);
 
-  const getEmbedUrl = (url) => {
+  const getEmbedUrl = useCallback((url) => {
     if (!url) return null;
     if (url.includes('youtube.com/watch?v=')) return url.replace('watch?v=', 'embed/');
     if (url.includes('youtu.be/')) return url.replace('youtu.be/', 'youtube.com/embed/');
     return url;
-  };
+  }, []);
 
-  const hasContent = (htmlString) => {
+  const hasContent = useCallback((htmlString) => {
     if (!htmlString) return false;
     return htmlString.replace(/<[^>]*>?/gm, '').trim().length > 0;
-  };
+  }, []);
 
   const handleEditClick = () => {
     let parsedSections = [];
     
     if (activeModal.dynamic_sections) {
-        // Use new dynamic structure
         try { 
             parsedSections = typeof activeModal.dynamic_sections === 'string' 
                 ? JSON.parse(activeModal.dynamic_sections) 
                 : activeModal.dynamic_sections; 
         } catch(e){}
     } else {
-        // Auto-migrate legacy lessons to the new dynamic structure for editing
         if (hasContent(activeModal.general_objectives)) parsedSections.push({ id: Date.now()+1, title: 'General Objectives', content: activeModal.general_objectives });
         if (hasContent(activeModal.teaching_method)) parsedSections.push({ id: Date.now()+2, title: 'Teaching Method', content: activeModal.teaching_method });
         if (hasContent(activeModal.previous_knowledge)) parsedSections.push({ id: Date.now()+3, title: 'Previous Knowledge', content: activeModal.previous_knowledge });
@@ -102,41 +121,44 @@ export default function LessonPlanViewer() {
     setIsEditing(true);
   };
 
-  // --- Dynamic Form Handlers ---
-  const handleEditChange = (e) => setEditData({ ...editData, [e.target.name]: e.target.value });
+  const handleEditChange = useCallback((e) => setEditData(prev => ({ ...prev, [e.target.name]: e.target.value })), []);
   
-  const addSection = () => {
+  const addSection = useCallback(() => {
       setEditData(prev => ({
           ...prev,
           dynamic_sections_array: [...(prev.dynamic_sections_array || []), { id: Date.now(), title: '', content: '' }]
       }));
-  };
+  }, []);
 
-  const updateSectionTitle = (index, value) => {
-      const newSections = [...editData.dynamic_sections_array];
-      newSections[index].title = value; 
-      setEditData({ ...editData, dynamic_sections_array: newSections });
-  };
+  const updateSectionTitle = useCallback((index, value) => {
+      setEditData(prev => {
+        const newSections = [...prev.dynamic_sections_array];
+        newSections[index].title = value; 
+        return { ...prev, dynamic_sections_array: newSections };
+      });
+  }, []);
 
-  const updateSectionContent = (index, value) => {
-      const newSections = [...editData.dynamic_sections_array];
-      newSections[index].content = value;
-      setEditData({ ...editData, dynamic_sections_array: newSections });
-  };
+  const updateSectionContent = useCallback((index, value) => {
+      setEditData(prev => {
+        const newSections = [...prev.dynamic_sections_array];
+        newSections[index].content = value;
+        return { ...prev, dynamic_sections_array: newSections };
+      });
+  }, []);
 
-  const removeSection = (index) => {
-      const newSections = editData.dynamic_sections_array.filter((_, i) => i !== index);
-      setEditData({ ...editData, dynamic_sections_array: newSections });
-  };
-  // -----------------------------
+  const removeSection = useCallback((index) => {
+      setEditData(prev => {
+        const newSections = prev.dynamic_sections_array.filter((_, i) => i !== index);
+        return { ...prev, dynamic_sections_array: newSections };
+      });
+  }, []);
   
-  // INBUILT IMAGE COMPRESSOR
   const compressImage = (file) => {
     return new Promise((resolve) => {
       const reader = new FileReader();
       reader.readAsDataURL(file);
       reader.onload = (event) => {
-        const img = new Image();
+        const img = new window.Image();
         img.src = event.target.result;
         img.onload = () => {
           const canvas = document.createElement('canvas');
@@ -179,13 +201,11 @@ export default function LessonPlanViewer() {
     
     const submitData = new FormData();
     Object.keys(editData).forEach(key => {
-      // Avoid sending the raw file path string or local array directly
       if(key !== 'file_path' && key !== 'dynamic_sections_array' && key !== 'dynamic_sections') {
         submitData.append(key, editData[key] || '');
       }
     });
 
-    // Send the dynamic sections back as a JSON string
     if (editData.dynamic_sections_array) {
         submitData.append('dynamic_sections', JSON.stringify(editData.dynamic_sections_array));
     }
@@ -218,12 +238,11 @@ export default function LessonPlanViewer() {
     }
   };
 
-  const quillModules = { toolbar: [['bold', 'italic', 'underline'], [{'list': 'ordered'}, {'list': 'bullet'}], ['clean']] };
+  const quillModules = useMemo(() => ({ toolbar: [['bold', 'italic', 'underline'], [{'list': 'ordered'}, {'list': 'bullet'}], ['clean']] }), []);
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 animate-fade-in relative">
       
-      {/* THE NAVIGATION HUB */}
       <div className="flex flex-col sm:flex-row gap-4 bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
         <a href="/dashboard/lesson-plans" className="flex-1 bg-gray-50 border border-gray-200 text-gray-700 hover:bg-gray-100 text-center py-3 rounded-lg font-bold transition-colors">
           ✍️ Create New Lesson
@@ -240,14 +259,14 @@ export default function LessonPlanViewer() {
         </div>
       </div>
 
-      {/* COURSE SELECTION TABS */}
       <div className="flex gap-2 overflow-x-auto pb-2">
-        {courses.length === 0 && !loading && (
-            <div className="text-red-500 font-bold p-2">Warning: No courses found in database.</div>
+        {courses.length === 0 && !loading && !fetchError && (
+            <div className="text-orange-500 font-bold p-2">Warning: No courses found in database.</div>
         )}
-        {courses.map(course => (
+        {courses.map((course, index) => (
           <button 
-            key={course} onClick={() => setSelectedCourse(course)}
+            key={`${course}-${index}`} 
+            onClick={() => setSelectedCourse(course)}
             className={`px-6 py-2 rounded-full font-bold text-sm transition-colors whitespace-nowrap ${selectedCourse === course ? 'bg-blue-600 text-white shadow-md' : 'bg-white text-gray-600 border hover:bg-gray-50'}`}
           >
             {course}
@@ -256,16 +275,22 @@ export default function LessonPlanViewer() {
       </div>
 
       {loading ? (
-        <p className="text-center p-8 font-bold text-gray-500">Loading curriculum...</p>
+        <div className="text-center p-12">
+            <p className="font-bold text-gray-500 animate-pulse">Loading curriculum...</p>
+        </div>
+      ) : fetchError ? (
+        <div className="text-center p-12 bg-red-50 border border-red-200 rounded-xl">
+            <p className="font-bold text-red-600 text-lg mb-2">⚠️ Connection Error</p>
+            <p className="text-red-500">{fetchError}</p>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {Array.from({ length: 52 }, (_, i) => i + 1).map((weekNum) => {
-            const lesson = lessons.find(l => (l.course_name === selectedCourse || selectedCourse === '') && l.week_number === weekNum);
+            const lesson = lessonsMap.get(weekNum);
 
             return (
               <div key={weekNum} className="bg-white rounded-xl border border-blue-100 shadow-md hover:shadow-lg flex flex-col overflow-hidden transition-all">
                 <div className="bg-blue-900 p-3 text-white flex justify-between items-center">
-                  {/* ADDED DATE HERE */}
                   <span className="font-bold text-sm">
                     Week {weekNum} <span className="text-blue-200 font-medium ml-1 text-xs">({getDatesForWeek(weekNum)})</span>
                   </span>
@@ -275,21 +300,33 @@ export default function LessonPlanViewer() {
                   {lesson ? (
                     <>
                       <h3 className="text-lg font-bold mb-3 text-gray-900">{lesson.topic}</h3>
-                      {lesson.file_path && !lesson.video_link && (
-                        <div className="h-32 mb-4 rounded-lg overflow-hidden border relative group">
-                          {/* Safely grab the first image and trim any spaces */}
-                          <img src={`https://cfac.in/api${lesson.file_path.split(',')[0].trim()}`} alt="Preview" className="w-full h-full object-cover" />
-                          
+                      
+                      {/* FAST LAZY-LOADED PREVIEW LOGIC */}
+                      {lesson.video_link ? (
+                        <div className="h-32 mb-4 rounded-lg overflow-hidden border relative group bg-gray-900 flex items-center justify-center">
+                          <div className="absolute inset-0 z-10"></div> 
+                          <iframe src={getEmbedUrl(lesson.video_link)} className="w-full h-full opacity-90" loading="lazy" allowFullScreen title="Video Preview"></iframe>
+                          <div className="absolute bg-red-600 text-white px-2 py-1 rounded text-xs font-bold shadow-lg z-20">▶ Video</div>
+                        </div>
+                      ) : lesson.file_path ? (
+                        <div className="h-32 mb-4 rounded-lg overflow-hidden border relative group bg-gray-100">
+                          <img 
+                            src={`https://cfac.in/api${lesson.file_path.split(',')[0].trim()}`} 
+                            alt="Preview" 
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" 
+                            loading="lazy"
+                          />
                           {lesson.file_path.split(',').length > 1 && (
-                              <div className="absolute bottom-2 right-2 bg-black/70 text-white text-[10px] font-bold px-2 py-1 rounded-md">
+                              <div className="absolute bottom-2 right-2 bg-black/80 backdrop-blur-sm text-white text-[10px] font-bold px-2 py-1 rounded-md shadow z-10">
                                   +{lesson.file_path.split(',').length - 1} Photos
                               </div>
                           )}
                         </div>
-                      )}
+                      ) : null}
+
                       <div className="mt-auto pt-4">
                         <button 
-                          onClick={() => { setActiveModal(lesson); setIsEditing(false); setCurrentImageIndex(0); }}
+                          onClick={() => { setActiveModal(lesson); setIsEditing(false); }}
                           className="w-full py-2 rounded-lg font-bold text-sm transition-colors bg-blue-100 text-blue-700 hover:bg-blue-600 hover:text-white"
                         >
                           👁️ View Lesson
@@ -313,9 +350,8 @@ export default function LessonPlanViewer() {
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-y-auto relative">
             
-            <div className="sticky top-0 bg-white border-b border-gray-100 p-6 flex justify-between items-center z-10">
+            <div className="sticky top-0 bg-white border-b border-gray-100 p-6 flex justify-between items-center z-20">
               <div>
-                {/* ADDED DATE TO MODAL HEADER */}
                 <span className="text-blue-600 font-bold text-sm uppercase">
                   Week {activeModal.week_number} <span className="text-gray-500 font-medium">({getDatesForWeek(activeModal.week_number)})</span> • {activeModal.course_name}
                 </span>
@@ -339,7 +375,6 @@ export default function LessonPlanViewer() {
                     <input type="text" required name="topic" value={editData.topic} onChange={handleEditChange} className="w-full mt-1 p-3 border rounded-lg font-bold shadow-sm" />
                   </div>
                   
-                  {/* --- NEW DYNAMIC EDITING FIELDS --- */}
                   <div className="bg-white p-6 rounded-xl border shadow-sm mt-6">
                       <div className="flex justify-between items-end mb-6 border-b pb-4">
                           <div>
@@ -354,7 +389,7 @@ export default function LessonPlanViewer() {
                       <div className="space-y-8">
                           {(editData.dynamic_sections_array || []).map((section, idx) => (
                               <div key={section.id || idx} className="p-4 bg-gray-50 rounded-xl border border-gray-200 relative shadow-sm">
-                                  <button type="button" onClick={() => removeSection(idx)} className="absolute top-4 right-4 text-red-500 hover:text-red-700 font-bold bg-red-50 hover:bg-red-100 p-2 rounded-lg text-xs transition-colors">
+                                  <button type="button" onClick={() => removeSection(idx)} className="absolute top-4 right-4 text-red-500 hover:text-red-700 font-bold bg-red-50 hover:bg-red-100 p-2 rounded-lg text-xs transition-colors z-10">
                                       🗑️ Remove
                                   </button>
                                   
@@ -391,7 +426,6 @@ export default function LessonPlanViewer() {
                           )}
                       </div>
                   </div>
-                  {/* ---------------------------------- */}
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8 p-6 bg-gray-50 rounded-xl border">
                     <div>
@@ -414,10 +448,9 @@ export default function LessonPlanViewer() {
               ) : (
                 <div className="space-y-8 pb-10">
                   
-                  {/* --- NEW MEDIA HIERARCHY --- */}
                   {activeModal.video_link && (
                     <div className="w-full max-w-4xl mx-auto rounded-xl overflow-hidden border border-gray-200 relative bg-gray-900 aspect-video shadow-md">
-                      <iframe src={getEmbedUrl(activeModal.video_link)} className="w-full h-full" allowFullScreen></iframe>
+                      <iframe src={getEmbedUrl(activeModal.video_link)} className="w-full h-full" allowFullScreen loading="lazy"></iframe>
                     </div>
                   )}
 
@@ -425,20 +458,24 @@ export default function LessonPlanViewer() {
                     <div className="w-full max-w-4xl mx-auto mt-6">
                       <div className="flex gap-4 overflow-x-auto pb-4 snap-x">
                         {modalImages.map((img, idx) => (
-                          <img key={idx} src={`https://cfac.in/api${img}`} className="h-64 object-contain rounded-xl shadow-sm border border-gray-200 bg-gray-50 snap-center min-w-[80%] md:min-w-[60%]" alt={`Lesson Content ${idx + 1}`} />
+                          <div key={idx} className="relative h-64 min-w-[80%] md:min-w-[60%] rounded-xl shadow-sm border border-gray-200 bg-gray-50 snap-center overflow-hidden flex-shrink-0">
+                            <img 
+                              src={`https://cfac.in/api${img}`} 
+                              alt={`Lesson Content ${idx + 1}`} 
+                              className="w-full h-full object-contain" 
+                              loading="lazy"
+                            />
+                          </div>
                         ))}
                       </div>
                     </div>
                   )}
-                  {/* --------------------------- */}
 
-                  {/* --- DYNAMIC SECTIONS RENDERER --- */}
                   {(() => {
                       let sectionsToRender = [];
                       if (activeModal.dynamic_sections) {
                           try { sectionsToRender = typeof activeModal.dynamic_sections === 'string' ? JSON.parse(activeModal.dynamic_sections) : activeModal.dynamic_sections; } catch(e){}
                       } else {
-                          // Legacy fallback mapping
                           if (hasContent(activeModal.general_objectives)) sectionsToRender.push({ id: 1, title: 'General Objectives', content: activeModal.general_objectives });
                           if (hasContent(activeModal.teaching_method)) sectionsToRender.push({ id: 2, title: 'Teaching Method', content: activeModal.teaching_method });
                           if (hasContent(activeModal.previous_knowledge)) sectionsToRender.push({ id: 3, title: 'Previous Knowledge', content: activeModal.previous_knowledge });
@@ -468,7 +505,6 @@ export default function LessonPlanViewer() {
                           </div>
                       );
                   })()}
-                  {/* --------------------------------- */}
                 </div>
               )}
             </div>
