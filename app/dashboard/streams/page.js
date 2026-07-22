@@ -5,7 +5,10 @@ export default function StreamsDashboard() {
   const [streams, setStreams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [editId, setEditId] = useState(null); // NEW: Tracks if we are editing
+  const [editId, setEditId] = useState(null); 
+  
+  // 👉 NEW: State to manage the active table filter
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('All');
   
   const [formData, setFormData] = useState({ name: '', category: '', duration_months: 12 });
 
@@ -26,7 +29,6 @@ export default function StreamsDashboard() {
 
   const handleTextChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
 
-  // 👉 NEW: The Golden Rule (Grab admin details for the audit log)
   const getAdminDetails = () => {
       const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
       return {
@@ -48,7 +50,7 @@ export default function StreamsDashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             ...formData,
-            admin_name, // Inject admin details for the log
+            admin_name, 
             admin_email
         })
       });
@@ -65,14 +67,12 @@ export default function StreamsDashboard() {
     }
   };
 
-  // 👉 NEW: Edit function
   const handleEdit = (stream) => {
       setFormData({ name: stream.name, category: stream.category, duration_months: stream.duration_months });
       setEditId(stream.id);
       setShowForm(true);
   };
 
-  // 👉 NEW: Delete function with URL Audit Log Params
   const handleDelete = async (id, name) => {
       if (!confirm(`Are you sure you want to permanently delete: ${name}?`)) return;
       const { admin_name, admin_email } = getAdminDetails();
@@ -88,9 +88,16 @@ export default function StreamsDashboard() {
       } catch (e) { console.error(e); }
   };
 
+  // 👉 NEW: Extract unique categories for the filter and the datalist autocomplete
+  const uniqueCategories = [...new Set(streams.map(s => s.category).filter(Boolean))];
+
+  // 👉 NEW: Filter the streams based on the selected dropdown value
+  const filteredStreams = selectedCategoryFilter === 'All' 
+    ? streams 
+    : streams.filter(stream => stream.category === selectedCategoryFilter);
+
   return (
     <>
-      {/* ORIGINAL SUB-NAVIGATION HUB PRESERVED */}
       <div className="flex gap-4 mb-8 bg-blue-50 p-4 rounded-xl border border-blue-100">
         <a href="/dashboard/lesson-plans" className="flex-1 bg-white border-2 border-purple-500 text-purple-700 hover:bg-purple-600 hover:text-white text-center py-3 rounded-lg font-bold transition-colors">
           ✍️ + Create New Lesson
@@ -100,7 +107,6 @@ export default function StreamsDashboard() {
         </a>
       </div>
 
-      {/* ORIGINAL STREAMS CONTENT */}
       <div className="space-y-6">
         <div className="flex justify-between items-center bg-white p-6 rounded-xl shadow-sm border border-gray-100">
           <div>
@@ -121,14 +127,22 @@ export default function StreamsDashboard() {
               </div>
               <div>
                   <label className="text-xs font-bold text-gray-600 uppercase">Category</label>
-                  <select required name="category" value={formData.category} onChange={handleTextChange} className="w-full mt-1 p-2 border rounded">
-                      <option value="">-- Select --</option>
-                      <option value="Art & Craft">Art & Craft</option>
-                      <option value="Dance">Dance</option>
-                      <option value="Vocal Music">Vocal Music</option>
-                      <option value="Instrumental Music">Instrumental Music</option>
-                      <option value="Drama">Drama</option>
-                  </select>
+                  {/* 👉 NEW: Replaced Select with a free-text Input and a Datalist for autocomplete */}
+                  <input 
+                      required 
+                      type="text" 
+                      name="category" 
+                      list="category-options"
+                      value={formData.category} 
+                      onChange={handleTextChange} 
+                      placeholder="Type or select a category"
+                      className="w-full mt-1 p-2 border rounded" 
+                  />
+                  <datalist id="category-options">
+                      {uniqueCategories.map((cat, idx) => (
+                          <option key={idx} value={cat} />
+                      ))}
+                  </datalist>
               </div>
               <div>
                   <label className="text-xs font-bold text-gray-600 uppercase">Duration (Months)</label>
@@ -144,6 +158,21 @@ export default function StreamsDashboard() {
         )}
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+           {/* 👉 NEW: Filter Bar */}
+           <div className="p-4 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
+              <span className="text-sm font-bold text-gray-600 uppercase">Filter View:</span>
+              <select 
+                  value={selectedCategoryFilter} 
+                  onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+                  className="p-2 border border-gray-300 rounded shadow-sm min-w-[200px]"
+              >
+                  <option value="All">All Categories</option>
+                  {uniqueCategories.map((cat, idx) => (
+                      <option key={idx} value={cat}>{cat}</option>
+                  ))}
+              </select>
+           </div>
+
            <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-200 text-gray-600 text-sm uppercase tracking-wider">
@@ -157,7 +186,9 @@ export default function StreamsDashboard() {
               <tbody className="divide-y divide-gray-100">
                   {loading ? (
                       <tr><td colSpan="5" className="p-8 text-center text-gray-500">Loading...</td></tr>
-                  ) : streams.map(stream => (
+                  ) : filteredStreams.length === 0 ? (
+                      <tr><td colSpan="5" className="p-8 text-center text-gray-500">No courses found for this category.</td></tr>
+                  ) : filteredStreams.map(stream => (
                       <tr key={stream.id}>
                           <td className="p-4 font-bold text-blue-900">{stream.name}</td>
                           <td className="p-4 text-gray-800">{stream.category}</td>

@@ -41,6 +41,7 @@ export default function SchoolInteractiveSyllabus() {
     const { t } = useTranslation();
     const [authorizedSyllabuses, setAuthorizedSyllabuses] = useState([]);
     const [activeSyllabus, setActiveSyllabus] = useState(null);
+	const [selectedStream, setSelectedStream] = useState(""); // <-- ADD THIS LINE
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
     const [theme, setTheme] = useState(appThemes[0]);
@@ -100,7 +101,14 @@ export default function SchoolInteractiveSyllabus() {
                     
                     if(filtered.length > 0) {
                         setAuthorizedSyllabuses(filtered);
-                        handleCourseSelect(filtered[0]); 
+                        
+                        // Extract unique streams (fallback to 'General' if null)
+                        const uniqueStreams = [...new Set(filtered.map(s => s.stream || 'General'))];
+                        setSelectedStream(uniqueStreams[0]);
+                        
+                        // Auto-select the first course belonging to this stream
+                        const firstCourseInStream = filtered.find(s => (s.stream || 'General') === uniqueStreams[0]);
+                        handleCourseSelect(firstCourseInStream || filtered[0]); 
                     } else {
                         setError(t('curriculum_updating', 'Authorized curriculum is currently being updated by the administration.'));
                     }
@@ -147,17 +155,40 @@ export default function SchoolInteractiveSyllabus() {
     return (
         <div {...secureProps} className="pb-10 max-w-3xl mx-auto">
             
-            {/* ================= NEW: HORIZONTAL COURSE SELECTOR ================= */}
+            {/* ================= STREAM SELECTOR ================= */}
+            <div className="mb-4 -mx-4 px-4 md:mx-0 md:px-0">
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3 px-1">{t('authorized_streams', 'Authorized Streams')}</p>
+                <div className="flex gap-2 overflow-x-auto custom-scrollbar pb-2 pt-1 px-1 snap-x">
+                    {[...new Set(authorizedSyllabuses.map(s => s.stream || 'General'))].map((streamName, idx) => {
+                        const isSelected = selectedStream === streamName;
+                        return (
+                            <button 
+                                key={idx}
+                                onClick={() => {
+                                    setSelectedStream(streamName);
+                                    const firstCourse = authorizedSyllabuses.find(s => (s.stream || 'General') === streamName);
+                                    if(firstCourse) handleCourseSelect(firstCourse);
+                                }}
+                                className={`snap-start shrink-0 px-5 py-2.5 rounded-xl font-bold text-sm transition-all duration-300 border shadow-sm ${isSelected ? 'bg-slate-800 text-white border-slate-800 scale-105 shadow-md' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+                            >
+                                {streamName}
+                            </button>
+                        )
+                    })}
+                </div>
+            </div>
+
+            {/* ================= FILTERED COURSE SELECTOR ================= */}
             <div className="mb-6 -mx-4 px-4 md:mx-0 md:px-0">
                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3 px-1">{t('authorized_courses', 'Authorized Courses')}</p>
                 <div className="flex gap-2 overflow-x-auto custom-scrollbar pb-2 pt-1 px-1 snap-x">
-                    {authorizedSyllabuses.map((course, idx) => {
+                    {authorizedSyllabuses.filter(s => (s.stream || 'General') === selectedStream).map((course, idx) => {
                         const isSelected = activeSyllabus?.id === course.id;
                         return (
                             <button 
                                 key={idx}
                                 onClick={() => handleCourseSelect(course)}
-                                className={`snap-start shrink-0 px-5 py-2.5 rounded-full font-bold text-sm transition-all duration-300 border shadow-sm ${isSelected ? `${theme.pill} border-transparent scale-105 shadow-md` : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+                                className={`snap-start shrink-0 px-5 py-2.5 rounded-xl font-bold text-sm transition-all duration-300 border shadow-sm ${isSelected ? `${theme.pill} border-transparent scale-105 shadow-md` : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
                             >
                                 {course.course_name}
                             </button>
@@ -208,24 +239,26 @@ export default function SchoolInteractiveSyllabus() {
                             <div className="pt-2 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                                 
                                 {/* Approvals Stack */}
-                                <div className="flex flex-col gap-3 border-l-2 border-white/30 pl-3">
-                                    <div className="flex flex-col gap-0.5">
-                                        <span className="text-[10px] tracking-wide text-white/80 font-semibold">
-                                            {t('recognised_by', 'Recognised by')}
-                                        </span>
-                                        <span className="text-[11px] uppercase tracking-widest font-black text-white leading-tight">
-                                            THE GLOBAL OPEN UNIVERSITY
-                                        </span>
+                                {activeSyllabus?.stream === 'Art & Craft' && (
+                                    <div className="flex flex-col gap-3 border-l-2 border-white/30 pl-3">
+                                        <div className="flex flex-col gap-0.5">
+                                            <span className="text-[10px] tracking-wide text-white/80 font-semibold">
+                                                {t('recognised_by', 'Recognised by')}
+                                            </span>
+                                            <span className="text-[11px] uppercase tracking-widest font-black text-white leading-tight">
+                                                THE GLOBAL OPEN UNIVERSITY
+                                            </span>
+                                        </div>
+                                        <div className="flex flex-col gap-0.5">
+                                            <span className="text-[10px] tracking-wide text-white/80 font-semibold">
+                                                {t('approved_by', 'Approved by the academic team of')}
+                                            </span>
+                                            <span className="text-[11px] uppercase tracking-widest font-black text-white leading-tight">
+                                                SOAD, K.R MANGALAM UNIVERSITY
+                                            </span>
+                                        </div>
                                     </div>
-                                    <div className="flex flex-col gap-0.5">
-                                        <span className="text-[10px] tracking-wide text-white/80 font-semibold">
-                                            {t('approved_by', 'Approved by the academic team of')}
-                                        </span>
-                                        <span className="text-[11px] uppercase tracking-widest font-black text-white leading-tight">
-                                            SOAD, K.R MANGALAM UNIVERSITY
-                                        </span>
-                                    </div>
-                                </div>
+                                )}
 
                                 {/* Marks Badge aligned to bottom right on desktop */}
                                 {activeSyllabus.total_marks && (
@@ -252,9 +285,16 @@ export default function SchoolInteractiveSyllabus() {
                                     <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-xl shrink-0 shadow-inner ${theme.icon}`}>
                                         {iconMap[topic.icon] || <FaPalette />}
                                     </div>
-                                    <h3 className="font-bold text-slate-800 text-sm md:text-base leading-tight flex-1 capitalize">
-                                        {topic.title}
-                                    </h3>
+                                    <div className="flex-1">
+                                        <h3 className="font-bold text-slate-800 text-sm md:text-base leading-tight capitalize">
+                                            {topic.title}
+                                        </h3>
+                                        {topic.description && (
+                                            <p className="mt-2 text-sm text-slate-600 leading-relaxed border-t border-slate-50 pt-2">
+                                                {topic.description}
+                                            </p>
+                                        )}
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -288,14 +328,21 @@ export default function SchoolInteractiveSyllabus() {
                                         <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-3">{t('subject_allocation', 'Subject Allocation')}</p>
                                         <div className="space-y-2.5">
                                             {examCat.subjects && examCat.subjects.map((subject, subIdx) => (
-                                                <div key={subIdx} className="flex justify-between items-center p-3.5 bg-slate-50 rounded-xl border border-slate-100">
-                                                    <span className="font-bold text-slate-700 text-sm flex items-center gap-2.5">
-                                                        <div className="w-1.5 h-1.5 rounded-full bg-slate-400"></div>
-                                                        {subject.name}
-                                                    </span>
-                                                    <span className="font-black text-slate-900 text-sm bg-white px-3 py-1.5 rounded-lg shadow-sm border border-slate-100 flex items-center gap-1">
-                                                        {subject.marks} <span className="text-[9px] uppercase text-slate-400">{t('marks', 'Marks')}</span>
-                                                    </span>
+                                                <div key={subIdx} className="flex flex-col p-3.5 bg-slate-50 rounded-xl border border-slate-100">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="font-bold text-slate-700 text-sm flex items-center gap-2.5">
+                                                            <div className="w-1.5 h-1.5 rounded-full bg-slate-400"></div>
+                                                            {subject.name}
+                                                        </span>
+                                                        <span className="font-black text-slate-900 text-sm bg-white px-3 py-1.5 rounded-lg shadow-sm border border-slate-100 flex items-center gap-1 shrink-0">
+                                                            {subject.marks} <span className="text-[9px] uppercase text-slate-400">{t('marks', 'Marks')}</span>
+                                                        </span>
+                                                    </div>
+                                                    {subject.description && (
+                                                        <div className="mt-2.5 text-sm text-slate-600 border-t border-slate-200/60 pt-2.5 pl-4">
+                                                            {subject.description}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             ))}
                                         </div>

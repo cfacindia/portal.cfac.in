@@ -234,7 +234,7 @@ const SyllabusPDFDocument = ({ syllabus }) => {
                                                         <Text style={[pdfStyles.subjectName, { flex: 1 }]}>{sub.name}</Text>
                                                         <Text style={[pdfStyles.subjectMarks, isFirst ? pdfStyles.subjectMarksRed : {}]}>{sub.marks}</Text>
                                                     </View>
-                                                    {isDiploma && sub.description && (
+                                                    {sub.description && (
                                                         <Text style={[pdfStyles.descText, { width: '100%' }]}>{sub.description}</Text>
                                                     )}
                                                 </View>
@@ -282,6 +282,9 @@ export default function AdminMasterSyllabus() {
     const [isEditing, setIsEditing] = useState(false);
     const [formData, setFormData] = useState(null);
     const [isSaving, setIsSaving] = useState(false);
+	
+	const [streamsList, setStreamsList] = useState([]);
+    const [selectedCategory, setSelectedCategory] = useState("");
 
     // Accordion states for the Diploma Preview
     const [previewActiveModule, setPreviewActiveModule] = useState(null);
@@ -315,7 +318,19 @@ export default function AdminMasterSyllabus() {
                 setIsLoading(false);
             }
         };
+
+        const fetchStreams = async () => {
+            try {
+                const res = await fetch(`https://cfac.in/api/streams`);
+                const data = await res.json();
+                if (res.ok) setStreamsList(data);
+            } catch (e) {
+                console.error("Failed to fetch streams.");
+            }
+        };
+
         fetchAllSyllabuses();
+        fetchStreams();
     }, []);
 
     const handleCourseSelect = (syllabusObj) => {
@@ -343,12 +358,16 @@ export default function AdminMasterSyllabus() {
         const diplomaCoursesList = ["DADP I", "DADP II", "DADP III", "DADP IV"];
         copy.course_type = diplomaCoursesList.some(c => c.toUpperCase() === dbName) ? 'Diploma' : 'Certificate';
         
-        setFormData(copy);
+        // Set the category dropdown based on the existing stream
+        setSelectedCategory(copy.stream || "");
+		setFormData(copy);
         setIsEditing(true);
     };
 
     const handleCreateNewClick = () => {
+        setSelectedCategory("");
         setFormData({
+            stream: "", // Added stream
             course_name: "",
             course_type: "Certificate", 
             description: "",
@@ -549,18 +568,43 @@ export default function AdminMasterSyllabus() {
                         {/* ================= BASIC INFO ================= */}
                         <h3 className="font-black text-slate-400 uppercase tracking-widest text-xs mb-4">Basic Information</h3>
                         <div className="grid grid-cols-2 gap-6 mb-10">
-                            <div>
-                                <label className="block text-[11px] font-bold text-slate-500 mb-2 uppercase tracking-wide flex items-center gap-2">
-                                    Database Match Name <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-[9px]">CRITICAL</span>
-                                </label>
-                                <input 
-                                    type="text" 
-                                    value={formData.course_name} 
-                                    onChange={e => setFormData({...formData, course_name: e.target.value})} 
-                                    placeholder="e.g. DADP I or 5th Year" 
-                                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none font-bold text-slate-800" 
-                                />
-                                <p className="text-[10px] text-slate-400 mt-1">Must exactly match the student's class grade in the database.</p>
+<div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-[11px] font-bold text-slate-500 mb-2 uppercase tracking-wide flex items-center gap-2">
+                                        Stream Category <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-[9px]">STEP 1</span>
+                                    </label>
+                                    <select 
+                                        value={selectedCategory} 
+                                        onChange={e => {
+                                            setSelectedCategory(e.target.value);
+                                            // Reset course name when category changes
+                                            setFormData({...formData, course_name: "", stream: e.target.value});
+                                        }} 
+                                        className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none font-bold text-slate-800 cursor-pointer"
+                                    >
+                                        <option value="">Select Category...</option>
+                                        {[...new Set(streamsList.map(s => s.category))].map((cat, i) => (
+                                            <option key={i} value={cat}>{cat}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] font-bold text-slate-500 mb-2 uppercase tracking-wide flex items-center gap-2">
+                                        Linked Course <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-[9px]">STEP 2</span>
+                                    </label>
+                                    <select 
+                                        value={formData.course_name} 
+                                        onChange={e => setFormData({...formData, course_name: e.target.value, stream: selectedCategory})} 
+                                        disabled={!selectedCategory}
+                                        className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none font-bold text-slate-800 cursor-pointer disabled:opacity-50"
+                                    >
+                                        <option value="">Select Course...</option>
+                                        {streamsList.filter(s => s.category === selectedCategory).map((course, i) => (
+                                            <option key={i} value={course.name}>{course.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <p className="text-[10px] text-slate-400 mt-1 col-span-2">This links the syllabus directly to the correct students in the database.</p>
                             </div>
 
                             <div>
@@ -669,9 +713,12 @@ export default function AdminMasterSyllabus() {
                                             </div>
                                             <button onClick={() => removeTopic(index)} className="p-3 text-red-400 hover:bg-red-50 hover:text-red-600 rounded-lg"><FaTrash /></button>
                                         </div>
-                                        {formData.course_type === 'Diploma' && (
-                                            <textarea value={topic.description || ''} onChange={(e) => handleTopicChange(index, 'description', e.target.value)} placeholder="Detailed description of this module... (Will show as accordion)" className="w-full p-3 bg-white border border-slate-200 rounded-lg text-sm h-16 outline-none focus:border-amber-400 text-slate-600 resize-none" />
-                                        )}
+                                        <textarea 
+                                            value={topic.description || ''} 
+                                            onChange={(e) => handleTopicChange(index, 'description', e.target.value)} 
+                                            placeholder="Detailed description of this module... (Optional)" 
+                                            className="w-full p-3 bg-white border border-slate-200 rounded-lg text-sm h-16 outline-none focus:border-amber-400 text-slate-600 resize-none" 
+                                        />
                                     </div>
                                 ))}
                             </div>
@@ -705,9 +752,12 @@ export default function AdminMasterSyllabus() {
                                                         <input type="number" value={sub.marks} onChange={(e) => handleSubjectChange(examIndex, subIndex, 'marks', e.target.value)} placeholder="Marks" className="w-24 p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-bold text-center" />
                                                         <button onClick={() => removeSubject(examIndex, subIndex)} className="p-2 text-slate-400 hover:text-red-500"><FaTrash /></button>
                                                     </div>
-                                                    {formData.course_type === 'Diploma' && (
-                                                        <textarea value={sub.description || ''} onChange={(e) => handleSubjectChange(examIndex, subIndex, 'description', e.target.value)} placeholder="Subject details or assessment rubrics... (Will show as accordion)" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs h-14 outline-none focus:border-amber-400 text-slate-600 resize-none" />
-                                                    )}
+                                                    <textarea 
+                                                        value={sub.description || ''} 
+                                                        onChange={(e) => handleSubjectChange(examIndex, subIndex, 'description', e.target.value)} 
+                                                        placeholder="Optional: What will be covered in this subject..." 
+                                                        className="w-full mt-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs h-14 outline-none focus:border-amber-400 text-slate-600 resize-none" 
+                                                    />
                                                 </div>
                                             ))}
                                         </div>
@@ -1012,9 +1062,16 @@ export default function AdminMasterSyllabus() {
                                                     </div>
                                                     <div className="p-6 ml-2 space-y-3">
                                                         {examCat.subjects && examCat.subjects.map((sub, subIdx) => (
-                                                            <div key={subIdx} className="flex justify-between items-center p-4 bg-white rounded-xl border border-slate-100 shadow-sm">
-                                                                <span className="font-bold text-slate-800">{sub.name}</span>
-                                                                <span className="font-black text-slate-900 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100">{sub.marks} <span className="text-[10px] uppercase text-slate-400 ml-1">Marks</span></span>
+                                                            <div key={subIdx} className="flex flex-col p-4 bg-white rounded-xl border border-slate-100 shadow-sm">
+                                                                <div className="flex justify-between items-center">
+                                                                    <span className="font-bold text-slate-800">{sub.name}</span>
+                                                                    <span className="font-black text-slate-900 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100">{sub.marks} <span className="text-[10px] uppercase text-slate-400 ml-1">Marks</span></span>
+                                                                </div>
+                                                                {sub.description && (
+                                                                    <div className="mt-3 text-sm text-slate-600 border-t border-slate-50 pt-2">
+                                                                        {sub.description}
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         ))}
                                                     </div>

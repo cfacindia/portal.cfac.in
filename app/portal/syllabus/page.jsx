@@ -202,24 +202,26 @@ export default function InteractiveSyllabus() {
                     </div>
 
                     <div className="pt-2 border-t border-white/20 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                        <div className="flex flex-col gap-3 border-l-2 border-white/30 pl-3">
-                            <div className="flex flex-col gap-0.5">
-                                <span className="text-[10px] tracking-wide text-white/80 font-semibold">
-                                    {t('recognised_by', 'Recognised by')}
-                                </span>
-                                <span className="text-[11px] uppercase tracking-widest font-black text-white leading-tight">
-                                    THE GLOBAL OPEN UNIVERSITY
-                                </span>
+                        {syllabus.stream === 'Art & Craft' && (
+                            <div className="flex flex-col gap-3 border-l-2 border-white/30 pl-3">
+                                <div className="flex flex-col gap-0.5">
+                                    <span className="text-[10px] tracking-wide text-white/80 font-semibold">
+                                        {t('recognised_by', 'Recognised by')}
+                                    </span>
+                                    <span className="text-[11px] uppercase tracking-widest font-black text-white leading-tight">
+                                        THE GLOBAL OPEN UNIVERSITY
+                                    </span>
+                                </div>
+                                <div className="flex flex-col gap-0.5">
+                                    <span className="text-[10px] tracking-wide text-white/80 font-semibold">
+                                        {t('approved_by', 'Approved by the academic team of')}
+                                    </span>
+                                    <span className="text-[11px] uppercase tracking-widest font-black text-white leading-tight">
+                                        SOAD, K.R MANGALAM UNIVERSITY
+                                    </span>
+                                </div>
                             </div>
-                            <div className="flex flex-col gap-0.5">
-                                <span className="text-[10px] tracking-wide text-white/80 font-semibold">
-                                    {t('approved_by', 'Approved by the academic team of')}
-                                </span>
-                                <span className="text-[11px] uppercase tracking-widest font-black text-white leading-tight">
-                                    SOAD, K.R MANGALAM UNIVERSITY
-                                </span>
-                            </div>
-                        </div>
+                        )}
 
                         {syllabus.total_marks && (
                             <div className={`inline-flex items-center gap-2 px-4 py-2 backdrop-blur-md border rounded-xl shadow-sm self-start sm:self-end mt-1 sm:mt-0 ${theme.badge}`}>
@@ -248,9 +250,16 @@ export default function InteractiveSyllabus() {
                             <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-xl shrink-0 shadow-inner ${theme.icon}`}>
                                 {iconMap[topic.icon] || <FaPalette />}
                             </div>
-                            <h3 className="font-bold text-slate-800 text-sm md:text-base leading-tight flex-1 capitalize">
-                                {topic.title}
-                            </h3>
+                            <div className="flex-1">
+                                <h3 className="font-bold text-slate-800 text-sm md:text-base leading-tight capitalize">
+                                    {topic.title}
+                                </h3>
+                                {topic.description && (
+                                    <p className="mt-2 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-2">
+                                        {topic.description}
+                                    </p>
+                                )}
+                            </div>
                         </motion.div>
                     ))}
                 </div>
@@ -287,14 +296,21 @@ export default function InteractiveSyllabus() {
                                 <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-3">{t('subject_allocation', 'Subject Allocation')}</p>
                                 <div className="space-y-2.5">
                                     {examCat.subjects && examCat.subjects.map((subject, subIdx) => (
-                                        <div key={subIdx} className="flex justify-between items-center p-3.5 bg-slate-50 rounded-xl border border-slate-100">
-                                            <span className="font-bold text-slate-700 text-sm flex items-center gap-2.5">
-                                                <div className="w-1.5 h-1.5 rounded-full bg-slate-400"></div>
-                                                {subject.name}
-                                            </span>
-                                            <span className="font-black text-slate-900 text-sm bg-white px-3 py-1.5 rounded-lg shadow-sm border border-slate-100 flex items-center gap-1">
-                                                {subject.marks} <span className="text-[9px] uppercase text-slate-400">{t('marks', 'Marks')}</span>
-                                            </span>
+                                        <div key={subIdx} className="flex flex-col p-3.5 bg-slate-50 rounded-xl border border-slate-100">
+                                            <div className="flex justify-between items-center">
+                                                <span className="font-bold text-slate-700 text-sm flex items-center gap-2.5">
+                                                    <div className="w-1.5 h-1.5 rounded-full bg-slate-400"></div>
+                                                    {subject.name}
+                                                </span>
+                                                <span className="font-black text-slate-900 text-sm bg-white px-3 py-1.5 rounded-lg shadow-sm border border-slate-100 flex items-center gap-1 shrink-0">
+                                                    {subject.marks} <span className="text-[9px] uppercase text-slate-400">{t('marks', 'Marks')}</span>
+                                                </span>
+                                            </div>
+                                            {subject.description && (
+                                                <div className="mt-2.5 text-sm text-slate-600 border-t border-slate-200/60 pt-2.5 pl-4">
+                                                    {subject.description}
+                                                </div>
+                                            )}
                                         </div>
                                     ))}
                                 </div>
@@ -372,17 +388,19 @@ function PremiumUniversitySyllabus({ syllabus, secureProps, iconMap, t }) {
                     <div className="flex-1">
                         
                         {/* POLISHED UNIVERSITY BADGE */}
-                        <div className="inline-flex items-center gap-2.5 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-2 mb-4 shadow-sm">
-                            <FaLandmark className="text-amber-600 text-[16px] shrink-0 opacity-90" />
-                            <div className="flex flex-col">
-                                <span className="font-bold text-amber-700/90 text-[8px] md:text-[9px] uppercase tracking-widest leading-tight">
-                                    Approved by the academic team of
-                                </span>
-                                <span className="font-black text-amber-900 text-[11px] md:text-[12px] uppercase tracking-widest leading-tight">
-                                    SOAD, K.R. Mangalam University
-                                </span>
+                        {syllabus.stream === 'Art & Craft' && (
+                            <div className="inline-flex items-center gap-2.5 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-2 mb-4 shadow-sm">
+                                <FaLandmark className="text-amber-600 text-[16px] shrink-0 opacity-90" />
+                                <div className="flex flex-col">
+                                    <span className="font-bold text-amber-700/90 text-[8px] md:text-[9px] uppercase tracking-widest leading-tight">
+                                        Approved by the academic team of
+                                    </span>
+                                    <span className="font-black text-amber-900 text-[11px] md:text-[12px] uppercase tracking-widest leading-tight">
+                                        SOAD, K.R. Mangalam University
+                                    </span>
+                                </div>
                             </div>
-                        </div>
+                        )}
 
                         <h1 className="text-3xl md:text-4xl font-serif text-slate-900 font-bold leading-tight tracking-tight mb-3">
                             {syllabus.meta?.display_title || syllabus.course_name}
