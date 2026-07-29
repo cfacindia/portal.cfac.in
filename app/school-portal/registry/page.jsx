@@ -137,9 +137,13 @@ export default function SchoolStudentRegistry() {
 
     const activeStudents = filteredStudents.filter(s => s.enrollment_status === 'Active');
     const disabledStudents = filteredStudents.filter(s => s.enrollment_status === 'Disabled');
+	// 1. ADD THIS LINE to filter out examees
+    const exameeStudents = filteredStudents.filter(s => s.is_examee === 1 || s.is_examee === true);
 
     let displayStudents = activeStudents;
     if (activeTab === 'Disabled') displayStudents = disabledStudents;
+	// 2. ADD THIS LINE to update the display list
+    if (activeTab === 'Examee') displayStudents = exameeStudents;
 
     // --- BULK SELECTION LOGIC ---
     const handleSelectAll = (e) => {
@@ -832,6 +836,11 @@ export default function SchoolStudentRegistry() {
                     Suspended IDs
                     {disabledStudents.length > 0 && <span className="bg-red-500 text-white text-[10px] px-2 py-0.5 rounded-full shadow-sm">{disabledStudents.length}</span>}
                 </button>
+				{/* ADD THIS NEW BUTTON FOR EXAMEES */}
+        <button onClick={() => setActiveTab('Examee')} className={`whitespace-nowrap py-4 px-6 md:px-8 font-black text-sm transition-all duration-300 flex items-center gap-2 ${activeTab === 'Examee' ? 'text-indigo-600 border-b-4 border-indigo-600' : 'text-slate-400 hover:text-slate-700'}`}>
+            Examee Students
+            {exameeStudents.length > 0 && <span className={`${activeTab === 'Examee' ? 'bg-indigo-600 text-white' : 'bg-indigo-100 text-indigo-700'} text-[10px] px-2 py-0.5 rounded-full shadow-sm transition-colors duration-300`}>{exameeStudents.length}</span>}
+        </button>
             </div>
 
             <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden transition-all duration-300">

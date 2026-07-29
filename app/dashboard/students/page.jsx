@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { FaClipboardCheck, FaTimes, FaCheckCircle } from 'react-icons/fa';
+import { FaClipboardCheck, FaTimes, FaCheckCircle, FaFileExcel, FaFilePdf } from 'react-icons/fa';
 
 export default function StudentsDashboard() {
   const router = useRouter();
@@ -356,7 +356,7 @@ export default function StudentsDashboard() {
   };
 
   // --- SMART FILTER ENGINE ---
-  const { activeStudents, pendingStudents, disabledStudents } = useMemo(() => {
+  const { activeStudents, pendingStudents, disabledStudents, exameeStudents } = useMemo(() => {
       let filtered = students;
 
       if (searchTerm.trim() !== '') {
@@ -375,13 +375,17 @@ export default function StudentsDashboard() {
       return {
           activeStudents: filtered.filter(s => s.enrollment_status === 'Active'),
           pendingStudents: filtered.filter(s => s.enrollment_status === 'Pending'),
-          disabledStudents: filtered.filter(s => s.enrollment_status === 'Disabled')
+          disabledStudents: filtered.filter(s => s.enrollment_status === 'Disabled'),
+          // 1. ADD THIS LINE
+          exameeStudents: filtered.filter(s => s.is_examee === 1 || s.is_examee === true)
       };
   }, [students, searchTerm, filterSchool, filterStream, filterCourse]);
 
   let displayStudents = activeStudents;
   if (activeTab === 'Pending') displayStudents = pendingStudents;
   if (activeTab === 'Disabled') displayStudents = disabledStudents;
+  // 2. ADD THIS LINE
+  if (activeTab === 'Examee') displayStudents = exameeStudents;
 
   // --- INFINITE SCROLL OBSERVER ---
   const observer = useRef();
@@ -401,27 +405,142 @@ export default function StudentsDashboard() {
 
   const isAllVisibleSelected = displayStudents.length > 0 && displayStudents.every(s => selectedStudents.has(s.id));
 
+  const exportToExcel = () => {
+        const tableHTML = `
+            <html xmlns:x="urn:schemas-microsoft-com:office:excel">
+                <head><meta charset="utf-8"></head>
+                <body>
+                    <table border="1">
+                        <tr>
+                            <th style="background-color: #2563eb; color: white;">Registration No.</th>
+                            <th style="background-color: #2563eb; color: white;">Student Name</th>
+                            <th style="background-color: #2563eb; color: white;">Institution</th>
+                            <th style="background-color: #2563eb; color: white;">Course / Grade</th>
+                            <th style="background-color: #2563eb; color: white;">Father's Name</th>
+                            <th style="background-color: #2563eb; color: white;">Contact Phone</th>
+                        </tr>
+                        ${displayStudents.map(s => `
+                            <tr>
+                                <td style="mso-number-format:'\@';">${s.registration_no || '-'}</td>
+                                <td><strong>${s.name || '-'}</strong></td>
+                                <td>${s.school_name || s.school_code || '-'}</td>
+                                <td>${s.class_grade || '-'}</td>
+                                <td>${s.father_name || '-'}</td>
+                                <td style="mso-number-format:'\@';">${s.contact_phone || '-'}</td>
+                            </tr>
+                        `).join('')}
+                    </table>
+                </body>
+            </html>
+        `;
+        const blob = new Blob([tableHTML], { type: 'application/vnd.ms-excel' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', `Students_Directory_${activeTab}.xls`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
+    const printPDF = () => {
+        // 1. Get the school name based on the current filter
+        const selectedSchoolName = filterSchool 
+            ? schools.find(s => s.code === filterSchool)?.name 
+            : 'All Institutions';
+
+        const printContent = document.getElementById('print-data-container').innerHTML;
+        let printFrame = document.getElementById('print-frame');
+        if (!printFrame) {
+            printFrame = document.createElement('iframe');
+            printFrame.id = 'print-frame';
+            printFrame.style.display = 'none';
+            document.body.appendChild(printFrame);
+        }
+        const frameDoc = printFrame.contentWindow.document;
+        frameDoc.open();
+        frameDoc.write(`
+            <html>
+                <head>
+                    <title>Students Report - ${activeTab}</title>
+                    <style>
+                        /* THIS FIXES THE BREATHING SPACE ON PAGE 2 ONWARDS */
+                        @page { 
+                            size: auto;
+                            margin: 20mm; 
+                        }
+                        body { font-family: sans-serif; color: #1e293b; }
+                        
+                        /* HEADER STYLING */
+                        .print-header { text-align: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 15px; margin-bottom: 20px; }
+                        .print-header h2 { margin: 0 0 8px 0; font-size: 22px; }
+                        .print-header h3 { margin: 0 0 8px 0; color: #475569; font-size: 16px; font-weight: bold; }
+                        .print-header p { margin: 0; font-size: 14px; color: #64748b; }
+                        
+                        /* TABLE STYLING */
+                        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                        th { background-color: #f8fafc; border: 1px solid #cbd5e1; padding: 10px; text-align: left; }
+                        td { border: 1px solid #cbd5e1; padding: 8px; vertical-align: top; }
+                        
+                        /* PREVENTS ROWS FROM BREAKING IN HALF AND REPEATS HEADERS */
+                        thead { display: table-header-group; }
+                        tr { page-break-inside: avoid; }
+                    </style>
+                </head>
+                <body>
+                    <div class="print-header">
+                        <h2>CFAC Students Report - ${activeTab} Category</h2>
+                        
+                        <h3>Institution: ${selectedSchoolName}</h3>
+                        
+                        <p>Total Records: <strong>${displayStudents.length}</strong></p>
+                    </div>
+                    ${printContent}
+                </body>
+            </html>
+        `);
+        frameDoc.close();
+        
+        setTimeout(() => {
+            printFrame.contentWindow.focus();
+            printFrame.contentWindow.print();
+        }, 500);
+    };
+  
   return (
     <div className="space-y-6 animate-fade-in pb-12 font-sans">
+      
+      {/* HEADER SECTION */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-6 rounded-2xl shadow-sm border border-gray-100 gap-4">
         <div>
           <h2 className="text-2xl font-extrabold text-gray-900 tracking-tight">Student Directory</h2>
           <p className="text-gray-500 text-sm mt-1">Manage active enrollments and verify new applications.</p>
         </div>
-        <button onClick={() => { 
-            setShowForm(!showForm); 
-            setFormMode('add'); 
-            setFormData(initialFormState); 
-            if (!showForm) {
-                setTimeout(() => {
-                    if (formRef.current) formRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }, 100);
-            }
-        }} className="bg-blue-600 text-white px-6 py-3 rounded-xl font-bold hover:bg-blue-700 transition-colors shadow-md">
-          {showForm ? 'Close Form' : '+ Add New Student'}
-        </button>
+        
+        {/* ADD THIS WRAPPER & REPORT BUTTONS */}
+        <div className="flex flex-wrap gap-3 w-full sm:w-auto">
+            <button onClick={exportToExcel} className="flex-1 sm:flex-none bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-4 py-3 rounded-xl font-bold transition-colors border border-emerald-200 shadow-sm flex items-center justify-center gap-2">
+                <FaFileExcel className="text-lg" /> Export
+            </button>
+            <button onClick={printPDF} className="flex-1 sm:flex-none bg-red-50 hover:bg-red-100 text-red-700 px-4 py-3 rounded-xl font-bold transition-colors border border-red-200 shadow-sm flex items-center justify-center gap-2">
+                <FaFilePdf className="text-lg" /> Print
+            </button>
+            <button onClick={() => { 
+                setShowForm(!showForm); 
+                setFormMode('add'); 
+                setFormData(initialFormState); 
+                if (!showForm) {
+                    setTimeout(() => {
+                        if (formRef.current) formRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 100);
+                }
+            }} className="w-full sm:w-auto bg-blue-600 text-white px-6 py-3 rounded-xl font-bold hover:bg-blue-700 transition-colors shadow-md">
+                {showForm ? 'Close Form' : '+ Add New Student'}
+            </button>
+        </div>
       </div>
 
+      {/* FORM SECTION */}
       {showForm && (
         <div ref={formRef} className="bg-white p-8 rounded-2xl shadow-lg border border-blue-100 relative overflow-hidden animate-fade-in scroll-mt-6">
             <div className="absolute top-0 left-0 w-2 h-full bg-blue-600"></div>
@@ -577,15 +696,22 @@ export default function StudentsDashboard() {
       )}
 
       {/* TABS SECTION */}
-      <div className="flex border-b border-gray-200 mb-6">
-          <button onClick={() => setActiveTab('Active')} className={`py-4 px-6 md:px-8 font-extrabold text-sm transition-colors ${activeTab === 'Active' ? 'text-blue-700 border-b-4 border-blue-600' : 'text-gray-400 hover:text-gray-700'}`}>
+      <div className="flex border-b border-gray-200 mb-6 overflow-x-auto">
+          <button onClick={() => setActiveTab('Active')} className={`whitespace-nowrap py-4 px-6 md:px-8 font-extrabold text-sm transition-colors ${activeTab === 'Active' ? 'text-blue-700 border-b-4 border-blue-600' : 'text-gray-400 hover:text-gray-700'}`}>
               Active Students ({activeStudents.length})
           </button>
-          <button onClick={() => setActiveTab('Pending')} className={`py-4 px-6 md:px-8 font-extrabold text-sm transition-colors flex items-center gap-2 ${activeTab === 'Pending' ? 'text-orange-600 border-b-4 border-orange-500' : 'text-gray-400 hover:text-gray-700'}`}>
+          
+          {/* ADD THE EXAMEE TAB HERE */}
+          <button onClick={() => setActiveTab('Examee')} className={`whitespace-nowrap py-4 px-6 md:px-8 font-extrabold text-sm transition-colors flex items-center gap-2 ${activeTab === 'Examee' ? 'text-indigo-600 border-b-4 border-indigo-600' : 'text-gray-400 hover:text-gray-700'}`}>
+              Examee List
+              {exameeStudents.length > 0 && <span className={`${activeTab === 'Examee' ? 'bg-indigo-600 text-white' : 'bg-indigo-100 text-indigo-700'} text-[10px] px-2 py-0.5 rounded-full`}>{exameeStudents.length}</span>}
+          </button>
+
+          <button onClick={() => setActiveTab('Pending')} className={`whitespace-nowrap py-4 px-6 md:px-8 font-extrabold text-sm transition-colors flex items-center gap-2 ${activeTab === 'Pending' ? 'text-orange-600 border-b-4 border-orange-500' : 'text-gray-400 hover:text-gray-700'}`}>
               Pending Verification 
               {pendingStudents.length > 0 && <span className="bg-orange-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pendingStudents.length}</span>}
           </button>
-          <button onClick={() => setActiveTab('Disabled')} className={`py-4 px-6 md:px-8 font-extrabold text-sm transition-colors flex items-center gap-2 ${activeTab === 'Disabled' ? 'text-red-600 border-b-4 border-red-600' : 'text-gray-400 hover:text-gray-700'}`}>
+          <button onClick={() => setActiveTab('Disabled')} className={`whitespace-nowrap py-4 px-6 md:px-8 font-extrabold text-sm transition-colors flex items-center gap-2 ${activeTab === 'Disabled' ? 'text-red-600 border-b-4 border-red-600' : 'text-gray-400 hover:text-gray-700'}`}>
               Suspended IDs
               {disabledStudents.length > 0 && <span className="bg-red-500 text-white text-[10px] px-2 py-0.5 rounded-full">{disabledStudents.length}</span>}
           </button>
@@ -705,6 +831,36 @@ export default function StudentsDashboard() {
           </table>
         </div>
       </div>
+	  
+	  {/* ⬇️ ADD THE HIDDEN PRINT CONTAINER EXACTLY HERE ⬇️ */}
+      <div id="print-data-container" style={{ display: 'none' }}>
+          <table>
+              <thead>
+                  <tr>
+                      <th>Reg. No.</th>
+                      <th>Student Name</th>
+                      <th>Institution</th>
+                      <th>Course / Grade</th>
+                      <th>Father's Name</th>
+                      <th>Contact Phone</th>
+                  </tr>
+              </thead>
+              <tbody>
+                  {displayStudents.map(student => (
+                      <tr key={'print-'+student.id}>
+                          <td>{student.registration_no || '-'}</td>
+                          <td><strong>{student.name || '-'}</strong></td>
+                          <td>{student.school_name || student.school_code || '-'}</td>
+                          <td>{student.class_grade || '-'}</td>
+                          <td>{student.father_name || '-'}</td>
+                          <td>{student.contact_phone || '-'}</td>
+                      </tr>
+                  ))}
+              </tbody>
+          </table>
+      </div>
+      {/* ⬆️ END OF HIDDEN PRINT CONTAINER ⬆️ */}
+	  
     </div>
   );
 }
