@@ -29,7 +29,7 @@ export default function TeacherSyllabusModule() {
     const totalWeeks = 48; 
     const weeksArray = Array.from({ length: totalWeeks }, (_, i) => i + 1);
 
-    const normalize = (str) => (str || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const normalize = (str) => (str || '').toLowerCase().replace(/[-_]/g, ' ').replace(/\s+/g, ' ').trim();
 
     // Prevent background scrolling when lightbox is open
     useEffect(() => {
@@ -93,7 +93,8 @@ export default function TeacherSyllabusModule() {
                     const apiCourse = normalize(item.course_name || item.class_grade || item.course);
                     return myCourses.some(mc => {
                         const tCourse = normalize(mc);
-                        return tCourse === apiCourse || tCourse.includes(apiCourse) || apiCourse.includes(tCourse);
+                        // STRICT EXACT MATCH ONLY
+                        return tCourse === apiCourse;
                     });
                 });
                 setSyllabusData(filteredSyllabus);
@@ -126,7 +127,8 @@ export default function TeacherSyllabusModule() {
     const activeCourseSyllabus = syllabusData.filter(item => {
         const apiCourse = normalize(item.course_name || item.class_grade || item.course);
         const sel = normalize(selectedCourse);
-        return sel === apiCourse || sel.includes(apiCourse) || apiCourse.includes(sel);
+        // STRICT EXACT MATCH ONLY
+        return sel === apiCourse;
     });
 
     const activeLessonData = activeCourseSyllabus.find(l => parseInt(l.week_number || l.week) === activeWeek);

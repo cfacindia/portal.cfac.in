@@ -30,7 +30,15 @@ export default function SchoolSyllabusModule() {
     const totalWeeks = 48; 
     const weeksArray = Array.from({ length: totalWeeks }, (_, i) => i + 1);
 
-    const normalize = (str) => (str || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const normalize = (str) => (str || '').toLowerCase().replace(/[-_]/g, ' ').replace(/\s+/g, ' ').trim();
+	
+	// NEW: Safely extracts "Primary I" from "Art & Craft - Primary I"
+    const extractCourseName = (fullCourseString) => {
+        if (!fullCourseString) return '';
+        const parts = fullCourseString.split(' - ');
+        const rawCourse = parts.length > 1 ? parts[1] : parts[0];
+        return normalize(rawCourse);
+    };
 
     // Prevent background scrolling when lightbox is open
     useEffect(() => {
@@ -105,8 +113,9 @@ export default function SchoolSyllabusModule() {
                 const filteredSyllabus = allSyllabus.filter(item => {
                     const apiCourse = normalize(item.course_name || item.class_grade || item.course);
                     return myCourses.some(mc => {
-                        const schoolCourse = normalize(mc);
-                        return schoolCourse === apiCourse || schoolCourse.includes(apiCourse) || apiCourse.includes(schoolCourse);
+                        const schoolCourse = extractCourseName(mc);
+                        // STRICT EXACT MATCH ONLY
+                        return schoolCourse === apiCourse; 
                     });
                 });
                 setSyllabusData(filteredSyllabus);
@@ -142,8 +151,9 @@ export default function SchoolSyllabusModule() {
 
     const activeCourseSyllabus = syllabusData.filter(item => {
         const apiCourse = normalize(item.course_name || item.class_grade || item.course);
-        const sel = normalize(selectedCourse);
-        return sel === apiCourse || sel.includes(apiCourse) || apiCourse.includes(sel);
+        const sel = extractCourseName(selectedCourse);
+        // STRICT EXACT MATCH ONLY
+        return sel === apiCourse;
     });
 
     const activeLessonData = activeCourseSyllabus.find(l => parseInt(l.week_number || l.week) === activeWeek);

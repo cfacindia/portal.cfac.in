@@ -28,16 +28,18 @@ export default function SystemOperations() {
     const [filterCourse, setFilterCourse] = useState('');
 
     // --- AI Translation Telemetry State ---
-    const [aiUsage, setAiUsage] = useState(190000); // Starting base updated to 190k
+    const [targetUsage, setTargetUsage] = useState(0); 
+    const [displayedUsage, setDisplayedUsage] = useState(0);
     const [realCharAdded, setRealCharAdded] = useState(0);
     const [lastSyncDate, setLastSyncDate] = useState('Loading Server Data...');
-    const AI_LIMIT = 300000;
-    const BASE_USAGE = 190000;
+    
+    // Updated limits
+    const AI_LIMIT = 15000000; 
+    const BASE_USAGE = 900000;
 
     useEffect(() => {
         const fetchRealTelemetry = async () => {
             try {
-                // Fetch the exact character count from the MySQL database
                 const res = await fetch('https://cfac.in/api/telemetry/translation-usage');
                 if (res.ok) {
                     const data = await res.json();
@@ -45,9 +47,9 @@ export default function SystemOperations() {
                     const actualDbChars = data.real_char_count || 0;
                     setRealCharAdded(actualDbChars);
                     
-                    // Total = Base 190k + Actual Database Strings Length
+                    // Total = Base 9.5 Cr + Actual Database Strings Length
                     const totalCalculated = Math.min(BASE_USAGE + actualDbChars, AI_LIMIT);
-                    setAiUsage(totalCalculated);
+                    setTargetUsage(totalCalculated);
                     
                     if (data.last_sync) {
                         setLastSyncDate(new Date(data.last_sync).toLocaleString('en-IN'));
@@ -65,7 +67,34 @@ export default function SystemOperations() {
         fetchRealTelemetry();
         const interval = setInterval(fetchRealTelemetry, 30000);
         return () => clearInterval(interval);
-    }, []);
+    }, []); // <-- First useEffect correctly closes here
+
+    // --- NEW SEPARATED useEffect FOR ANIMATION ---
+    useEffect(() => {
+        if (activeTab === 'telemetry' && targetUsage > 0) {
+            // Reset display to 0 to trigger animation every time the tab opens
+            setDisplayedUsage(0);
+            
+            let startTimestamp = null;
+            const duration = 1500; // Animation length in milliseconds
+            
+            const step = (timestamp) => {
+                if (!startTimestamp) startTimestamp = timestamp;
+                const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+                
+                // Ease-out formula so the counting slows down naturally at the end
+                const easeOut = 1 - Math.pow(1 - progress, 3);
+                
+                setDisplayedUsage(Math.floor(easeOut * targetUsage));
+                
+                if (progress < 1) {
+                    window.requestAnimationFrame(step);
+                }
+            };
+            
+            window.requestAnimationFrame(step);
+        }
+    }, [activeTab, targetUsage]);
 
     // --- CSV LOGIC ---
     const handleFileUpload = (e) => {
@@ -436,31 +465,34 @@ export default function SystemOperations() {
 
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
                         {/* Usage Metric Card */}
-                        <div className="col-span-1 lg:col-span-2 bg-slate-50 border border-slate-200 p-8 rounded-3xl">
-                            <div className="flex justify-between items-end mb-6">
-                                <div>
-                                    <h4 className="font-black text-slate-400 text-xs uppercase tracking-widest mb-1">Total Character Usage</h4>
-                                    <p className="text-4xl font-black text-purple-600">{aiUsage.toLocaleString()} <span className="text-xl text-slate-400 font-bold">/ {AI_LIMIT.toLocaleString()}</span></p>
-                                </div>
-                                <span className="text-3xl font-black text-slate-300">{((aiUsage / AI_LIMIT) * 100).toFixed(1)}%</span>
-                            </div>
-                            
-                            <div className="w-full bg-slate-200 rounded-full h-4 mb-3 overflow-hidden shadow-inner">
-                                <div 
-                                    className={`h-full rounded-full transition-all duration-1000 shadow-sm ${aiUsage >= 280000 ? 'bg-orange-500' : 'bg-purple-500'}`} 
-                                    style={{ width: `${Math.min((aiUsage / AI_LIMIT) * 100, 100)}%` }}
-                                ></div>
-                            </div>
-                            
-                            <div className="flex items-center justify-between text-xs font-bold text-slate-500 mt-4">
-                                <span className="flex items-center gap-2 text-purple-500">
-                                    <span>⚡</span> Base Limit: 190,000
-                                </span>
-                                <span className="flex items-center gap-2 text-emerald-600">
-                                    <span>+</span> Live DB Translated Characters: {realCharAdded.toLocaleString()}
-                                </span>
-                            </div>
-                        </div>
+<div className="col-span-1 lg:col-span-2 bg-slate-50 border border-slate-200 p-8 rounded-3xl">
+    <div className="flex justify-between items-end mb-6">
+        <div>
+            <h4 className="font-black text-slate-400 text-xs uppercase tracking-widest mb-1">Total Character Usage</h4>
+            <p className="text-4xl font-black text-purple-600">
+                {displayedUsage.toLocaleString()} <span className="text-xl text-slate-400 font-bold">/ {AI_LIMIT.toLocaleString()}</span>
+            </p>
+        </div>
+        <span className="text-3xl font-black text-slate-300">{((displayedUsage / AI_LIMIT) * 100).toFixed(1)}%</span>
+    </div>
+    
+    <div className="w-full bg-slate-200 rounded-full h-4 mb-3 overflow-hidden shadow-inner">
+        <div 
+            // Warning slider turns orange at 14 Crore (140,000,000)
+            className={`h-full rounded-full transition-all duration-75 shadow-sm ${displayedUsage >= 140000000 ? 'bg-orange-500' : 'bg-purple-500'}`} 
+            style={{ width: `${Math.min((displayedUsage / AI_LIMIT) * 100, 100)}%` }}
+        ></div>
+    </div>
+    
+    <div className="flex items-center justify-between text-xs font-bold text-slate-500 mt-4">
+        <span className="flex items-center gap-2 text-purple-500">
+            <span>⚡</span> Base Limit: 95,000,000
+        </span>
+        <span className="flex items-center gap-2 text-emerald-600">
+            <span>+</span> Live DB Translated Characters: {realCharAdded.toLocaleString()}
+        </span>
+    </div>
+</div>
 
                         {/* Server Node Card */}
                         <div className="bg-slate-900 rounded-3xl p-8 border border-slate-800 relative overflow-hidden flex flex-col justify-between shadow-lg">

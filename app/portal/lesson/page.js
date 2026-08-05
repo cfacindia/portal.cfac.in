@@ -95,7 +95,17 @@ export default function SyllabusPage() {
   }, []);
 
   const fetchLessons = async (courseName) => {
+      // 1. SPEED OPTIMIZATION: Check if we already have this student's lessons cached in memory
+      const cacheKey = `cfac_lessons_${courseName.replace(/\s+/g, '')}`;
+      const cachedData = sessionStorage.getItem(cacheKey);
+
+      if (cachedData) {
+          setLessons(JSON.parse(cachedData));
+          setLoading(false); // Instantly remove the loading screen!
+      }
+
       try {
+          // 2. Silently fetch fresh data in the background
           const res = await fetch('https://cfac.in/api/lesson-plans');
           if (res.ok) {
               const data = await res.json();
@@ -103,12 +113,18 @@ export default function SyllabusPage() {
                   l.course_name && courseName && 
                   l.course_name.trim().toLowerCase() === courseName.trim().toLowerCase()
               );
-              setLessons(myLessons);
+              
+              // Only update state if we didn't have cache, or if we want to ensure it's perfectly synced
+              setLessons(myLessons); 
+              
+              // Save these specific lessons to the phone's memory for next time
+              sessionStorage.setItem(cacheKey, JSON.stringify(myLessons));
           }
       } catch(e) {
           console.error("Failed to fetch lessons.");
       } finally {
-          setLoading(false);
+          // Only flip loading to false here if we didn't already do it via cache
+          if (!cachedData) setLoading(false);
       }
   };
 
@@ -606,7 +622,13 @@ export default function SyllabusPage() {
                                                   onClick={() => setLightboxIndex(idx)}
                                                   className={`relative flex-shrink-0 snap-center cursor-pointer group overflow-hidden ${ytVideoId ? 'w-32 h-24 rounded-xl shadow-sm border border-gray-200' : 'w-full aspect-[16/9] max-h-[600px] bg-black/5 flex items-center justify-center'}`}
                                               >
-                                                  <img src={encodeURI(img)} alt={`${t('slide_alt')} ${idx+1}`} className={`w-full h-full ${ytVideoId ? 'object-cover transition-transform duration-500 group-hover:scale-110' : 'object-contain'}`} />
+                                                  <img 
+    src={encodeURI(img)} 
+    alt={`${t('slide_alt')} ${idx+1}`} 
+    loading="lazy" 
+    decoding="async" 
+    className={`w-full h-full ${ytVideoId ? 'object-cover transition-transform duration-500 group-hover:scale-110' : 'object-contain'}`} 
+/>
                                                   
                                                   <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors flex items-center justify-center">
                                                       <span className={`bg-white/90 text-gray-900 font-bold rounded-full opacity-0 group-hover:opacity-100 backdrop-blur-sm shadow-sm transition-all transform translate-y-2 group-hover:translate-y-0 ${ytVideoId ? 'text-[10px] px-2 py-1' : 'text-sm px-4 py-2'}`}>
