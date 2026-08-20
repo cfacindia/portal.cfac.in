@@ -243,6 +243,51 @@ export default function DashboardLayout({ children }) {
         console.error("Routing error:", err);
     }
   };
+  
+  // =======================================================================
+  // CROSS-SERVER MAGIC HANDOVER CLICK ROUTER FOR FINCORE
+  // =======================================================================
+  const handleFinCoreClick = (e) => {
+    e.preventDefault();
+    
+    let activeUser = user;
+    if (!activeUser) {
+      const stored = localStorage.getItem('cfac_user');
+      if (stored) {
+        try { activeUser = JSON.parse(stored); } catch (e) {}
+      }
+    }
+
+    if (!activeUser) {
+       alert("Session data missing. Please log out and log back into the main portal.");
+       return;
+    }
+
+    try {
+        // Construct the token payload
+        const tokenPayload = { 
+            id: activeUser.id, 
+            name: activeUser.full_name || activeUser.name || 'Admin', 
+            email: activeUser.email, 
+            role: activeUser.role 
+        };
+        
+        // Double-Encode for URL safety
+        const jsonString = JSON.stringify(tokenPayload);
+        const base64String = btoa(encodeURIComponent(jsonString));
+        const token = encodeURIComponent(base64String); 
+        
+        // Detect Localhost (Main Portal is 3001, FinCore is 3000)
+        const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        
+        // Target the FinCore system
+        const baseUrl = isLocal ? 'http://localhost:3000' : 'https://fincore.cfac.in';
+        
+        window.location.href = `${baseUrl}/?source=erp&handover=${token}`;
+    } catch (err) {
+        console.error("FinCore Routing error:", err);
+    }
+  };
 
   if (!mounted) return null; 
 
@@ -428,14 +473,25 @@ export default function DashboardLayout({ children }) {
           </a>
 		  
           {/* ========================================================= */}
-          {/* MAGIC HANDOVER BUTTON */}
+          {/* MAGIC HANDOVER BUTTON FOR OLYMPIAD */}
           {/* ========================================================= */}
           <a 
             href="#" 
             onClick={handleOlympiadClick}
-            className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/olympiad'))}`}
+            className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group text-slate-400 hover:bg-white/5 hover:text-slate-100 border border-transparent`}
           >
-            <span className={getIconClasses(isPathActive('/dashboard/olympiad'))}>🎨</span> Art Olympiad
+            <span className={getIconClasses(false)}>🎨</span> Art Olympiad
+          </a>
+
+          {/* ========================================================= */}
+          {/* MAGIC HANDOVER BUTTON FOR FINCORE */}
+          {/* ========================================================= */}
+          <a 
+            href="#" 
+            onClick={handleFinCoreClick}
+            className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group text-slate-400 hover:bg-white/5 hover:text-slate-100 border border-transparent`}
+          >
+            <span className={getIconClasses(false)}>💼</span> Accounting Portal
           </a>
 
           <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-3 mb-2 mt-6">System Settings</div>
