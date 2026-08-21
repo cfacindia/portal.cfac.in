@@ -418,15 +418,16 @@ export default function SystemManagement() {
                                                     <p className="font-black text-slate-900 text-xs md:text-sm">{log.admin_name}</p>
                                                     <p className="text-[10px] text-slate-400 font-bold mt-0.5 uppercase">{log.ip_address}</p>
                                                 </td>
-                                                <td className="p-4 align-top w-[140px]">
-                                                    <span className={`px-2 py-1 border text-[9px] md:text-[10px] font-black rounded uppercase tracking-widest block w-max
-                                                        ${log.action_type.includes('Telemetry') ? 'bg-purple-50 text-purple-600 border-purple-200' : 
-                                                          log.action_type.includes('Edit') || log.action_type.includes('Update') ? 'bg-amber-50 text-amber-600 border-amber-200' :
-                                                          log.action_type.includes('Delete') || log.action_type.includes('Reject') || log.action_type.includes('Revoked') ? 'bg-red-50 text-red-600 border-red-200' :
-                                                          'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                                                        {log.action_type}
-                                                    </span>
-                                                </td>
+<td className="p-4 align-top w-[140px]">
+    <span className={`px-2 py-1 border text-[9px] md:text-[10px] font-black rounded uppercase tracking-widest block w-max
+        ${log.action_type.includes('FinCore') ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : // 👈 ADD THIS LINE
+          log.action_type.includes('Telemetry') ? 'bg-purple-50 text-purple-600 border-purple-200' : 
+          log.action_type.includes('Edit') || log.action_type.includes('Update') ? 'bg-amber-50 text-amber-600 border-amber-200' :
+          log.action_type.includes('Delete') || log.action_type.includes('Reject') || log.action_type.includes('Revoked') ? 'bg-red-50 text-red-600 border-red-200' :
+          'bg-slate-100 text-slate-600 border-slate-200'}`}>
+        {log.action_type}
+    </span>
+</td>
                                                 <td className={`p-4 align-top text-xs md:text-sm font-medium break-words ${isDiff ? 'text-slate-900' : 'text-slate-700'}`}>
                                                     {log.details}
                                                 </td>

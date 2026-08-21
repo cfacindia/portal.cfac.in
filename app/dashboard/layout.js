@@ -280,8 +280,8 @@ export default function DashboardLayout({ children }) {
         // Detect Localhost (Main Portal is 3001, FinCore is 3000)
         const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
         
-        // Target the FinCore system
-        const baseUrl = isLocal ? 'http://localhost:3000' : 'https://fincore.cfac.in';
+        // 👉 THE FIX: Changed the live URL from the broken subdomain to the correct subfolder path!
+        const baseUrl = isLocal ? 'http://localhost:3000' : 'https://cfac.in/fincore';
         
         window.location.href = `${baseUrl}/?source=erp&handover=${token}`;
     } catch (err) {
