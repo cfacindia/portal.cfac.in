@@ -1,0 +1,2426 @@
+=========================================================================
+CFAC ANNUAL EXAM MANAGEMENT SYSTEM - SOURCE CODE COMPILATION
+Generated on: 24/8/2026, 2:53:00 pm
+=========================================================================
+
+
+
+/************************************************************************
+ * FILE: /app/dashboard/annual-exams/documents/page.jsx
+ ************************************************************************/
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { 
+  MdSearch, 
+  MdClose,
+  MdDeleteOutline,
+  MdFolderZip,
+  MdUploadFile,
+  MdFileDownload,
+  MdInsertDriveFile,
+  MdSecurity,
+  MdPublic,
+  MdCheckCircleOutline // <-- YOU MUST ADD THIS
+} from 'react-icons/md';
+
+export default function DocumentVault() {
+  const [documents, setDocuments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('External'); // 'External' or 'Internal'
+  
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  
+  const [formData, setFormData] = useState({
+      title: '',
+      description: '',
+      category: 'External' // Default to sharing with schools
+  });
+  const [selectedFile, setSelectedFile] = useState(null);
+
+  useEffect(() => {
+    fetchDocuments();
+  }, []);
+
+  const fetchDocuments = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`https://cfac.in/api/exam-ops/documents`);
+      if (res.ok) setDocuments(await res.json());
+    } catch (err) {
+      console.error("Failed to load documents", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openUploadModal = () => {
+      setFormData({
+          title: '',
+          description: '',
+          category: activeTab
+      });
+      setSelectedFile(null);
+      setIsModalOpen(true);
+  };
+
+  const handleFileUpload = async (e) => {
+      e.preventDefault();
+      if (!selectedFile) return alert("Please select a file to upload.");
+      
+      setSaving(true);
+      const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+
+      const payload = new FormData();
+      payload.append('title', formData.title);
+      payload.append('description', formData.description);
+      payload.append('category', formData.category);
+      payload.append('admin_name', currentUser.name || currentUser.full_name || 'Admin');
+      payload.append('vault_file', selectedFile);
+
+      try {
+          const res = await fetch('https://cfac.in/api/exam-ops/documents', {
+              method: 'POST',
+              body: payload
+          });
+
+          if (res.ok) {
+              fetchDocuments();
+              setIsModalOpen(false);
+              setActiveTab(formData.category); // Switch to the tab where the file was just uploaded
+          } else {
+              alert("Failed to upload document.");
+          }
+      } catch (err) {
+          alert("Network error during upload.");
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  const handleDelete = async (id) => {
+      if (!confirm("Are you sure you want to permanently delete this document?")) return;
+      try {
+          const res = await fetch(`https://cfac.in/api/exam-ops/documents/${id}`, { method: 'DELETE' });
+          if (res.ok) fetchDocuments();
+      } catch (err) {
+          alert("Network error.");
+      }
+  };
+
+  // Filter Logic: Tab -> Search Query
+  const displayedDocs = documents.filter(d => {
+      if (d.category !== activeTab) return false;
+      const matchesSearch = d.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                            d.description.toLowerCase().includes(searchQuery.toLowerCase());
+      return matchesSearch;
+  });
+
+  return (
+    <div className="flex flex-col h-full font-sans animate-fade-in bg-white">
+      
+      {/* EDGE-TO-EDGE HEADER */}
+      <div className="px-8 py-6 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white shrink-0">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Document Vault</h1>
+          <p className="text-sm font-medium text-slate-500 mt-1">Securely manage internal records and external files for distribution.</p>
+        </div>
+
+        <button 
+            onClick={openUploadModal}
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition-colors shadow-sm"
+        >
+            <MdUploadFile className="text-lg" /> Upload Document
+        </button>
+      </div>
+
+      {/* TAB NAVIGATION BAR */}
+      <div className="flex border-b border-slate-200 px-8 bg-white shrink-0 pt-2">
+          <button 
+              onClick={() => setActiveTab('External')}
+              className={`py-3 px-6 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+                  activeTab === 'External' ? 'border-blue-600 text-blue-700 bg-blue-50/50' : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+              }`}
+          >
+              <MdPublic className="text-lg" /> External (Schools)
+              <span className="bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full text-[10px] ml-1">{documents.filter(d => d.category === 'External').length}</span>
+          </button>
+          <button 
+              onClick={() => setActiveTab('Internal')}
+              className={`py-3 px-6 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+                  activeTab === 'Internal' ? 'border-amber-500 text-amber-700 bg-amber-50/50' : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+              }`}
+          >
+              <MdSecurity className="text-lg" /> Internal (Office Only)
+              <span className="bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full text-[10px] ml-1">{documents.filter(d => d.category === 'Internal').length}</span>
+          </button>
+      </div>
+
+      {/* EDGE-TO-EDGE TOOLBAR */}
+      <div className="px-8 py-3 bg-slate-50 border-b border-slate-200 flex flex-col md:flex-row items-center justify-between gap-6 shrink-0 h-[70px]">
+          <div className="relative w-full md:max-w-md">
+              <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl" />
+              <input 
+                  type="text" 
+                  placeholder="Search titles or descriptions..." 
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 outline-none focus:border-blue-500 shadow-sm transition-all"
+              />
+          </div>
+      </div>
+
+      {/* FULL-BLEED DATA TABLE */}
+      <div className="flex-1 overflow-y-auto bg-white relative">
+          <table className="w-full text-left border-collapse table-fixed">
+              <thead className="sticky top-0 z-10 bg-slate-100 shadow-sm border-b border-slate-200">
+                  <tr>
+                      <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[45%]">Document Details</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[15%]">File Type</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[20%]">Uploaded By</th>
+                      <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest text-right w-[20%]">Action</th>
+                  </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                  {loading ? (
+                      <tr><td colSpan="4" className="p-12 text-center text-slate-400 font-bold animate-pulse">Loading vault records...</td></tr>
+                  ) : displayedDocs.length === 0 ? (
+                      <tr><td colSpan="4" className="p-12 text-center text-slate-500 font-medium">No documents found in this vault section.</td></tr>
+                  ) : (
+                      displayedDocs.map((doc) => {
+                          const fileExt = doc.file_name.split('.').pop().toUpperCase();
+                          return (
+                              <tr key={doc.id} className="hover:bg-slate-50/70 transition-colors group">
+                                  <td className="px-8 py-4">
+                                      <div className="flex items-start gap-4">
+                                          <div className={`w-10 h-10 rounded-lg mt-0.5 flex items-center justify-center shrink-0 border shadow-sm bg-white text-slate-400 border-slate-200`}>
+                                              <MdInsertDriveFile className="text-xl" />
+                                          </div>
+                                          <div className="min-w-0 pr-4">
+                                              <p className="font-bold text-slate-900 text-sm truncate" title={doc.title}>{doc.title}</p>
+                                              <p className="text-xs text-slate-500 mt-1 leading-relaxed line-clamp-2" title={doc.description}>{doc.description}</p>
+                                          </div>
+                                      </div>
+                                  </td>
+                                  <td className="px-4 py-4">
+                                      <span className="inline-flex items-center px-2 py-1 rounded bg-slate-100 text-slate-600 text-[10px] font-black uppercase tracking-widest border border-slate-200">
+                                          {fileExt}
+                                      </span>
+                                      <p className="text-[10px] font-medium text-slate-400 mt-1.5 truncate" title={doc.file_name}>{doc.file_name}</p>
+                                  </td>
+                                  <td className="px-4 py-4">
+                                      <p className="text-xs font-semibold text-slate-700 truncate">{doc.uploaded_by}</p>
+                                      <p className="text-[10px] font-medium text-slate-400 mt-0.5">{new Date(doc.created_at).toLocaleDateString('en-IN')}</p>
+                                  </td>
+                                  <td className="px-8 py-4 text-right">
+                                      <div className="flex items-center justify-end gap-2">
+                                          <a 
+                                              href={`https://cfac.in${doc.file_path}`} 
+                                              download
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-blue-600 hover:text-white hover:border-blue-600 hover:bg-blue-600 transition-all shadow-sm text-xs font-bold"
+                                              title="Download File"
+                                          >
+                                              <MdFileDownload className="text-base" /> Download
+                                          </a>
+                                          <button 
+                                              onClick={() => handleDelete(doc.id)}
+                                              className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-300 hover:bg-red-50 transition-all shadow-sm"
+                                              title="Delete Document"
+                                          >
+                                              <MdDeleteOutline className="text-lg" />
+                                          </button>
+                                      </div>
+                                  </td>
+                              </tr>
+                          )
+                      })
+                  )}
+              </tbody>
+          </table>
+      </div>
+
+      {/* UPLOAD MODAL (SLIDE OVER) */}
+      {isModalOpen && (
+          <div className="fixed inset-0 z-[200] flex justify-end">
+              <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setIsModalOpen(false)}></div>
+              
+              <div className="w-full max-w-md bg-white h-full shadow-2xl relative z-10 flex flex-col animate-fade-in border-l border-slate-200">
+                  <div className="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0">
+                      <div>
+                          <h3 className="text-lg font-black text-slate-900">Upload Document</h3>
+                          <p className="text-xs font-semibold text-slate-500 mt-1">Add files to the operational vault</p>
+                      </div>
+                      <button onClick={() => setIsModalOpen(false)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-500 transition-colors shadow-sm">
+                          <MdClose className="text-lg" />
+                      </button>
+                  </div>
+
+                  <div className="p-6 flex-1 overflow-y-auto">
+                      <form id="upload-form" onSubmit={handleFileUpload} className="space-y-6">
+                          
+                          {/* Visibility Selection */}
+                          <div className="bg-slate-50 p-1.5 rounded-xl border border-slate-200 flex">
+                              <button 
+                                  type="button"
+                                  onClick={() => setFormData({...formData, category: 'External'})}
+                                  className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 ${formData.category === 'External' ? 'bg-white shadow-sm text-blue-700 border border-slate-200/50' : 'text-slate-500 hover:text-slate-700'}`}
+                              >
+                                  <MdPublic className="text-base" /> External
+                              </button>
+                              <button 
+                                  type="button"
+                                  onClick={() => setFormData({...formData, category: 'Internal'})}
+                                  className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 ${formData.category === 'Internal' ? 'bg-white shadow-sm text-amber-700 border border-slate-200/50' : 'text-slate-500 hover:text-slate-700'}`}
+                              >
+                                  <MdSecurity className="text-base" /> Internal
+                              </button>
+                          </div>
+
+                          <div>
+                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Document Title <span className="text-red-500">*</span></label>
+                              <input 
+                                  type="text" 
+                                  required
+                                  placeholder="e.g. 2026 Annual Question Paper Set A"
+                                  value={formData.title}
+                                  onChange={e => setFormData({...formData, title: e.target.value})}
+                                  className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors"
+                              />
+                          </div>
+
+                          <div>
+                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Narration / Description <span className="text-red-500">*</span></label>
+                              <textarea 
+                                  rows="3"
+                                  required
+                                  value={formData.description}
+                                  onChange={e => setFormData({...formData, description: e.target.value})}
+                                  placeholder="Provide details about what this document contains..."
+                                  className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors resize-none"
+                              ></textarea>
+                          </div>
+                          
+                          <div className={`p-5 rounded-xl border border-dashed flex flex-col items-center justify-center text-center transition-colors ${selectedFile ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-300 hover:bg-blue-50 hover:border-blue-300'}`}>
+                              <input 
+                                  type="file" 
+                                  required
+                                  id="vault_file"
+                                  onChange={e => setSelectedFile(e.target.files[0])}
+                                  className="hidden"
+                              />
+                              <label htmlFor="vault_file" className="cursor-pointer flex flex-col items-center w-full">
+                                  <div className={`w-12 h-12 rounded-full flex items-center justify-center mb-3 ${selectedFile ? 'bg-emerald-100 text-emerald-600' : 'bg-white border border-slate-200 text-slate-400 shadow-sm'}`}>
+                                      {selectedFile ? <MdCheckCircleOutline className="text-2xl" /> : <MdUploadFile className="text-2xl" />}
+                                  </div>
+                                  <span className={`text-sm font-bold ${selectedFile ? 'text-emerald-700' : 'text-blue-600'}`}>
+                                      {selectedFile ? 'File Selected' : 'Click to Browse Files'}
+                                  </span>
+                                  <span className="text-[10px] font-bold text-slate-400 mt-1">Supports PDF, CSV, JPG, PNG, DOCX</span>
+                              </label>
+                              
+                              {selectedFile && (
+                                  <p className="mt-4 px-3 py-1 bg-white border border-emerald-100 rounded text-xs font-mono font-bold text-emerald-800 truncate max-w-[250px]">
+                                      {selectedFile.name}
+                                  </p>
+                              )}
+                          </div>
+                      </form>
+                  </div>
+
+                  <div className="p-6 border-t border-slate-100 bg-white grid grid-cols-2 gap-3 shrink-0">
+                      <button 
+                          onClick={() => setIsModalOpen(false)}
+                          className="py-3 rounded-xl font-bold text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors shadow-sm"
+                      >
+                          Cancel
+                      </button>
+                      <button 
+                          type="submit"
+                          form="upload-form"
+                          disabled={saving}
+                          className="py-3 rounded-xl font-bold text-sm text-white bg-blue-600 hover:bg-blue-700 shadow-md transition-all disabled:opacity-50 flex justify-center items-center gap-2 border border-transparent"
+                      >
+                          {saving ? 'Uploading...' : 'Save to Vault'}
+                      </button>
+                  </div>
+              </div>
+          </div>
+      )}
+
+    </div>
+  );
+}
+
+/************************************************************************
+ * FILE: /app/dashboard/annual-exams/examiners/page.jsx
+ ************************************************************************/
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { 
+  MdSearch, 
+  MdAddBox, 
+  MdClose,
+  MdEdit,
+  MdOutlineSupervisorAccount,
+  MdPhone,
+  MdEmail,
+  MdWorkspacePremium,
+  MdUploadFile,
+  MdOutlineBadge,
+  MdDeleteOutline
+} from 'react-icons/md';
+
+export default function ExaminerRoster() {
+  const router = useRouter();
+  const [examiners, setExaminers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  
+  // Modals
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Form State
+  const [formData, setFormData] = useState({
+      id: null, full_name: '', father_name: '', phone: '', whatsapp: '', email: '', 
+      address: '', other_details: '', remarks: '',
+      photo_url: '', id_document_url: ''
+  });
+
+  // Dynamic Qualifications State
+  const [qualifications, setQualifications] = useState([
+      { id: Date.now(), type: 'Education', detail: '' }
+  ]);
+
+  const [files, setFiles] = useState({ photo: null, id_doc: null });
+
+  useEffect(() => {
+    fetchExaminers();
+  }, []);
+
+  const fetchExaminers = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`https://cfac.in/api/exam-ops/examiners`);
+      if (res.ok) setExaminers(await res.json());
+      else throw new Error("API not ready");
+    } catch (err) {
+      console.error("Failed to load examiners", err);
+      // Dummy data for UI demonstration
+      setExaminers([
+          { 
+              id: 1, full_name: 'Rajesh Sharma', phone: '9876543210', email: 'rajesh@example.com', 
+              qualifications: '[{"type":"Education","detail":"M.F.A in Fine Arts"}, {"type":"Experience","detail":"5 Years as Lead Art Teacher"}]', 
+              pending_dues: 2500, duty_count: 3, status: 'Active' 
+          },
+          { 
+              id: 2, full_name: 'Anita Desai', phone: '9123456780', email: 'anita.d@example.com', 
+              qualifications: '[{"type":"Education","detail":"B.F.A"}]', 
+              pending_dues: 0, duty_count: 1, status: 'Active' 
+          }
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // --- PERFECTED EDIT LOGIC ---
+  const openForm = (examiner = null) => {
+      if (examiner) {
+          // Pre-fill the form for editing
+          setFormData({ ...examiner });
+          
+          // Safely unpack the JSON qualifications back into the dynamic array
+          try {
+              const parsed = JSON.parse(examiner.qualifications);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                  setQualifications(parsed);
+              } else {
+                  setQualifications([{ id: Date.now(), type: 'Education', detail: examiner.qualifications || '' }]);
+              }
+          } catch (e) {
+              setQualifications([{ id: Date.now(), type: 'Education', detail: examiner.qualifications || '' }]);
+          }
+      } else {
+          // Clean state for a new examiner
+          setFormData({
+              id: null, full_name: '', father_name: '', phone: '', whatsapp: '', email: '', 
+              address: '', other_details: '', remarks: '',
+              photo_url: '', id_document_url: ''
+          });
+          setQualifications([{ id: Date.now(), type: 'Education', detail: '' }]);
+      }
+      setFiles({ photo: null, id_doc: null });
+      setIsFormOpen(true);
+  };
+
+  // --- DYNAMIC FIELD HANDLERS ---
+  const addQualification = () => {
+      setQualifications([...qualifications, { id: Date.now(), type: 'Education', detail: '' }]);
+  };
+
+  const updateQualification = (id, field, value) => {
+      setQualifications(qualifications.map(q => q.id === id ? { ...q, [field]: value } : q));
+  };
+
+  const removeQualification = (id) => {
+      setQualifications(qualifications.filter(q => q.id !== id));
+  };
+
+  const handleSaveExaminer = async (e) => {
+      e.preventDefault();
+      setSaving(true);
+      
+      try {
+          // 1. Create a new FormData object to handle both text and files
+          const formDataToSend = new FormData();
+          
+          // 2. Append all standard text fields
+          // Note: If id is null (new examiner), we send an empty string so the backend knows it's an INSERT
+          formDataToSend.append('id', formData.id || ''); 
+          formDataToSend.append('full_name', formData.full_name);
+          formDataToSend.append('father_name', formData.father_name);
+          formDataToSend.append('phone', formData.phone);
+          formDataToSend.append('whatsapp', formData.whatsapp);
+          formDataToSend.append('email', formData.email);
+          formDataToSend.append('address', formData.address);
+          formDataToSend.append('other_details', formData.other_details);
+          formDataToSend.append('remarks', formData.remarks);
+          
+          // 3. Append the dynamic qualifications array as a JSON string
+          formDataToSend.append('qualifications', JSON.stringify(qualifications));
+
+          // 4. Append files ONLY if the user actually selected them
+          if (files.photo) {
+              formDataToSend.append('photo', files.photo);
+          }
+          if (files.id_doc) {
+              formDataToSend.append('id_doc', files.id_doc);
+          }
+
+          // 5. Send the request to the backend
+          const res = await fetch(`https://cfac.in/api/exam-ops/examiners`, {
+              method: 'POST',
+              // IMPORTANT: Do NOT manually set the 'Content-Type' header here. 
+              // The browser will automatically set it to 'multipart/form-data' 
+              // and generate the required boundary for the files.
+              body: formDataToSend
+          });
+
+          if (!res.ok) {
+              const errorData = await res.json();
+              throw new Error(errorData.error || 'Failed to save examiner profile.');
+          }
+
+          // 6. Success handling
+          alert(`Examiner ${formData.id ? 'Updated' : 'Registered'} Successfully!`);
+          setIsFormOpen(false); // Close the slide-over
+          fetchExaminers();     // Refresh the table to show the new/updated data
+          
+      } catch (err) {
+          console.error("Save Error:", err);
+          alert(`Error: ${err.message}`);
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  const handleGenerateCertificate = (examiner) => {
+      // Direct action to download/generate certificate without opening profile
+      alert(`Generating Official Certificate of Honour for ${examiner.full_name}...`);
+  };
+
+  const displayQualificationsFlat = (qualString) => {
+      try {
+          const parsed = JSON.parse(qualString);
+          if (Array.isArray(parsed)) {
+              return parsed.map(q => q.detail).join(', ');
+          }
+      } catch(e) {}
+      return qualString || 'N/A';
+  };
+
+  const filteredExaminers = examiners.filter(e => 
+      e.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      e.phone?.includes(searchQuery)
+  );
+
+  return (
+    <div className="flex flex-col h-full font-sans animate-fade-in bg-white">
+      
+      {/* HEADER */}
+      <div className="px-8 py-6 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white shrink-0">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Examiner Roster</h1>
+          <p className="text-sm font-medium text-slate-500 mt-1">Manage invigilator profiles, duty allocations, and honorariums.</p>
+        </div>
+
+        <button 
+            onClick={() => openForm(null)}
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition-colors shadow-sm"
+        >
+            <MdAddBox className="text-lg" /> Register Examiner
+        </button>
+      </div>
+
+      {/* TOOLBAR */}
+      <div className="px-8 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-6 shrink-0 h-[70px]">
+          <div className="relative w-full md:max-w-md">
+              <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl" />
+              <input 
+                  type="text" 
+                  placeholder="Search by name or phone..." 
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 outline-none focus:border-blue-500 shadow-sm transition-all"
+              />
+          </div>
+          
+          <div className="flex items-center gap-6 overflow-x-auto">
+              <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total Examiners</p>
+                  <p className="text-lg font-black text-slate-800 leading-none mt-1">{examiners.length}</p>
+              </div>
+              <div className="w-px h-6 bg-slate-300"></div>
+              <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Active Duties</p>
+                  <p className="text-lg font-black text-blue-600 leading-none mt-1">{examiners.reduce((acc, curr) => acc + (curr.duty_count || 0), 0)}</p>
+              </div>
+              <div className="w-px h-6 bg-slate-300"></div>
+              <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Pending Payouts</p>
+                  <p className="text-lg font-black text-red-500 leading-none mt-1">₹{examiners.reduce((acc, curr) => acc + (curr.pending_dues || 0), 0)}</p>
+              </div>
+          </div>
+      </div>
+
+      {/* FULL-BLEED DATA TABLE */}
+      <div className="flex-1 overflow-y-auto bg-white relative">
+          <table className="w-full text-left border-collapse table-fixed">
+              <thead className="sticky top-0 z-10 bg-slate-100 shadow-sm border-b border-slate-200">
+                  <tr>
+                      <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[30%]">Examiner Profile</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[20%]">Contact Info</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[15%] text-center">Allocations</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[15%] text-right">Honorarium Due</th>
+                      <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest text-right w-[20%]">Actions</th>
+                  </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                  {loading ? (
+                      <tr><td colSpan="5" className="p-12 text-center text-slate-400 font-bold animate-pulse">Loading roster...</td></tr>
+                  ) : filteredExaminers.length === 0 ? (
+                      <tr><td colSpan="5" className="p-12 text-center text-slate-500 font-medium">No examiners match your search.</td></tr>
+                  ) : (
+                      filteredExaminers.map((examiner) => (
+                          <tr 
+                              key={examiner.id} 
+                              className="hover:bg-slate-50/70 transition-colors group cursor-pointer" 
+                              onClick={() => router.push(`/dashboard/annual-exams/examiners/${examiner.id}`)}
+                          >
+                              <td className="px-8 py-4 truncate">
+                                  <div className="flex items-center gap-4">
+                                      <div className="w-10 h-10 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0 overflow-hidden">
+                                          {examiner.photo_url ? (
+                                              <img 
+    src={examiner.photo_url.startsWith('http') ? examiner.photo_url : `https://cfac.in/api${examiner.photo_url}`} 
+    alt="Profile" 
+    className="w-full h-full object-cover" 
+/>
+                                          ) : (
+                                              <MdOutlineSupervisorAccount className="text-xl" />
+                                          )}
+                                      </div>
+                                      <div className="truncate">
+                                          <p className="font-bold text-slate-900 text-sm truncate" title={examiner.full_name}>{examiner.full_name}</p>
+                                          <p className="text-[10px] font-bold text-slate-500 mt-0.5 tracking-wide truncate" title={displayQualificationsFlat(examiner.qualifications)}>
+                                              {displayQualificationsFlat(examiner.qualifications)}
+                                          </p>
+                                      </div>
+                                  </div>
+                              </td>
+                              <td className="px-4 py-4 truncate">
+                                  <p className="text-sm font-semibold text-slate-700 flex items-center gap-1.5 truncate"><MdPhone className="text-slate-400" /> {examiner.phone}</p>
+                                  <p className="text-[10px] font-bold text-slate-400 mt-0.5 truncate flex items-center gap-1.5"><MdEmail className="text-slate-300" /> {examiner.email || 'N/A'}</p>
+                              </td>
+                              <td className="px-4 py-4 text-center">
+                                  <span className="inline-flex items-center justify-center min-w-[30px] h-7 px-2 rounded-md bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200">
+                                      {examiner.duty_count || 0} Centers
+                                  </span>
+                              </td>
+                              <td className="px-4 py-4 text-right">
+                                  {examiner.pending_dues > 0 ? (
+                                      <span className="text-sm font-black text-red-600">₹{examiner.pending_dues}</span>
+                                  ) : (
+                                      <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded border border-emerald-100">Cleared</span>
+                                  )}
+                              </td>
+                              <td className="px-8 py-4 text-right">
+                                  <div className="flex items-center justify-end gap-2">
+                                      {/* Quick Action: Generate Certificate */}
+                                      <button 
+                                          onClick={(e) => { e.stopPropagation(); handleGenerateCertificate(examiner); }}
+                                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 hover:bg-amber-100 hover:border-amber-300 transition-all shadow-sm text-xs font-bold"
+                                          title="Download Certificate of Honour"
+                                      >
+                                          <MdWorkspacePremium className="text-base" /> Certificate
+                                      </button>
+                                      
+                                      {/* Edit Button */}
+                                      <button 
+                                          onClick={(e) => { e.stopPropagation(); openForm(examiner); }}
+                                          className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-blue-600 hover:border-blue-300 hover:bg-blue-50 transition-all shadow-sm"
+                                          title="Edit Details"
+                                      >
+                                          <MdEdit className="text-lg" />
+                                      </button>
+                                  </div>
+                              </td>
+                          </tr>
+                      ))
+                  )}
+              </tbody>
+          </table>
+      </div>
+
+      {/* EXAMINER REGISTRATION / EDIT FORM (SLIDE OVER) */}
+      {isFormOpen && (
+          <div className="fixed inset-0 z-[200] flex justify-end">
+              <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setIsFormOpen(false)}></div>
+              
+              <div className="w-full max-w-xl bg-white h-full shadow-2xl relative z-10 flex flex-col animate-fade-in border-l border-slate-200">
+                  <div className="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0">
+                      <div>
+                          <h3 className="text-lg font-black text-slate-900">{formData.id ? 'Edit Examiner Profile' : 'Examiner Registration'}</h3>
+                          <p className="text-xs font-semibold text-slate-500 mt-1">{formData.id ? 'Update official details' : 'Create official invigilator profile'}</p>
+                      </div>
+                      <button onClick={() => setIsFormOpen(false)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-500 transition-colors shadow-sm">
+                          <MdClose className="text-lg" />
+                      </button>
+                  </div>
+
+                  <div className="p-6 flex-1 overflow-y-auto">
+                      <form id="examiner-form" onSubmit={handleSaveExaminer} className="space-y-6">
+                          
+                          <div className="grid grid-cols-2 gap-4">
+                              <div className="col-span-2">
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Full Name <span className="text-red-500">*</span></label>
+                                  <input type="text" required value={formData.full_name} onChange={e => setFormData({...formData, full_name: e.target.value})} className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm" />
+                              </div>
+                              <div className="col-span-2">
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Father's Name <span className="text-red-500">*</span></label>
+                                  <input type="text" required value={formData.father_name} onChange={e => setFormData({...formData, father_name: e.target.value})} className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm" />
+                              </div>
+                              
+                              <div>
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Phone No. <span className="text-red-500">*</span></label>
+                                  <input type="text" required value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm" />
+                              </div>
+                              <div>
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">WhatsApp No. <span className="text-red-500">*</span></label>
+                                  <input type="text" required value={formData.whatsapp} onChange={e => setFormData({...formData, whatsapp: e.target.value})} className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm" />
+                              </div>
+
+                              <div className="col-span-2">
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Email Address <span className="text-red-500">*</span></label>
+                                  <input type="email" required value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm" />
+                              </div>
+
+                              <div className="col-span-2">
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Full Address <span className="text-red-500">*</span></label>
+                                  <textarea required rows="2" value={formData.address} onChange={e => setFormData({...formData, address: e.target.value})} className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm resize-none"></textarea>
+                              </div>
+
+                              {/* DYNAMIC QUALIFICATIONS & EXPERIENCE ARRAY */}
+                              <div className="col-span-2 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                                  <div className="flex justify-between items-center mb-4">
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block">Background & Experience <span className="text-red-500">*</span></label>
+                                      <button 
+                                          type="button" 
+                                          onClick={addQualification} 
+                                          className="text-xs font-bold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1 border border-blue-200"
+                                      >
+                                          <MdAddBox className="text-base" /> Add Row
+                                      </button>
+                                  </div>
+                                  
+                                  <div className="space-y-3">
+                                      {qualifications.map((qual) => (
+                                          <div key={qual.id} className="flex items-start gap-3">
+                                              <select 
+                                                  value={qual.type}
+                                                  onChange={(e) => updateQualification(qual.id, 'type', e.target.value)}
+                                                  className="w-1/3 px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm font-bold text-slate-700 outline-none focus:border-blue-500 shadow-sm"
+                                              >
+                                                  <option value="Education">Education</option>
+                                                  <option value="Experience">Experience</option>
+                                                  <option value="Certification">Certification</option>
+                                              </select>
+                                              
+                                              <input 
+                                                  type="text" 
+                                                  required
+                                                  placeholder={qual.type === 'Experience' ? "e.g., 5 Years as Lead Art Teacher" : "e.g., M.F.A in Fine Arts"}
+                                                  value={qual.detail}
+                                                  onChange={(e) => updateQualification(qual.id, 'detail', e.target.value)}
+                                                  className="flex-1 px-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm"
+                                              />
+                                              
+                                              {qualifications.length > 1 && (
+                                                  <button 
+                                                      type="button" 
+                                                      onClick={() => removeQualification(qual.id)}
+                                                      className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 bg-white border border-slate-200 rounded-lg transition-colors shadow-sm shrink-0"
+                                                      title="Remove this row"
+                                                  >
+                                                      <MdDeleteOutline className="text-lg" />
+                                                  </button>
+                                              )}
+                                          </div>
+                                      ))}
+                                  </div>
+                              </div>
+
+                              <div className="col-span-2">
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Other Details</label>
+                                  <textarea rows="2" value={formData.other_details} onChange={e => setFormData({...formData, other_details: e.target.value})} className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm resize-none"></textarea>
+                              </div>
+                              <div className="col-span-2">
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Remarks</label>
+                                  <textarea rows="2" value={formData.remarks} onChange={e => setFormData({...formData, remarks: e.target.value})} className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm resize-none"></textarea>
+                              </div>
+
+                              <div className="col-span-2 p-5 bg-blue-50 rounded-xl border border-blue-100 flex flex-col gap-4">
+                                  <div>
+                                      <label className="text-[11px] font-bold text-blue-800 uppercase tracking-widest block mb-2 flex items-center gap-1"><MdUploadFile /> Upload Passport Photo</label>
+                                      <input type="file" accept="image/*" onChange={e => setFiles({...files, photo: e.target.files[0]})} className="w-full text-xs bg-white border border-blue-200 rounded-lg p-2 font-semibold" />
+                                  </div>
+                                  <div>
+                                      <label className="text-[11px] font-bold text-blue-800 uppercase tracking-widest block mb-2 flex items-center gap-1"><MdOutlineBadge /> Upload Govt. ID Document</label>
+                                      <input type="file" accept="image/*,.pdf" onChange={e => setFiles({...files, id_doc: e.target.files[0]})} className="w-full text-xs bg-white border border-blue-200 rounded-lg p-2 font-semibold" />
+                                  </div>
+                              </div>
+                          </div>
+                      </form>
+                  </div>
+
+                  <div className="p-6 border-t border-slate-100 bg-white grid grid-cols-2 gap-3 shrink-0">
+                      <button onClick={() => setIsFormOpen(false)} className="py-3 rounded-xl font-bold text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors shadow-sm">Cancel</button>
+                      <button type="submit" form="examiner-form" disabled={saving} className="py-3 rounded-xl font-bold text-sm text-white bg-blue-600 hover:bg-blue-700 shadow-md transition-all disabled:opacity-50">
+                          {saving ? 'Saving...' : 'Save Profile'}
+                      </button>
+                  </div>
+              </div>
+          </div>
+      )}
+
+    </div>
+  );
+}
+
+/************************************************************************
+ * FILE: /app/dashboard/annual-exams/examiners/[id]/page.jsx
+ ************************************************************************/
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { 
+  MdArrowBack, MdOutlineBadge, MdPayment, MdWorkspacePremium, 
+  MdSchool, MdEventNote, MdCheckCircle, MdOutlineSupervisorAccount, 
+  MdPhone, MdEmail, MdLocationOn, MdWorkOutline, MdMoreVert, MdDescription
+} from 'react-icons/md';
+
+export default function ExaminerProfile() {
+  const params = useParams();
+  const router = useRouter();
+  
+  const [examiner, setExaminer] = useState(null);
+  const [duties, setDuties] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('overview'); 
+  
+  // Track honorarium inputs for pending duties
+  const [honorariumInputs, setHonorariumInputs] = useState({});
+  const [updatingDuty, setUpdatingDuty] = useState(null);
+
+  const fetchProfileData = async () => {
+      setLoading(true);
+      try {
+          const res = await fetch(`https://cfac.in/api/exam-ops/examiners/${params.id}`);
+          if (!res.ok) throw new Error("Profile not found");
+          
+          const data = await res.json();
+          setExaminer(data.examiner);
+          setDuties(data.duties);
+          
+          // Pre-fill the input fields with existing honorarium values
+          const initialInputs = {};
+          data.duties.forEach(duty => {
+              initialInputs[duty.id] = duty.honorarium_amount || '';
+          });
+          setHonorariumInputs(initialInputs);
+          
+      } catch (err) {
+          console.error("Failed to fetch examiner:", err);
+          setExaminer(null);
+      } finally {
+          setLoading(false);
+      }
+  };
+
+  useEffect(() => {
+    if (params.id) {
+        fetchProfileData();
+    }
+  }, [params.id]);
+
+  const handleHonorariumChange = (dutyId, value) => {
+      setHonorariumInputs(prev => ({ ...prev, [dutyId]: value }));
+  };
+
+  const handleMarkPaid = async (dutyId) => {
+      setUpdatingDuty(dutyId);
+      const amount = parseFloat(honorariumInputs[dutyId]) || 0;
+      
+      try {
+          const res = await fetch(`https://cfac.in/api/exam-ops/duties/${dutyId}/honorarium`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ 
+                  honorarium_amount: amount, 
+                  honorarium_status: 'Paid' 
+              })
+          });
+          
+          if (!res.ok) throw new Error("Failed to update ledger");
+          
+          alert("Honorarium marked as Paid!");
+          fetchProfileData(); // Refresh to update the UI and totals
+          
+      } catch (err) {
+          alert(`Error: ${err.message}`);
+      } finally {
+          setUpdatingDuty(null);
+      }
+  };
+
+  if (loading) {
+      return (
+          <div className="flex-1 flex flex-col items-center justify-center h-full text-slate-400 bg-white">
+              <div className="w-12 h-12 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin mb-4"></div>
+              <p className="font-bold tracking-widest uppercase text-xs">Loading Dossier...</p>
+          </div>
+      );
+  }
+
+  if (!examiner) {
+      return <div className="p-12 text-center text-red-500 font-bold">Examiner record not found.</div>;
+  }
+
+  // Calculate live statistics from the duties array
+  const totalPending = duties.reduce((acc, curr) => curr.honorarium_status !== 'Paid' ? acc + Number(curr.honorarium_amount || 0) : acc, 0);
+  const dutyCount = duties.length;
+
+  let parsedQuals = [];
+  try { parsedQuals = JSON.parse(examiner.qualifications); } catch(e) {}
+
+  return (
+    <div className="flex flex-col h-full font-sans animate-fade-in bg-slate-50/50">
+      
+      {/* ENTERPRISE TOP BREADCRUMB HEADER */}
+      <div className="px-8 py-4 border-b border-slate-200 bg-white flex items-center justify-between shrink-0 sticky top-0 z-20">
+        <div className="flex items-center gap-4">
+            <button 
+                onClick={() => router.back()}
+                className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors shadow-sm"
+                title="Back to Roster"
+            >
+                <MdArrowBack className="text-lg" />
+            </button>
+            <div className="h-4 w-px bg-slate-300"></div>
+            <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">
+                Examiner Directory <span className="text-slate-300 mx-2">/</span> <span className="text-blue-600">{examiner.full_name}</span>
+            </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+            {examiner.id_document_url && (
+                <a href={examiner.id_document_url} target="_blank" rel="noreferrer" className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-bold shadow-sm hover:bg-slate-50 transition-colors">
+                    <MdOutlineBadge className="text-base text-blue-500" /> View KYC Doc
+                </a>
+            )}
+            <button className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors shadow-sm">
+                <MdMoreVert className="text-lg" />
+            </button>
+        </div>
+      </div>
+
+      {/* SPLIT LAYOUT WORKSPACE */}
+      <div className="flex-1 overflow-y-auto p-8">
+          <div className="max-w-[1400px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              
+              {/* LEFT COLUMN: STICKY PROFILE CARD */}
+              <div className="lg:col-span-4 xl:col-span-3 flex flex-col gap-6 sticky top-0">
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                      <div className="h-24 bg-slate-900 w-full relative">
+                          <div className="absolute inset-0 opacity-20 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-blue-400 via-transparent to-transparent"></div>
+                      </div>
+                      
+                      <div className="px-6 pb-6 relative flex flex-col items-center text-center">
+                          <div className="w-24 h-24 rounded-2xl bg-white border-4 border-white shadow-md flex items-center justify-center -mt-12 mb-3 overflow-hidden">
+                              {examiner.photo_url ? (
+                                  <img 
+    src={examiner.photo_url.startsWith('http') ? examiner.photo_url : `https://cfac.in/api${examiner.photo_url}`} 
+    alt="Profile" 
+    className="w-full h-full object-cover" 
+/>
+                              ) : (
+                                  <div className="w-full h-full bg-slate-100 flex items-center justify-center text-slate-400">
+                                      <MdOutlineSupervisorAccount className="text-4xl" />
+                                  </div>
+                              )}
+                          </div>
+                          
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[9px] font-black uppercase tracking-widest mb-3 ${examiner.status === 'Active' ? 'bg-emerald-50 border-emerald-100 text-emerald-700' : 'bg-slate-100 border-slate-200 text-slate-500'}`}>
+                              {examiner.status === 'Active' && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>} {examiner.status}
+                          </span>
+                          
+                          <h2 className="text-xl font-black text-slate-900 tracking-tight">{examiner.full_name}</h2>
+                          <p className="text-xs font-semibold text-slate-500 mt-1">ID: CFAC-EXM-{examiner.id.toString().padStart(4, '0')}</p>
+                      </div>
+
+                      <div className="border-t border-slate-100 p-6 flex flex-col gap-4 bg-slate-50/50">
+                          <div className="flex items-start gap-3">
+                              <MdPhone className="text-slate-400 text-lg shrink-0 mt-0.5" />
+                              <div>
+                                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Phone</p>
+                                  <p className="text-sm font-bold text-slate-800">{examiner.phone}</p>
+                              </div>
+                          </div>
+                          <div className="flex items-start gap-3">
+                              <MdEmail className="text-slate-400 text-lg shrink-0 mt-0.5" />
+                              <div>
+                                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Email</p>
+                                  <p className="text-sm font-bold text-slate-800 break-all">{examiner.email || 'N/A'}</p>
+                              </div>
+                          </div>
+                          <div className="flex items-start gap-3">
+                              <MdLocationOn className="text-slate-400 text-lg shrink-0 mt-0.5" />
+                              <div>
+                                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Address</p>
+                                  <p className="text-xs font-bold text-slate-700 leading-relaxed">{examiner.address}</p>
+                              </div>
+                          </div>
+                      </div>
+                  </div>
+
+                  {/* Quick Financial Summary */}
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+                      <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest mb-5 flex items-center gap-2">
+                          <MdPayment className="text-blue-500 text-lg" /> Financial Summary
+                      </h3>
+                      
+                      <div className="flex justify-between items-end mb-4">
+                          <div>
+                              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Pending Payouts</p>
+                              <p className="text-2xl font-black text-red-600 leading-none mt-1">₹{totalPending}</p>
+                          </div>
+                      </div>
+                      
+                      <div className="w-full bg-slate-100 rounded-full h-1.5 mb-4 overflow-hidden">
+                          <div className="bg-red-500 h-1.5 rounded-full" style={{ width: totalPending > 0 ? '100%' : '0%' }}></div>
+                      </div>
+
+                      <div className="flex justify-between items-center pt-4 border-t border-slate-100">
+                          <span className="text-xs font-bold text-slate-500">Allocated Centers</span>
+                          <span className="text-sm font-black text-slate-800">{dutyCount}</span>
+                      </div>
+                  </div>
+              </div>
+
+              {/* RIGHT COLUMN: MAIN CONTENT TABS & DATA */}
+              <div className="lg:col-span-8 xl:col-span-9 flex flex-col gap-6">
+                  
+                  <div className="flex border-b border-slate-200 gap-8">
+                      <button 
+                          onClick={() => setActiveTab('overview')}
+                          className={`pb-3 text-sm font-bold border-b-2 transition-all ${
+                              activeTab === 'overview' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+                          }`}
+                      >
+                          Profile Overview
+                      </button>
+                      <button 
+                          onClick={() => setActiveTab('ledger')}
+                          className={`pb-3 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+                              activeTab === 'ledger' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+                          }`}
+                      >
+                          Duty Allocation & Ledger
+                          {totalPending > 0 && <span className="w-2 h-2 rounded-full bg-red-500"></span>}
+                      </button>
+                  </div>
+
+                  {/* TAB CONTENT: OVERVIEW */}
+                  {activeTab === 'overview' && (
+                      <div className="space-y-6 animate-fade-in">
+                          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8">
+                              <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest mb-6 border-b border-slate-100 pb-3">Personal & Contact Identity</h3>
+                              
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
+                                  <div>
+                                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Father's Name</p>
+                                      <p className="text-sm font-semibold text-slate-900 mt-1">{examiner.father_name || 'Not Provided'}</p>
+                                  </div>
+                                  <div>
+                                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">WhatsApp Number</p>
+                                      <p className="text-sm font-semibold text-slate-900 mt-1">{examiner.whatsapp || 'Not Provided'}</p>
+                                  </div>
+                                  <div className="md:col-span-2">
+                                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Other Specialized Details</p>
+                                      <p className="text-sm font-medium text-slate-700 mt-1 leading-relaxed bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                          {examiner.other_details || 'No additional details provided.'}
+                                      </p>
+                                  </div>
+                              </div>
+                          </div>
+
+                          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8">
+                              <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest mb-6 border-b border-slate-100 pb-3 flex items-center gap-2">
+                                  <MdWorkOutline className="text-blue-500 text-lg" /> Background & Experience
+                              </h3>
+                              
+                              <div className="space-y-3">
+                                  {parsedQuals.length > 0 ? parsedQuals.map((q, i) => (
+                                      <div key={i} className="flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-xl border border-slate-100 bg-slate-50/50 hover:bg-slate-50 transition-colors">
+                                          <div className={`w-28 shrink-0 px-3 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-widest text-center border ${
+                                              q.type === 'Experience' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 
+                                              q.type === 'Certification' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                                              'bg-blue-50 text-blue-700 border-blue-200'
+                                          }`}>
+                                              {q.type}
+                                          </div>
+                                          <p className="text-sm font-semibold text-slate-800">{q.detail}</p>
+                                      </div>
+                                  )) : (
+                                      <p className="text-sm font-medium text-slate-500 p-4 border border-dashed border-slate-200 rounded-xl text-center">
+                                          {examiner.qualifications || 'No qualifications listed.'}
+                                      </p>
+                                  )}
+                              </div>
+                          </div>
+
+                          <div className="bg-amber-50/30 rounded-2xl border border-amber-200 shadow-sm p-8">
+                              <h3 className="text-sm font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
+                                  <MdDescription className="text-amber-500 text-lg" /> Internal Office Remarks
+                              </h3>
+                              <p className="text-sm font-medium text-amber-900 leading-relaxed">
+                                  {examiner.remarks || 'No internal remarks noted for this profile.'}
+                              </p>
+                          </div>
+                      </div>
+                  )}
+
+                  {/* TAB CONTENT: DUTY LEDGER */}
+                  {activeTab === 'ledger' && (
+                      <div className="animate-fade-in space-y-6">
+                          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                              <div>
+                                  <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Allocation History</h3>
+                                  <p className="text-xs text-slate-500 mt-1 font-medium">Track assigned centers and process honorarium payouts.</p>
+                              </div>
+                              <button 
+                                  className="flex items-center justify-center gap-2 px-5 py-2.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold shadow-sm hover:bg-amber-100 transition-colors w-full sm:w-auto"
+                              >
+                                  <MdWorkspacePremium className="text-base" /> Issue Honour Certificate
+                              </button>
+                          </div>
+
+                          {/* Dynamic Duty List Mapping */}
+                          <div className="space-y-4">
+                              {duties.length === 0 ? (
+                                  <div className="p-8 text-center bg-white border border-slate-200 rounded-2xl">
+                                      <p className="text-sm font-bold text-slate-500">No centers have been assigned to this examiner yet.</p>
+                                  </div>
+                              ) : duties.map((duty) => {
+                                  const isPaid = duty.honorarium_status === 'Paid';
+                                  const dateString = duty.exam_date ? new Date(duty.exam_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'TBD';
+                                  
+                                  return (
+                                      <div key={duty.id} className={`bg-white p-6 rounded-2xl border ${isPaid ? 'border-emerald-200' : 'border-slate-200'} shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-6 relative overflow-hidden`}>
+                                          {isPaid && <div className="absolute top-0 left-0 w-1.5 h-full bg-emerald-500"></div>}
+                                          
+                                          <div className="flex-1 pl-2">
+                                              <div className="flex items-center gap-3 mb-1.5">
+                                                <div className={`w-8 h-8 rounded-lg flex items-center justify-center border shrink-0 ${isPaid ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-blue-50 text-blue-600 border-blue-100'}`}>
+                                                    <MdSchool className="text-lg" />
+                                                </div>
+                                                <h4 className="font-bold text-slate-900 text-base">{duty.school_name || `School Code: ${duty.school_code}`}</h4>
+                                              </div>
+                                              <div className="flex items-center gap-4 ml-11">
+                                                  <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5"><MdEventNote className="text-slate-400" /> {isPaid ? 'Attended' : 'Scheduled'}: {dateString}</p>
+                                                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[9px] font-bold uppercase tracking-widest">{duty.school_code}</span>
+                                              </div>
+                                          </div>
+                                          
+                                          {isPaid ? (
+                                              <div className="flex items-center justify-end gap-5 w-full md:w-auto pr-2">
+                                                  <div className="text-right">
+                                                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Cleared Honorarium</p>
+                                                      <p className="text-xl font-black text-emerald-600">₹{duty.honorarium_amount}</p>
+                                                  </div>
+                                                  <div className="w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-500 border border-emerald-200 shadow-sm shrink-0">
+                                                      <MdCheckCircle className="text-xl" />
+                                                  </div>
+                                              </div>
+                                          ) : (
+                                              <div className="flex flex-col sm:flex-row items-center gap-3 bg-slate-50 p-3 rounded-xl border border-slate-100 w-full md:w-auto">
+                                                  <div className="w-full sm:w-32">
+                                                      <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 px-1">Due Honorarium</p>
+                                                      <div className="relative">
+                                                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-bold">₹</span>
+                                                          <input 
+                                                              type="number" 
+                                                              value={honorariumInputs[duty.id] || ''}
+                                                              onChange={(e) => handleHonorariumChange(duty.id, e.target.value)}
+                                                              placeholder="0.00" 
+                                                              className="w-full pl-7 pr-3 py-2 text-sm font-bold border border-slate-300 rounded-lg text-slate-800 focus:border-blue-500 outline-none shadow-sm transition-colors" 
+                                                          />
+                                                      </div>
+                                                  </div>
+                                                  <button 
+                                                      onClick={() => handleMarkPaid(duty.id)}
+                                                      disabled={updatingDuty === duty.id}
+                                                      className="h-[38px] w-full sm:w-auto px-5 bg-blue-600 text-white rounded-lg font-bold text-xs uppercase tracking-wider hover:bg-blue-700 shadow-sm mt-0 sm:mt-4 transition-colors disabled:opacity-50"
+                                                  >
+                                                      {updatingDuty === duty.id ? 'Saving...' : 'Mark Paid'}
+                                                  </button>
+                                              </div>
+                                          )}
+                                      </div>
+                                  );
+                              })}
+                          </div>
+                      </div>
+                  )}
+              </div>
+          </div>
+      </div>
+    </div>
+  );
+}
+
+/************************************************************************
+ * FILE: /app/dashboard/annual-exams/layout.jsx
+ ************************************************************************/
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { motion } from 'framer-motion';
+import { Montserrat } from 'next/font/google';
+import { 
+  MdSpaceDashboard, 
+  MdEventNote, 
+  MdChecklistRtl, 
+  MdOutlineSupervisorAccount, 
+  MdFolderZip, 
+  MdArrowBack
+} from 'react-icons/md';
+
+// 1. Initialize Montserrat
+const montserrat = Montserrat({ 
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800', '900'],
+  display: 'swap',
+});
+
+export default function AnnualExamsLayout({ children }) {
+  const pathname = usePathname();
+  const [user, setUser] = useState(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    const storedUser = localStorage.getItem('cfac_user');
+    if (storedUser) {
+      try { setUser(JSON.parse(storedUser)); } catch (e) {}
+    }
+  }, []);
+
+  const navItems = [
+    { name: 'Command Center', path: '/dashboard/annual-exams', icon: <MdSpaceDashboard /> },
+    { name: 'Center Schedules', path: '/dashboard/annual-exams/schedule', icon: <MdEventNote /> },
+    { name: 'Workflow Tasks', path: '/dashboard/annual-exams/tasks', icon: <MdChecklistRtl /> },
+    { name: 'Examiner Roster', path: '/dashboard/annual-exams/examiners', icon: <MdOutlineSupervisorAccount /> },
+    { name: 'Document Vault', path: '/dashboard/annual-exams/documents', icon: <MdFolderZip /> },
+  ];
+
+  if (!mounted) return null;
+
+  return (
+    // 2. Added 'exam-module-root' class
+    <div className={`fixed inset-0 z-[100] flex h-screen bg-slate-50 overflow-hidden exam-module-root`}>
+      
+      {/* 3. THE BRUTE-FORCE OVERRIDE: This explicitly targets ALL child elements and forces the Montserrat font string, ignoring Tailwind's font-sans */}
+      <style dangerouslySetInnerHTML={{__html: `
+        .exam-module-root, 
+        .exam-module-root * {
+          font-family: ${montserrat.style.fontFamily} !important;
+        }
+      `}} />
+
+      {/* SIDEBAR */}
+      <div className="w-[260px] bg-white flex flex-col shadow-[4px_0_24px_rgba(0,0,0,0.04)] border-r border-slate-200 relative z-20 shrink-0">
+        
+        <div className="p-6 border-b border-slate-100 flex items-center gap-3">
+          <img src="/icon.png" alt="CFAC Logo" className="w-8 h-8 object-contain rounded-md" />
+          <div>
+            <h1 className="text-sm font-extrabold text-blue-900 tracking-tight leading-tight">My CFAC Portal</h1>
+            <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">Exam Operations</p>
+          </div>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto p-4 space-y-1">
+          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3 px-2 mt-2">
+            System Modules
+          </p>
+          {navItems.map(item => {
+            const isActive = pathname === item.path || (item.path !== '/dashboard/annual-exams' && pathname.startsWith(item.path));
+            return (
+              <Link
+                key={item.path}
+                href={item.path}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 group ${
+                  isActive 
+                    ? 'bg-blue-50 text-blue-700 border-l-4 border-blue-600 shadow-sm' 
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 border-l-4 border-transparent'
+                }`}
+              >
+                <span className={`text-[18px] transition-transform duration-200 ${isActive ? 'text-blue-600' : 'text-slate-400 group-hover:text-slate-600'}`}>
+                  {item.icon}
+                </span>
+                {item.name}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="border-t border-slate-100 bg-slate-50 flex flex-col">
+          <div className="p-4 flex items-center gap-3 border-b border-slate-200/60">
+            <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm border border-blue-200 shrink-0">
+              {user?.full_name ? user.full_name.charAt(0).toUpperCase() : user?.name ? user.name.charAt(0).toUpperCase() : 'A'}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-slate-800 truncate">{user?.full_name || user?.name || 'Administrator'}</p>
+              <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest flex items-center gap-1 mt-0.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Active Session
+              </p>
+            </div>
+          </div>
+          <div className="p-4">
+            <Link 
+              href="/dashboard" 
+              className="flex items-center justify-center gap-2 w-full py-2.5 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors border border-slate-200 shadow-sm"
+            >
+              <MdArrowBack className="text-base" /> Exit to Main Portal
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* MAIN CONTENT WORKSPACE */}
+      <div className="flex-1 flex flex-col relative overflow-hidden bg-slate-50">
+        
+        <header className="h-16 bg-white border-b border-slate-200 flex items-center px-8 shadow-sm shrink-0 z-10 justify-between">
+          <h2 className="text-lg font-extrabold text-slate-800 tracking-tight">CFAC Annual Exam Management System</h2>
+          <div className="flex items-center gap-4">
+            <span className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md text-[10px] font-bold uppercase tracking-widest shadow-sm">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              Live System
+            </span>
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto relative">
+          <motion.div 
+            key={pathname}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, ease: "easeOut" }}
+            className="h-full flex flex-col"
+          >
+            {children}
+          </motion.div>
+        </main>
+      </div>
+
+    </div>
+  );
+}
+
+/************************************************************************
+ * FILE: /app/dashboard/annual-exams/page.jsx
+ ************************************************************************/
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { 
+  MdOutlineDomain, 
+  MdOutlineAssignmentLate, 
+  MdOutlineBadge, 
+  MdOutlineFactCheck,
+  MdAddBox,
+  MdPersonAddAlt1,
+  MdArrowForwardIos,
+  MdFolderZip
+} from 'react-icons/md';
+
+export default function AnnualExamsDashboard() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [session, setSession] = useState('2026'); 
+  
+  const [stats, setStats] = useState({
+    upcomingExams: 0,
+    completedCenters: 0,
+    totalExaminers: 0,
+    activeTasks: 0
+  });
+
+  useEffect(() => {
+    fetchDashboardStats();
+  }, [session]);
+
+  const fetchDashboardStats = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`https://cfac.in/api/exam-ops/stats?session=${session}`);
+      if (res.ok) {
+          const data = await res.json();
+          setStats(data);
+      } else {
+          setStats({ upcomingExams: 12, completedCenters: 4, totalExaminers: 45, activeTasks: 8 });
+      }
+    } catch (err) {
+      console.error("Failed to load dashboard stats", err);
+      setStats({ upcomingExams: 12, completedCenters: 4, totalExaminers: 45, activeTasks: 8 });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const MetricCard = ({ title, value, subtitle, icon, iconColor, bgColor, borderColor }) => (
+    <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm hover:shadow-md hover:border-slate-300 transition-all relative overflow-hidden flex flex-col group cursor-default">
+      {/* Decorative Accent Line */}
+      <div className={`absolute top-0 left-0 w-full h-1 ${bgColor}`}></div>
+      
+      <div className="flex justify-between items-start mb-4">
+        <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl border ${bgColor} ${borderColor} ${iconColor} group-hover:scale-110 transition-transform duration-300`}>
+          {icon}
+        </div>
+      </div>
+      <div>
+        <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1.5">{title}</h3>
+        <p className="text-3xl font-black text-slate-800 tracking-tight leading-none mb-2">
+            {loading ? <span className="animate-pulse text-slate-300">...</span> : value}
+        </p>
+        <p className="text-[11px] font-bold text-slate-500">{subtitle}</p>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col h-full font-sans animate-fade-in bg-slate-50/50 overflow-hidden">
+      
+      {/* EDGE-TO-EDGE PINNED HEADER */}
+      <div className="px-6 md:px-8 py-5 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white shrink-0 z-10">
+        <div>
+            <h1 className="text-xl font-black text-slate-900 tracking-tight">Annual Operations Command</h1>
+            <p className="text-xs font-semibold text-slate-500 mt-1">Monitor scheduled centers, examiner allocations, and task progress.</p>
+        </div>
+        
+        {/* Interactive Session Selector */}
+        <div className="bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl shadow-sm flex items-center gap-3 hover:border-blue-300 transition-colors cursor-pointer">
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Session</span>
+            <div className="h-5 w-px bg-slate-200"></div>
+            <select 
+                value={session}
+                onChange={(e) => setSession(e.target.value)}
+                className="text-sm font-black text-blue-700 bg-transparent outline-none cursor-pointer pr-4 appearance-none"
+                style={{ background: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") no-repeat right center` }}
+            >
+                <option value="2026">2026 - 2027</option>
+                <option value="2025">2025 - 2026</option>
+                <option value="2024">2024 - 2025</option>
+            </select>
+        </div>
+      </div>
+
+      {/* SCROLLABLE CONTENT AREA (Fixes bottom cutoff) */}
+      <div className="flex-1 overflow-y-auto p-6 md:px-8 md:pt-8 md:pb-4">
+        <div className="max-w-[1600px] mx-auto w-full">
+            
+            {/* STATS GRID */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                <MetricCard 
+                title="Upcoming Exams" 
+                value={stats.upcomingExams} 
+                subtitle="Scheduled & Pending Centers" 
+                icon={<MdOutlineDomain />} 
+                bgColor="bg-blue-500"
+                borderColor="border-blue-100"
+                iconColor="text-white"
+                />
+                <MetricCard 
+                title="Active Workflows" 
+                value={stats.activeTasks} 
+                subtitle="Mandatory tasks configured" 
+                icon={<MdOutlineAssignmentLate />} 
+                bgColor="bg-amber-500"
+                borderColor="border-amber-100"
+                iconColor="text-white"
+                />
+                <MetricCard 
+                title="Active Examiners" 
+                value={stats.totalExaminers} 
+                subtitle="Registered in roster" 
+                icon={<MdOutlineBadge />} 
+                bgColor="bg-indigo-500"
+                borderColor="border-indigo-100"
+                iconColor="text-white"
+                />
+                <MetricCard 
+                title="Completed Centers" 
+                value={stats.completedCenters} 
+                subtitle="Exams successfully finished" 
+                icon={<MdOutlineFactCheck />} 
+                bgColor="bg-emerald-500"
+                borderColor="border-emerald-100"
+                iconColor="text-white"
+                />
+            </div>
+
+            {/* QUICK ACTIONS & SYSTEM STATUS */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                
+                {/* Left Column: Quick Actions (Spans 8 columns) */}
+                <div className="lg:col-span-8 bg-white rounded-2xl p-8 border border-slate-200 shadow-sm">
+                    <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest mb-6 border-b border-slate-100 pb-4">
+                        Operational Shortcuts
+                    </h3>
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                        <button 
+                            onClick={() => router.push('/dashboard/annual-exams/schedule')}
+                            className="bg-slate-50 p-6 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/50 transition-all text-left flex flex-col gap-4 group shadow-sm hover:shadow-md"
+                        >
+                            <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-blue-600 text-2xl group-hover:scale-110 transition-transform shadow-sm">
+                                <MdAddBox />
+                            </div>
+                            <div>
+                                <h4 className="font-bold text-slate-800 text-sm flex items-center justify-between">
+                                    Schedule Center <MdArrowForwardIos className="text-[10px] text-blue-500 opacity-0 group-hover:opacity-100 transition-opacity translate-x-[-10px] group-hover:translate-x-0" />
+                                </h4>
+                                <p className="text-xs font-medium text-slate-500 mt-2 leading-relaxed">Assign execution dates for upcoming school exams.</p>
+                            </div>
+                        </button>
+                        
+                        <button 
+                            onClick={() => router.push('/dashboard/annual-exams/examiners')}
+                            className="bg-slate-50 p-6 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 transition-all text-left flex flex-col gap-4 group shadow-sm hover:shadow-md"
+                        >
+                            <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-indigo-600 text-2xl group-hover:scale-110 transition-transform shadow-sm">
+                                <MdPersonAddAlt1 />
+                            </div>
+                            <div>
+                                <h4 className="font-bold text-slate-800 text-sm flex items-center justify-between">
+                                    Allocate Examiners <MdArrowForwardIos className="text-[10px] text-indigo-500 opacity-0 group-hover:opacity-100 transition-opacity translate-x-[-10px] group-hover:translate-x-0" />
+                                </h4>
+                                <p className="text-xs font-medium text-slate-500 mt-2 leading-relaxed">Assign duty rosters to registered exam invigilators.</p>
+                            </div>
+                        </button>
+
+                        <button 
+                            onClick={() => router.push('/dashboard/annual-exams/vault')}
+                            className="bg-slate-50 p-6 rounded-xl border border-slate-200 hover:border-amber-300 hover:bg-amber-50/50 transition-all text-left flex flex-col gap-4 group shadow-sm hover:shadow-md"
+                        >
+                            <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-amber-600 text-2xl group-hover:scale-110 transition-transform shadow-sm">
+                                <MdFolderZip />
+                            </div>
+                            <div>
+                                <h4 className="font-bold text-slate-800 text-sm flex items-center justify-between">
+                                    Document Vault <MdArrowForwardIos className="text-[10px] text-amber-500 opacity-0 group-hover:opacity-100 transition-opacity translate-x-[-10px] group-hover:translate-x-0" />
+                                </h4>
+                                <p className="text-xs font-medium text-slate-500 mt-2 leading-relaxed">Distribute papers and collect center documents.</p>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+
+                {/* Right Column: Status (Spans 4 columns) */}
+                <div className="lg:col-span-4 bg-white rounded-2xl p-8 border border-slate-200 shadow-sm flex flex-col">
+                    <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest mb-6 flex items-center gap-2 border-b border-slate-100 pb-4">
+                        <span className="relative flex h-2.5 w-2.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                        </span>
+                        System Telemetry
+                    </h3>
+                    
+                    <div className="space-y-6 flex-1">
+                        <div className="flex items-start gap-4 p-4 rounded-xl border border-slate-100 bg-slate-50/50">
+                            <div className="w-10 h-10 rounded-full border-2 border-emerald-200 bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 font-black text-sm">
+                                OK
+                            </div>
+                            <div className="pt-0.5">
+                                <p className="text-sm font-bold text-slate-800">Database Connection</p>
+                                <p className="text-xs text-emerald-600 mt-1 font-bold tracking-wide">Synchronized & Active</p>
+                            </div>
+                        </div>
+                        
+                        <div className="flex items-start gap-4 p-4 rounded-xl border border-slate-100 bg-slate-50/50">
+                            <div className="w-10 h-10 rounded-full border-2 border-blue-200 bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 font-black text-sm">
+                                {stats.upcomingExams + stats.completedCenters}
+                            </div>
+                            <div className="pt-0.5">
+                                <p className="text-sm font-bold text-slate-800">Exam Centers Loaded</p>
+                                <p className="text-[11px] text-slate-500 mt-1 font-bold uppercase tracking-wider">Records secured</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/************************************************************************
+ * FILE: /app/dashboard/annual-exams/schedule/page.jsx
+ ************************************************************************/
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { 
+  MdSearch, 
+  MdEditCalendar, 
+  MdOutlineAccessTime, 
+  MdCheckCircle,
+  MdClose,
+  MdOutlineDomain,
+  MdEventNote,
+  MdDeleteOutline,
+  MdHistory
+} from 'react-icons/md';
+
+export default function CenterSchedules() {
+  const [schedules, setSchedules] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  
+  const [session, setSession] = useState('2026'); 
+  
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [activeSchool, setActiveSchool] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [formData, setFormData] = useState({
+      exam_date: '',
+      start_time: '10:00',
+      end_time: '13:00',
+      reschedule_reason: '' 
+  });
+
+  useEffect(() => {
+    fetchSchedules();
+  }, [session]);
+
+  const fetchSchedules = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`https://cfac.in/api/exam-ops/schedules?session=${session}`);
+      if (res.ok) setSchedules(await res.json());
+    } catch (err) {
+      console.error("Failed to load schedules", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openScheduleModal = (school) => {
+      setActiveSchool(school);
+      setFormData({
+          exam_date: school.exam_date ? school.exam_date.split('T')[0] : '',
+          start_time: school.start_time || '10:00',
+          end_time: school.end_time || '13:00',
+          reschedule_reason: ''
+      });
+      setIsModalOpen(true);
+  };
+
+  const handleSaveSchedule = async (e) => {
+      e.preventDefault();
+      setSaving(true);
+      const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+
+      try {
+          const res = await fetch('https://cfac.in/api/exam-ops/schedules', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                  school_code: activeSchool.code,
+                  exam_session: session,
+                  exam_date: formData.exam_date,
+                  start_time: formData.start_time,
+                  end_time: formData.end_time,
+                  reschedule_reason: formData.reschedule_reason,
+                  previous_date: activeSchool.exam_date ? activeSchool.exam_date.split('T')[0] : null,
+                  admin_name: currentUser.name || currentUser.full_name || 'Admin'
+              })
+          });
+
+          if (res.ok) {
+              fetchSchedules();
+              setIsModalOpen(false);
+          } else {
+              alert("Failed to save schedule.");
+          }
+      } catch (err) {
+          alert("Network error.");
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  const handleRemoveSchedule = async () => {
+      if (!confirm("Are you sure you want to completely remove this exam schedule? This will clear the date and time.")) return;
+      
+      setSaving(true);
+      try {
+          const res = await fetch(`https://cfac.in/api/exam-ops/schedules/${activeSchool.schedule_id}`, {
+              method: 'DELETE'
+          });
+          if (res.ok) {
+              fetchSchedules();
+              setIsModalOpen(false);
+          } else {
+              alert("Failed to remove schedule.");
+          }
+      } catch (err) {
+          alert("Network error.");
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  const filteredSchedules = schedules.filter(s => 
+      s.name?.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      s.code?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      s.city?.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const totalScheduled = schedules.filter(s => s.schedule_id).length;
+
+  return (
+    <div className="flex flex-col h-full font-sans animate-fade-in bg-white">
+      
+      {/* EDGE-TO-EDGE HEADER */}
+      <div className="px-8 py-6 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white shrink-0">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Center Schedules</h1>
+          <p className="text-sm font-medium text-slate-500 mt-1">Assign exam execution dates to all network institutions.</p>
+        </div>
+
+        <div className="flex items-center gap-4 bg-slate-50 border border-slate-200 px-2 py-1.5 rounded-xl shadow-sm">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-widest pl-3">Session</span>
+            <select 
+                value={session} 
+                onChange={(e) => setSession(e.target.value)} 
+                className="bg-white border border-slate-200 text-slate-800 text-sm font-bold rounded-lg px-4 py-1.5 outline-none focus:border-blue-500 shadow-sm transition-colors cursor-pointer"
+            >
+                <option value="2026">2026</option>
+                <option value="2027">2027</option>
+                <option value="2028">2028</option>
+            </select>
+        </div>
+      </div>
+
+      {/* EDGE-TO-EDGE TOOLBAR */}
+      <div className="px-8 py-3 bg-slate-50 border-b border-slate-200 flex flex-col md:flex-row items-center justify-between gap-6 shrink-0">
+          <div className="relative w-full md:max-w-md">
+              <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl" />
+              <input 
+                  type="text" 
+                  placeholder="Search by school name, code, or city..." 
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 outline-none focus:border-blue-500 shadow-sm transition-all"
+              />
+          </div>
+          
+          <div className="flex items-center gap-6 w-full md:w-auto overflow-x-auto">
+              <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total Centers</p>
+                  <p className="text-lg font-black text-slate-800 leading-none mt-1">{schedules.length}</p>
+              </div>
+              <div className="w-px h-6 bg-slate-300"></div>
+              <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Scheduled</p>
+                  <p className="text-lg font-black text-blue-600 leading-none mt-1">{totalScheduled}</p>
+              </div>
+              <div className="w-px h-6 bg-slate-300"></div>
+              <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Pending</p>
+                  <p className="text-lg font-black text-amber-500 leading-none mt-1">{schedules.length - totalScheduled}</p>
+              </div>
+          </div>
+      </div>
+
+      {/* FULL-BLEED DATA TABLE */}
+      <div className="flex-1 overflow-y-auto bg-white relative">
+          <table className="w-full text-left border-collapse table-fixed">
+              <thead className="sticky top-0 z-10 bg-slate-100 shadow-sm border-b border-slate-200">
+                  <tr>
+                      <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[35%]">Institution Details</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[20%]">Location</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[15%]">Scheduled Date</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[15%]">Timing</th>
+                      <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest text-right w-[15%]">Action</th>
+                  </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                  {loading ? (
+                      <tr><td colSpan="5" className="p-12 text-center text-slate-400 font-bold animate-pulse">Loading scheduling network...</td></tr>
+                  ) : filteredSchedules.length === 0 ? (
+                      <tr><td colSpan="5" className="p-12 text-center text-slate-500 font-medium">No institutions match your search.</td></tr>
+                  ) : (
+                      filteredSchedules.map((school) => (
+                          <tr key={school.code} className="hover:bg-slate-50/70 transition-colors group">
+                              <td className="px-8 py-4 truncate">
+                                  <div className="flex items-center gap-4">
+                                      <div className="w-10 h-10 rounded-lg bg-slate-50 border border-slate-200 text-slate-400 flex items-center justify-center shrink-0 group-hover:bg-white group-hover:border-slate-300 transition-colors">
+                                          <MdOutlineDomain className="text-xl" />
+                                      </div>
+                                      <div className="truncate">
+                                          <p className="font-bold text-slate-900 text-sm truncate" title={school.name}>{school.name}</p>
+                                          <p className="text-[10px] font-bold text-slate-500 font-mono mt-0.5 tracking-wide">{school.code}</p>
+                                      </div>
+                                  </div>
+                              </td>
+                              <td className="px-4 py-4 truncate">
+                                  <p className="text-sm font-semibold text-slate-700 truncate" title={school.city}>{school.city}</p>
+                                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-0.5 truncate">{school.state}</p>
+                              </td>
+                              <td className="px-4 py-4">
+                                  {school.schedule_id ? (
+                                      <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                                          <MdEventNote className="text-blue-500 text-base shrink-0" />
+                                          <span className="truncate">{new Date(school.exam_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                                      </div>
+                                  ) : (
+                                      <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold uppercase tracking-widest border border-amber-200">
+                                          Unscheduled
+                                      </span>
+                                  )}
+                              </td>
+                              <td className="px-4 py-4">
+                                  {school.schedule_id ? (
+                                      <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                                          <MdOutlineAccessTime className="text-slate-400 text-sm shrink-0" />
+                                          <span className="truncate">{school.start_time} - {school.end_time}</span>
+                                      </div>
+                                  ) : (
+                                      <span className="text-xs text-slate-300">-</span>
+                                  )}
+                              </td>
+                              <td className="px-8 py-4 text-right">
+                                  <button 
+                                      onClick={() => openScheduleModal(school)}
+                                      className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-sm w-[110px] ${
+                                          school.schedule_id 
+                                              ? 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300' 
+                                              : 'bg-blue-600 text-white hover:bg-blue-700 border border-transparent'
+                                      }`}
+                                  >
+                                      {school.schedule_id ? <><MdEditCalendar className="text-base" /> Edit</> : 'Schedule'}
+                                  </button>
+                              </td>
+                          </tr>
+                      ))
+                  )}
+              </tbody>
+          </table>
+      </div>
+
+      {/* SCHEDULE MODAL (SLIDE OVER) */}
+      {isModalOpen && (
+          <div className="fixed inset-0 z-[200] flex justify-end">
+              <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setIsModalOpen(false)}></div>
+              
+              <div className="w-full max-w-md bg-white h-full shadow-2xl relative z-10 flex flex-col animate-fade-in border-l border-slate-200">
+                  <div className="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0">
+                      <div>
+                          <h3 className="text-lg font-black text-slate-900">{activeSchool?.schedule_id ? 'Reschedule Center' : 'Create Schedule'}</h3>
+                          <p className="text-xs font-semibold text-slate-500 mt-1">Session: {session}</p>
+                      </div>
+                      <button onClick={() => setIsModalOpen(false)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-500 transition-colors shadow-sm">
+                          <MdClose className="text-lg" />
+                      </button>
+                  </div>
+
+                  <div className="p-6 flex-1 overflow-y-auto">
+                      <div className="bg-blue-50/50 border border-blue-100 rounded-xl p-4 mb-6">
+                          <p className="text-[10px] font-bold text-blue-500 uppercase tracking-widest mb-1">Target Center</p>
+                          <p className="font-bold text-blue-900 text-base">{activeSchool?.name}</p>
+                          <p className="text-xs font-mono font-bold text-blue-600 mt-1">{activeSchool?.code}</p>
+                      </div>
+
+                      {/* --- NEW: DISPLAY CURRENT SCHEDULE BEFORE THEY CHANGE IT --- */}
+                      {activeSchool?.schedule_id && (
+                          <div className="mb-6 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">Currently Scheduled For</p>
+                              <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                                      <MdEventNote className="text-blue-500 text-lg" />
+                                      {new Date(activeSchool.exam_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                  </div>
+                                  <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                                      <MdOutlineAccessTime className="text-amber-500 text-lg" />
+                                      {activeSchool.start_time} - {activeSchool.end_time}
+                                  </div>
+                              </div>
+                          </div>
+                      )}
+
+                      {/* HISTORY TIMELINE */}
+                      {activeSchool?.schedule_id && activeSchool.notes && (
+                          <div className="mb-6 p-4 bg-slate-50 border border-slate-200 rounded-xl max-h-48 overflow-y-auto">
+                              <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5">
+                                  <MdHistory className="text-sm" /> Rescheduling History
+                              </h4>
+                              <div className="text-xs text-slate-700 whitespace-pre-line leading-relaxed border-l-2 border-slate-200 pl-3">
+                                  {activeSchool.notes}
+                              </div>
+                          </div>
+                      )}
+
+                      <form id="schedule-form" onSubmit={handleSaveSchedule} className="space-y-6">
+                          <div>
+                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">
+                                  {activeSchool?.schedule_id ? 'New Exam Date' : 'Exam Date'} <span className="text-red-500">*</span>
+                              </label>
+                              <div className="relative">
+                                  <MdEventNote className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg" />
+                                  <input 
+                                      type="date" 
+                                      required
+                                      value={formData.exam_date}
+                                      onChange={e => setFormData({...formData, exam_date: e.target.value})}
+                                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors"
+                                  />
+                              </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-4">
+                              <div>
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Start Time</label>
+                                  <input 
+                                      type="time" 
+                                      required
+                                      value={formData.start_time}
+                                      onChange={e => setFormData({...formData, start_time: e.target.value})}
+                                      className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors"
+                                  />
+                              </div>
+                              <div>
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">End Time</label>
+                                  <input 
+                                      type="time" 
+                                      required
+                                      value={formData.end_time}
+                                      onChange={e => setFormData({...formData, end_time: e.target.value})}
+                                      className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors"
+                                  />
+                              </div>
+                          </div>
+
+                          {/* Reason field (Only visible if editing an existing schedule) */}
+                          {activeSchool?.schedule_id && (
+                              <div>
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Reason for Reschedule (Required)</label>
+                                  <textarea 
+                                      rows="2"
+                                      required
+                                      value={formData.reschedule_reason}
+                                      onChange={e => setFormData({...formData, reschedule_reason: e.target.value})}
+                                      placeholder="e.g., Requested by principal, local holiday..."
+                                      className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors resize-none"
+                                  ></textarea>
+                              </div>
+                          )}
+                          
+                          <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex items-start gap-3 mt-4">
+                              <MdCheckCircle className="text-emerald-500 text-xl shrink-0 mt-0.5" />
+                              <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                                  Saving this schedule will make it available to assign Examiners and begin pre-exam workflow tasks.
+                              </p>
+                          </div>
+                      </form>
+                  </div>
+
+                  <div className="p-6 border-t border-slate-100 bg-white grid grid-cols-2 gap-3 shrink-0">
+                      {activeSchool?.schedule_id ? (
+                          <button 
+                              type="button"
+                              onClick={handleRemoveSchedule}
+                              disabled={saving}
+                              className="py-3 rounded-xl font-bold text-sm text-red-600 bg-red-50 hover:bg-red-100 transition-colors shadow-sm flex items-center justify-center gap-2 border border-red-200"
+                          >
+                              <MdDeleteOutline className="text-lg" /> Remove
+                          </button>
+                      ) : (
+                          <button 
+                              onClick={() => setIsModalOpen(false)}
+                              className="py-3 rounded-xl font-bold text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors shadow-sm"
+                          >
+                              Cancel
+                          </button>
+                      )}
+                      
+                      <button 
+                          type="submit"
+                          form="schedule-form"
+                          disabled={saving}
+                          className="py-3 rounded-xl font-bold text-sm text-white bg-blue-600 hover:bg-blue-700 shadow-md transition-all disabled:opacity-50 flex justify-center items-center gap-2 border border-transparent"
+                      >
+                          {saving ? 'Saving...' : 'Confirm Date'}
+                      </button>
+                  </div>
+              </div>
+          </div>
+      )}
+
+    </div>
+  );
+}
+
+/************************************************************************
+ * FILE: /app/dashboard/annual-exams/tasks/page.jsx
+ ************************************************************************/
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { 
+  MdSearch, 
+  MdAddBox, 
+  MdClose,
+  MdPublic,
+  MdOutlineDomain,
+  MdEdit,
+  MdDeleteOutline,
+  MdCheckCircleOutline,
+  MdFilterList
+} from 'react-icons/md';
+
+export default function WorkflowTasks() {
+  const [tasks, setTasks] = useState([]);
+  const [schools, setSchools] = useState([]);
+  const [loading, setLoading] = useState(true);
+  
+  // Search, Tab, and Filter States
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('global'); // 'global' or 'specific'
+  const [schoolFilter, setSchoolFilter] = useState(''); // Empty string means 'All Schools'
+  
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [activeTask, setActiveTask] = useState(null);
+  const [saving, setSaving] = useState(false);
+  
+  const [formData, setFormData] = useState({
+      task_name: '',
+      description: '',
+      is_global: true,
+      target_school_code: 'ALL'
+  });
+
+  useEffect(() => {
+    fetchTasks();
+    fetchSchools();
+  }, []);
+
+  const fetchTasks = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`https://cfac.in/api/exam-ops/tasks`);
+      if (res.ok) setTasks(await res.json());
+    } catch (err) {
+      console.error("Failed to load tasks", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchSchools = async () => {
+      try {
+          const res = await fetch('https://cfac.in/api/schools');
+          if (res.ok) setSchools(await res.json());
+      } catch (err) { console.error(err); }
+  };
+
+  const openTaskModal = (task = null) => {
+      setActiveTask(task);
+      if (task) {
+          setFormData({
+              task_name: task.task_name,
+              description: task.description || '',
+              is_global: task.is_global === 1,
+              target_school_code: task.target_school_code || 'ALL'
+          });
+      } else {
+          setFormData({
+              task_name: '',
+              description: '',
+              is_global: activeTab === 'global', // Default to current tab
+              target_school_code: 'ALL'
+          });
+      }
+      setIsModalOpen(true);
+  };
+
+  const handleSaveTask = async (e) => {
+      e.preventDefault();
+      setSaving(true);
+      const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+
+      const url = activeTask ? `https://cfac.in/api/exam-ops/tasks/${activeTask.id}` : 'https://cfac.in/api/exam-ops/tasks';
+      const method = activeTask ? 'PUT' : 'POST';
+
+      try {
+          const res = await fetch(url, {
+              method: method,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                  task_name: formData.task_name,
+                  description: formData.description,
+                  is_global: formData.is_global,
+                  target_school_code: formData.is_global ? 'ALL' : formData.target_school_code,
+                  admin_name: currentUser.name || currentUser.full_name || 'Admin'
+              })
+          });
+
+          if (res.ok) {
+              fetchTasks();
+              setIsModalOpen(false);
+              // Switch tab automatically if they created a task for the other tab
+              setActiveTab(formData.is_global ? 'global' : 'specific');
+          } else {
+              alert("Failed to save task.");
+          }
+      } catch (err) {
+          alert("Network error.");
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  const handleDeleteTask = async (id) => {
+      if (!confirm("Are you sure you want to permanently delete this task requirement?")) return;
+      try {
+          const res = await fetch(`https://cfac.in/api/exam-ops/tasks/${id}`, { method: 'DELETE' });
+          if (res.ok) fetchTasks();
+      } catch (err) {
+          alert("Network error.");
+      }
+  };
+
+  // Complex Filter Logic: Tab -> School Dropdown -> Search Query
+  const displayedTasks = tasks.filter(t => {
+      // 1. Text Search Filter
+      const matchesSearch = t.task_name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                            t.target_school_code.toLowerCase().includes(searchQuery.toLowerCase());
+      if (!matchesSearch) return false;
+
+      // 2. Tab Filter
+      if (activeTab === 'global') {
+          return t.is_global === 1;
+      } else {
+          // 'specific' tab
+          if (t.is_global === 1) return false;
+          
+          // 3. School Dropdown Filter (only applies if on 'specific' tab)
+          if (schoolFilter && schoolFilter !== '') {
+              return t.target_school_code === schoolFilter;
+          }
+          return true; // If no specific school is selected, show all specific tasks
+      }
+  });
+
+  return (
+    <div className="flex flex-col h-full font-sans animate-fade-in bg-white">
+      
+      {/* EDGE-TO-EDGE HEADER */}
+      <div className="px-8 py-6 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white shrink-0">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Workflow Tasks</h1>
+          <p className="text-sm font-medium text-slate-500 mt-1">Define mandatory operational checklists for exam execution.</p>
+        </div>
+
+        <button 
+            onClick={() => openTaskModal(null)}
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition-colors shadow-sm"
+        >
+            <MdAddBox className="text-lg" /> Create New Task
+        </button>
+      </div>
+
+      {/* TAB NAVIGATION BAR */}
+      <div className="flex border-b border-slate-200 px-8 bg-white shrink-0 pt-2">
+          <button 
+              onClick={() => setActiveTab('global')}
+              className={`py-3 px-6 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+                  activeTab === 'global' ? 'border-blue-600 text-blue-700 bg-blue-50/50' : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+              }`}
+          >
+              <MdPublic className="text-lg" /> Global Tasks 
+              <span className="bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full text-[10px] ml-1">{tasks.filter(t => t.is_global === 1).length}</span>
+          </button>
+          <button 
+              onClick={() => setActiveTab('specific')}
+              className={`py-3 px-6 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+                  activeTab === 'specific' ? 'border-blue-600 text-blue-700 bg-blue-50/50' : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+              }`}
+          >
+              <MdOutlineDomain className="text-lg" /> School Specific Tasks
+              <span className="bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full text-[10px] ml-1">{tasks.filter(t => t.is_global === 0).length}</span>
+          </button>
+      </div>
+
+      {/* EDGE-TO-EDGE TOOLBAR */}
+      <div className="px-8 py-3 bg-slate-50 border-b border-slate-200 flex flex-col md:flex-row items-center justify-between gap-6 shrink-0 h-[70px]">
+          <div className="relative w-full md:max-w-md">
+              <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl" />
+              <input 
+                  type="text" 
+                  placeholder="Search tasks..." 
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 outline-none focus:border-blue-500 shadow-sm transition-all"
+              />
+          </div>
+          
+          {/* DYNAMIC SCHOOL FILTER (Only visible on Specific tab) */}
+          {activeTab === 'specific' && (
+              <div className="flex items-center gap-3 w-full md:w-auto animate-fade-in">
+                  <span className="text-xs font-bold text-slate-500 uppercase tracking-widest whitespace-nowrap flex items-center gap-1"><MdFilterList /> Filter:</span>
+                  <select 
+                      value={schoolFilter} 
+                      onChange={(e) => setSchoolFilter(e.target.value)}
+                      className="w-full md:w-64 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 outline-none focus:border-blue-500 shadow-sm transition-colors cursor-pointer"
+                  >
+                      <option value="">All Schools</option>
+                      {schools.map(s => (
+                          <option key={s.code} value={s.code}>{s.name} ({s.code})</option>
+                      ))}
+                  </select>
+              </div>
+          )}
+      </div>
+
+      {/* FULL-BLEED DATA TABLE */}
+      <div className="flex-1 overflow-y-auto bg-white relative">
+          <table className="w-full text-left border-collapse table-fixed">
+              <thead className="sticky top-0 z-10 bg-slate-100 shadow-sm border-b border-slate-200">
+                  <tr>
+                      <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[45%]">Task Details</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[20%]">Scope / Target</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[15%]">Added By</th>
+                      <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest text-right w-[20%]">Action</th>
+                  </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                  {loading ? (
+                      <tr><td colSpan="4" className="p-12 text-center text-slate-400 font-bold animate-pulse">Loading task definitions...</td></tr>
+                  ) : displayedTasks.length === 0 ? (
+                      <tr><td colSpan="4" className="p-12 text-center text-slate-500 font-medium">No tasks found in this category.</td></tr>
+                  ) : (
+                      displayedTasks.map((task) => (
+                          <tr key={task.id} className="hover:bg-slate-50/70 transition-colors group">
+                              <td className="px-8 py-4 truncate">
+                                  <div className="flex items-start gap-4">
+                                      <div className={`w-8 h-8 rounded-lg mt-0.5 flex items-center justify-center shrink-0 ${task.is_global ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' : 'bg-blue-50 text-blue-600 border border-blue-100'}`}>
+                                          <MdCheckCircleOutline className="text-lg" />
+                                      </div>
+                                      <div className="truncate">
+                                          <p className="font-bold text-slate-900 text-sm truncate" title={task.task_name}>{task.task_name}</p>
+                                          <p className="text-xs text-slate-500 mt-1 truncate pr-6" title={task.description}>{task.description || 'No description provided.'}</p>
+                                      </div>
+                                  </div>
+                              </td>
+                              <td className="px-4 py-4">
+                                  {task.is_global ? (
+                                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase tracking-widest border border-emerald-200">
+                                          <MdPublic /> Global Task
+                                      </span>
+                                  ) : (
+                                      <div>
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 text-[10px] font-bold uppercase tracking-widest border border-blue-200 mb-1">
+                                            <MdOutlineDomain /> School Specific
+                                        </span>
+                                        <p className="text-[10px] font-mono font-bold text-slate-500 truncate" title={task.target_school_code}>{task.target_school_code}</p>
+                                      </div>
+                                  )}
+                              </td>
+                              <td className="px-4 py-4">
+                                  <p className="text-xs font-semibold text-slate-700 truncate">{task.created_by}</p>
+                                  <p className="text-[10px] font-medium text-slate-400 mt-0.5">{new Date(task.created_at).toLocaleDateString('en-IN')}</p>
+                              </td>
+                              <td className="px-8 py-4 text-right">
+                                  <div className="flex items-center justify-end gap-2">
+                                      <button 
+                                          onClick={() => openTaskModal(task)}
+                                          className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-blue-600 hover:border-blue-300 hover:bg-blue-50 transition-all shadow-sm"
+                                          title="Edit Task"
+                                      >
+                                          <MdEdit className="text-lg" />
+                                      </button>
+                                      <button 
+                                          onClick={() => handleDeleteTask(task.id)}
+                                          className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-red-600 hover:border-red-300 hover:bg-red-50 transition-all shadow-sm"
+                                          title="Delete Task"
+                                      >
+                                          <MdDeleteOutline className="text-lg" />
+                                      </button>
+                                  </div>
+                              </td>
+                          </tr>
+                      ))
+                  )}
+              </tbody>
+          </table>
+      </div>
+
+      {/* TASK DEFINITION MODAL */}
+      {isModalOpen && (
+          <div className="fixed inset-0 z-[200] flex justify-end">
+              <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setIsModalOpen(false)}></div>
+              
+              <div className="w-full max-w-md bg-white h-full shadow-2xl relative z-10 flex flex-col animate-fade-in border-l border-slate-200">
+                  <div className="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0">
+                      <div>
+                          <h3 className="text-lg font-black text-slate-900">{activeTask ? 'Edit Workflow Task' : 'New Workflow Task'}</h3>
+                          <p className="text-xs font-semibold text-slate-500 mt-1">Checklist Configuration</p>
+                      </div>
+                      <button onClick={() => setIsModalOpen(false)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-500 transition-colors shadow-sm">
+                          <MdClose className="text-lg" />
+                      </button>
+                  </div>
+
+                  <div className="p-6 flex-1 overflow-y-auto">
+                      <form id="task-form" onSubmit={handleSaveTask} className="space-y-6">
+                          
+                          {/* Scope Selection */}
+                          <div className="bg-slate-50 p-1.5 rounded-xl border border-slate-200 flex">
+                              <button 
+                                  type="button"
+                                  onClick={() => setFormData({...formData, is_global: true})}
+                                  className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 ${formData.is_global ? 'bg-white shadow-sm text-slate-900 border border-slate-200/50' : 'text-slate-500 hover:text-slate-700'}`}
+                              >
+                                  <MdPublic className="text-base" /> Global Task
+                              </button>
+                              <button 
+                                  type="button"
+                                  onClick={() => setFormData({...formData, is_global: false})}
+                                  className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 ${!formData.is_global ? 'bg-white shadow-sm text-slate-900 border border-slate-200/50' : 'text-slate-500 hover:text-slate-700'}`}
+                              >
+                                  <MdOutlineDomain className="text-base" /> School Specific
+                              </button>
+                          </div>
+
+                          {/* Conditional School Dropdown */}
+                          {!formData.is_global && (
+                              <div className="animate-fade-in">
+                                  <label className="text-[11px] font-bold text-blue-600 uppercase tracking-widest block mb-2">Target Institution <span className="text-red-500">*</span></label>
+                                  <select 
+                                      required
+                                      value={formData.target_school_code}
+                                      onChange={(e) => setFormData({...formData, target_school_code: e.target.value})}
+                                      className="w-full px-4 py-3 bg-white border border-blue-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors cursor-pointer"
+                                  >
+                                      <option value="ALL" disabled>-- Select a School --</option>
+                                      {schools.map(school => (
+                                          <option key={school.code} value={school.code}>{school.name} ({school.code})</option>
+                                      ))}
+                                  </select>
+                              </div>
+                          )}
+
+                          <div>
+                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Task Name <span className="text-red-500">*</span></label>
+                              <input 
+                                  type="text" 
+                                  required
+                                  placeholder="e.g. Dispatch Question Papers"
+                                  value={formData.task_name}
+                                  onChange={e => setFormData({...formData, task_name: e.target.value})}
+                                  className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors"
+                              />
+                          </div>
+
+                          <div>
+                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Detailed Description (Optional)</label>
+                              <textarea 
+                                  rows="4"
+                                  value={formData.description}
+                                  onChange={e => setFormData({...formData, description: e.target.value})}
+                                  placeholder="Provide instructions for the admin executing this task..."
+                                  className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors resize-none"
+                              ></textarea>
+                          </div>
+                          
+                          <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex items-start gap-3 mt-4">
+                              <MdCheckCircleOutline className="text-slate-400 text-xl shrink-0 mt-0.5" />
+                              <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                                  {formData.is_global 
+                                    ? "This task will automatically appear on the pre-exam checklist for ALL scheduled centers." 
+                                    : "This task will ONLY appear on the checklist for the specifically selected school."}
+                              </p>
+                          </div>
+                      </form>
+                  </div>
+
+                  <div className="p-6 border-t border-slate-100 bg-white grid grid-cols-2 gap-3 shrink-0">
+                      <button 
+                          onClick={() => setIsModalOpen(false)}
+                          className="py-3 rounded-xl font-bold text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors shadow-sm"
+                      >
+                          Cancel
+                      </button>
+                      <button 
+                          type="submit"
+                          form="task-form"
+                          disabled={saving}
+                          className="py-3 rounded-xl font-bold text-sm text-white bg-blue-600 hover:bg-blue-700 shadow-md transition-all disabled:opacity-50 flex justify-center items-center gap-2 border border-transparent"
+                      >
+                          {saving ? 'Saving...' : 'Save Task'}
+                      </button>
+                  </div>
+              </div>
+          </div>
+      )}
+
+    </div>
+  );
+}

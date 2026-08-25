@@ -149,6 +149,10 @@ export default function FormsManager() {
                                         <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Contact Details</p>
                                         <p className="font-bold text-slate-800">{viewingApp.email}</p>
                                     </div>
+									<div className="bg-white p-4 rounded-2xl border border-slate-200">
+                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Coordinator</p>
+                                        <p className="font-bold text-indigo-600">{viewingApp.raw_data?.coordinatorName || viewingApp.raw_data?.['Coordinator Name'] || 'Direct / None'}</p>
+                                    </div>
                                 </div>
 
                                 <h3 className="font-black text-slate-800 mb-4 flex items-center gap-2"><span className="text-indigo-500">📋</span> Submitted Data</h3>
@@ -248,7 +252,14 @@ export default function FormsManager() {
                                                     <td className="p-5 font-bold text-slate-700">{app.type}</td>
                                                     <td className="p-5">
                                                         <p className="font-bold text-slate-800">{app.applicant}</p>
-                                                        <p className="text-xs text-slate-500">{app.email} • {app.date}</p>
+                                                        <p className="text-xs text-slate-500 mb-1">{app.email} • {app.date}</p>
+                                                        
+                                                        {/* Add this logic to display the coordinator badge */}
+                                                        {(app.raw_data?.coordinatorName || app.raw_data?.['Coordinator Name']) && (
+                                                            <span className="inline-block mt-0.5 px-2 py-0.5 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded text-[9px] font-black uppercase tracking-widest">
+                                                                COORD: {app.raw_data.coordinatorName || app.raw_data['Coordinator Name']}
+                                                            </span>
+                                                        )}
                                                     </td>
                                                     <td className="p-5">
                                                         <div className="flex flex-col gap-1 items-start">

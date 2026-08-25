@@ -448,6 +448,10 @@ export default function DashboardLayout({ children }) {
 
           <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-3 mb-2 mt-6">Examinations</div>
 		  
+		  <a href="/dashboard/annual-exams" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/annual-exams'))}`}>
+             <span className={getIconClasses(isPathActive('/dashboard/annual-exams'))}>📆</span> Annual Exam Ops
+          </a>
+		  
 		  <a href="/dashboard/exam-master" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/exam-master'))}`}>
             <span className={getIconClasses(isPathActive('/dashboard/exam-master'))}>📝</span> Exam Subject Master
           </a>
@@ -496,7 +500,12 @@ export default function DashboardLayout({ children }) {
 
           <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-3 mb-2 mt-6">System Settings</div>
 
-          <a href="/dashboard/system-operations" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/system-operations'))}`}>
+          {/* NEW: WORK REGISTER ADDED HERE */}
+          <a href="/dashboard/work-register" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/work-register'))}`}>
+             <span className={getIconClasses(isPathActive('/dashboard/work-register'))}>📋</span> Work Register
+          </a>
+		  
+		  <a href="/dashboard/system-operations" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/system-operations'))}`}>
              <span className={getIconClasses(isPathActive('/dashboard/system-operations'))}>🛠</span> System Operations
           </a>
 		  

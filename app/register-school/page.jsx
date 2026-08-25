@@ -18,7 +18,8 @@ export default function SchoolRegistrationForm() {
     const [requiresPayment, setRequiresPayment] = useState(true);
     
     const [formData, setFormData] = useState({
-        institutionType: 'Art School', institutionName: '', officialEmail: '', contactNo: '', designation: '',
+        institutionType: 'Art School', institutionName: '', officialEmail: '', contactNo: '', designation: '', 
+        coordinatorName: '', // <-- ADDED THIS LINE
         address: '', town: '', district: '', state: '', pincode: '',
         principalName: '', principalPhone: '', principalEmail: '',
         studentCount: '', teacherCount: '', 
@@ -333,7 +334,11 @@ if (!res) throw new Error("Razorpay SDK failed to load.");
                                             <div><label className={labelClass}>Official Email *</label><input type="email" name="officialEmail" value={formData.officialEmail} onChange={handleInput} placeholder="hello@academy.com" className={inputClass} /></div>
                                             <div><label className={labelClass}>Contact Number *</label><input type="tel" name="contactNo" value={formData.contactNo} onChange={handleInput} placeholder="+91" className={inputClass} /></div>
                                             <div><label className={labelClass}>Your Designation</label><input type="text" name="designation" value={formData.designation} onChange={handleInput} placeholder="e.g. Director" className={inputClass} /></div>
-                                        </div>
+                                        <div className="md:col-span-2">
+                <label className={labelClass}>Coordinator Code / Name <span className="text-slate-400 font-medium text-[9px]">(Optional)</span></label>
+                <input type="text" name="coordinatorName" value={formData.coordinatorName} onChange={handleInput} placeholder="e.g. CFAC-COORD-01" className={inputClass} />
+            </div>
+        </div>
                                         
                                         <div className="pt-6 mt-2 border-t border-slate-100">
                                             <div className="flex items-center gap-2 mb-4">
