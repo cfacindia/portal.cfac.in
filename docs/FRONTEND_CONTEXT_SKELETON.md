@@ -671,6 +671,1084 @@ export default function AdmitCardGenerator() {
 
 
 --------------------------------------------------
+🖥️ FILE: /app/dashboard/annual-exams/compile_code.js
+--------------------------------------------------
+
+const fs = require('fs');
+const path = require('path');
+
+// The directory where this script is located
+const targetDirectory = __dirname;
+// The output file that will be generated
+const outputFile = path.join(targetDirectory, 'CFAC_Exam_System_Compiled.txt');
+
+// Function to recursively get all files in a directory
+const getAllFiles = (dirPath, arrayOfFiles) => {
+    const files = fs.readdirSync(dirPath);
+    arrayOfFiles = arrayOfFiles || [];
+
+    files.forEach((file) => {
+        const fullPath = path.join(dirPath, file);
+        if (fs.statSync(fullPath).isDirectory()) {
+            arrayOfFiles = getAllFiles(fullPath, arrayOfFiles);
+        } else {
+            // Only grab React files (.jsx, .js) and ignore the script itself
+            if ((file.endsWith('.jsx') || file.endsWith('.js')) && file !== 'compile_code.js') {
+                arrayOfFiles.push(fullPath);
+            }
+        }
+    });
+
+    return arrayOfFiles;
+};
+
+// Main execution block
+try {
+    console.log('🔍 Scanning directory for exam system files...');
+    const allFiles = getAllFiles(targetDirectory);
+    
+    if (allFiles.length === 0) {
+        console.log('⚠️ No .jsx or .js files found to compile.');
+        process.exit();
+    }
+
+    // Initialize the output file with a header
+    let compiledContent = `=========================================================================\n`;
+    compiledContent += `CFAC ANNUAL EXAM MANAGEMENT SYSTEM - SOURCE CODE COMPILATION\n`;
+    compiledContent += `Generated on: ${new Date().toLocaleString('en-IN')}\n`;
+    compiledContent += `=========================================================================\n\n`;
+
+    // Loop through each file, read its contents, and append it
+    allFiles.forEach((filePath) => {
+        const relativePath = path.relative(targetDirectory, filePath);
+        const fileContent = fs.readFileSync(filePath, 'utf8');
+        
+        compiledContent += `\n\n/************************************************************************\n`;
+        compiledContent += ` * FILE: /app/dashboard/annual-exams/${relativePath.replace(/\\/g, '/')}\n`;
+        compiledContent += ` ************************************************************************/\n\n`;
+        compiledContent += fileContent;
+    });
+
+    // Write everything to the final text file
+    fs.writeFileSync(outputFile, compiledContent, 'utf8');
+    
+    console.log(`✅ Success! Compiled ${allFiles.length} files into -> CFAC_Exam_System_Compiled.txt`);
+    
+} catch (error) {
+    console.error('❌ An error occurred while compiling:', error);
+}
+
+
+--------------------------------------------------
+🖥️ FILE: /app/dashboard/annual-exams/documents/page.jsx
+--------------------------------------------------
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { 
+  MdSearch, 
+  MdClose,
+  MdDeleteOutline,
+  MdFolderZip,
+  MdUploadFile,
+  MdFileDownload,
+  MdInsertDriveFile,
+  MdSecurity,
+  MdPublic,
+  MdCheckCircleOutline // <-- YOU MUST ADD THIS
+} from 'react-icons/md';
+
+export default function DocumentVault() {
+  const [documents, setDocuments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('External'); // 'External' or 'Internal'
+  
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  
+  const [formData, setFormData] = useState({
+      title: '',
+      description: '',
+      category: 'External' // Default to sharing with schools
+  });
+  const [selectedFile, setSelectedFile] = useState(null);
+
+  useEffect(() => {
+    fetchDocuments();
+  }, []);
+
+  const fetchDocuments = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`https://cfac.in/api/exam-ops/documents`);
+      if (res.ok) setDocuments(await res.json());
+    } catch (err) {
+      console.error("Failed to load documents", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openUploadModal = () => {
+      setFormData({
+          title: '',
+          description: '',
+          category: activeTab
+      });
+      setSelectedFile(null);
+      setIsModalOpen(true);
+  };
+
+  const handleFileUpload = async (e) => {
+      e.preventDefault();
+      if (!selectedFile) return alert("Please select a file to upload.");
+      
+      setSaving(true);
+      const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+
+      const payload = new FormData();
+      payload.append('title', formData.title);
+      payload.append('description', formData.description);
+      payload.append('category', formData.category);
+      payload.append('admin_name', currentUser.name || currentUser.full_name || 'Admin');
+      payload.append('vault_file', selectedFile);
+
+      try {
+          const res = await fetch('https://cfac.in/api/exam-ops/documents', {
+              method: 'POST',
+              body: payload
+          });
+
+          if (res.ok) {
+              fetchDocuments();
+              setIsModalOpen(false);
+              setActiveTab(formData.category); // Switch to the tab where the file was just uploaded
+          } else {
+              alert("Failed to upload document.");
+          }
+      } catch (err) {
+          alert("Network error during upload.");
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  const handleDelete = async (id) => {
+      if (!confirm("Are you sure you want to permanently delete this document?")) return;
+      try {
+          const res = await fetch(`https://cfac.in/api/exam-ops/documents/${id}`, { method: 'DELETE' });
+          if (res.ok) fetchDocuments();
+      } catch (err) {
+          alert("Network error.");
+      }
+  };
+
+  // Filter Logic: Tab -> Search Query
+  const displayedDocs = documents.filter(d => {
+      if (d.category !== activeTab) return false;
+      const matchesSearch = d.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                            d.description.toLowerCase().includes(searchQuery.toLowerCase());
+      return matchesSearch;
+  });
+
+  return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );
+}
+
+
+--------------------------------------------------
+🖥️ FILE: /app/dashboard/annual-exams/examiners/page.jsx
+--------------------------------------------------
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { 
+  MdSearch, 
+  MdAddBox, 
+  MdClose,
+  MdEdit,
+  MdOutlineSupervisorAccount,
+  MdPhone,
+  MdEmail,
+  MdWorkspacePremium,
+  MdUploadFile,
+  MdOutlineBadge,
+  MdDeleteOutline,
+  MdOutlineAccessTime
+} from 'react-icons/md';
+
+// Helper to reliably get local datetime string for input
+const getLocalISOString = () => {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    return now.toISOString().slice(0, 16);
+};
+
+export default function ExaminerRoster() {
+  const router = useRouter();
+  const [examiners, setExaminers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  
+  // Modals & States
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [adminName, setAdminName] = useState("Admin");
+  
+  // Timeline State
+  const [examinerTimelineModal, setExaminerTimelineModal] = useState(null);
+  const [newNote, setNewNote] = useState({ text: '', date: '' });
+
+  // Form State
+  const [formData, setFormData] = useState({
+      id: null, full_name: '', father_name: '', phone: '', whatsapp: '', email: '', 
+      address: '', other_details: '', remarks: '',
+      photo_url: '', id_document_url: ''
+  });
+
+  // Dynamic Qualifications State
+  const [qualifications, setQualifications] = useState([
+      { id: Date.now(), type: 'Education', detail: '' }
+  ]);
+
+  const [files, setFiles] = useState({ photo: null, id_doc: null });
+
+  useEffect(() => {
+    // Catch real admin name securely on load
+    const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+    setAdminName(currentUser.name || currentUser.full_name || 'Admin');
+    
+    fetchExaminers();
+  }, []);
+
+  const fetchExaminers = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`https://cfac.in/api/exam-ops/examiners`);
+      if (res.ok) setExaminers(await res.json());
+      else throw new Error("API not ready");
+    } catch (err) {
+      console.error("Failed to load examiners", err);
+      // Dummy data for UI demonstration
+      setExaminers([
+          { 
+              id: 1, full_name: 'Rajesh Sharma', phone: '9876543210', email: 'rajesh@example.com', 
+              qualifications: '[{"type":"Education","detail":"M.F.A in Fine Arts"}, {"type":"Experience","detail":"5 Years as Lead Art Teacher"}]', 
+              pending_dues: 2500, duty_count: 3, status: 'Active', operations_data: { conversations: [] }
+          },
+          { 
+              id: 2, full_name: 'Anita Desai', phone: '9123456780', email: 'anita.d@example.com', 
+              qualifications: '[{"type":"Education","detail":"B.F.A"}]', 
+              pending_dues: 0, duty_count: 1, status: 'Active', operations_data: { conversations: [] } 
+          },
+          { 
+              id: 3, full_name: 'Vikram Singh', phone: '9988776655', email: 'vikram@example.com', 
+              qualifications: '[{"type":"Certification","detail":"Diploma in Craft"}]', 
+              pending_dues: 0, duty_count: 0, status: 'Active', operations_data: { conversations: [] } 
+          }
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // --- PERFECTED EDIT LOGIC ---
+  const openForm = (examiner = null) => {
+      if (examiner) {
+          setFormData({ ...examiner });
+          try {
+              const parsed = JSON.parse(examiner.qualifications);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                  setQualifications(parsed);
+              } else {
+                  setQualifications([{ id: Date.now(), type: 'Education', detail: examiner.qualifications || '' }]);
+              }
+          } catch (e) {
+              setQualifications([{ id: Date.now(), type: 'Education', detail: examiner.qualifications || '' }]);
+          }
+      } else {
+          setFormData({
+              id: null, full_name: '', father_name: '', phone: '', whatsapp: '', email: '', 
+              address: '', other_details: '', remarks: '',
+              photo_url: '', id_document_url: ''
+          });
+          setQualifications([{ id: Date.now(), type: 'Education', detail: '' }]);
+      }
+      setFiles({ photo: null, id_doc: null });
+      setIsFormOpen(true);
+  };
+
+  const addQualification = () => setQualifications([...qualifications, { id: Date.now(), type: 'Education', detail: '' }]);
+  const updateQualification = (id, field, value) => setQualifications(qualifications.map(q => q.id === id ? { ...q, [field]: value } : q));
+  const removeQualification = (id) => setQualifications(qualifications.filter(q => q.id !== id));
+
+  const handleSaveExaminer = async (e) => {
+      e.preventDefault();
+      setSaving(true);
+      
+      try {
+          const formDataToSend = new FormData();
+          formDataToSend.append('id', formData.id || ''); 
+          formDataToSend.append('full_name', formData.full_name);
+          formDataToSend.append('father_name', formData.father_name);
+          formDataToSend.append('phone', formData.phone);
+          formDataToSend.append('whatsapp', formData.whatsapp);
+          formDataToSend.append('email', formData.email);
+          formDataToSend.append('address', formData.address);
+          formDataToSend.append('other_details', formData.other_details);
+          formDataToSend.append('remarks', formData.remarks);
+          formDataToSend.append('qualifications', JSON.stringify(qualifications));
+
+          if (files.photo) formDataToSend.append('photo', files.photo);
+          if (files.id_doc) formDataToSend.append('id_doc', files.id_doc);
+
+          const res = await fetch(`https://cfac.in/api/exam-ops/examiners`, {
+              method: 'POST',
+              body: formDataToSend
+          });
+
+          if (!res.ok) {
+              const errorData = await res.json();
+              throw new Error(errorData.error || 'Failed to save examiner profile.');
+          }
+
+          alert(`Examiner ${formData.id ? 'Updated' : 'Registered'} Successfully!`);
+          setIsFormOpen(false); 
+          fetchExaminers();     
+          
+      } catch (err) {
+          console.error("Save Error:", err);
+          alert(`Error: ${err.message}`);
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  // --- ADD EXAMINER TIMELINE NOTE ---
+  const addExaminerNote = async () => {
+    if (!newNote.text.trim()) return;
+    const textToSave = newNote.text.trim();
+    const dateToSave = new Date(newNote.date).toISOString();
+
+    try {
+        const response = await fetch(`https://cfac.in/api/exam-ops/examiners/${examinerTimelineModal}/conversations`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: textToSave, date: dateToSave, adminName })
+        });
+
+        if (response.ok) {
+            const data = await response.json();
+            setExaminers(prev => prev.map(ex => {
+                if (ex.id === examinerTimelineModal) {
+                    return { 
+                        ...ex, 
+                        operations_data: { 
+                            ...ex.operations_data, 
+                            conversations: data.conversations 
+                        } 
+                    };
+                }
+                return ex;
+            }));
+            setNewNote({ text: '', date: getLocalISOString() });
+        } else {
+             alert("Failed to save note to server.");
+        }
+    } catch (error) {
+        alert("Network error saving note.");
+    }
+  };
+
+  const handleGenerateCertificate = (examiner) => {
+      alert(`Generating Official Certificate of Honour for ${examiner.full_name}...`);
+  };
+
+  const displayQualificationsFlat = (qualString) => {
+      try {
+          const parsed = JSON.parse(qualString);
+          if (Array.isArray(parsed)) {
+              return parsed.map(q => q.detail).join(', ');
+          }
+      } catch(e) {}
+      return qualString || 'N/A';
+  };
+
+  const filteredExaminers = examiners.filter(e => 
+      e.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      e.phone?.includes(searchQuery)
+  );
+
+  return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );
+}
+
+
+--------------------------------------------------
+🖥️ FILE: /app/dashboard/annual-exams/examiners/[id]/page.jsx
+--------------------------------------------------
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { 
+  MdArrowBack, MdOutlineBadge, MdPayment, MdWorkspacePremium, 
+  MdSchool, MdEventNote, MdCheckCircle, MdOutlineSupervisorAccount, 
+  MdPhone, MdEmail, MdLocationOn, MdWorkOutline, MdMoreVert, MdDescription,
+  MdAttachMoney, MdSave, MdHistory, MdSend
+} from 'react-icons/md';
+
+const API_BASE_URL = 'https://cfac.in'; 
+
+export default function ExaminerProfile() {
+  const params = useParams();
+  const router = useRouter();
+  
+  const [examiner, setExaminer] = useState(null);
+  const [duties, setDuties] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('overview'); 
+  const [toast, setToast] = useState(null);
+  
+  const [adminName, setAdminName] = useState("Admin");
+  const [honorariumInputs, setHonorariumInputs] = useState({});
+  const [updatingDuty, setUpdatingDuty] = useState(null);
+  const [newNote, setNewNote] = useState('');
+
+  // Helper for UI Feedback
+  const showToast = (message, type = 'success') => {
+      setToast({ message, type });
+      setTimeout(() => setToast(null), 3000);
+  };
+
+  const fetchProfileData = async () => {
+      setLoading(true);
+      try {
+          const res = await fetch(`${API_BASE_URL}/api/exam-ops/examiners/${params.id}`);
+          if (!res.ok) throw new Error("Profile not found");
+          
+          const data = await res.json();
+          setExaminer(data.examiner);
+          setDuties(data.duties);
+          
+          // Seed the inputs with existing database amounts
+          const initialInputs = {};
+          data.duties.forEach(duty => {
+              initialInputs[duty.id] = duty.honorarium_amount || '';
+          });
+          setHonorariumInputs(initialInputs);
+          
+      } catch (err) {
+          console.error("Failed to fetch examiner:", err);
+          setExaminer(null);
+      } finally {
+          setLoading(false);
+      }
+  };
+
+  useEffect(() => {
+    // Catch real admin name securely on load
+    const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+    setAdminName(currentUser.name || currentUser.full_name || 'Admin');
+
+    if (params.id) fetchProfileData();
+  }, [params.id]);
+
+  const handleHonorariumChange = (dutyId, value) => {
+      setHonorariumInputs(prev => ({ ...prev, [dutyId]: value }));
+  };
+
+  // --- THE FIX: SPLIT SAVE VS. PAY LOGIC ---
+  const handleUpdateLedger = async (dutyId, actionType) => {
+      setUpdatingDuty(dutyId);
+      const amount = parseFloat(honorariumInputs[dutyId]) || 0;
+      
+      // 'Save' keeps it Pending, 'Pay' finalizes it
+      const targetStatus = actionType === 'Pay' ? 'Paid' : 'Pending';
+      
+      try {
+          const res = await fetch(`${API_BASE_URL}/api/exam-ops/duties/${dutyId}/honorarium`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ 
+                  honorarium_amount: amount, 
+                  honorarium_status: targetStatus 
+              })
+          });
+          
+          if (!res.ok) throw new Error("Failed to update ledger");
+          
+          fetchProfileData(); 
+          showToast(actionType === 'Pay' ? "Payment finalized successfully!" : "Amount saved to pending ledger.");
+          
+      } catch (err) {
+          showToast(`Error: ${err.message}`, "error");
+      } finally {
+          setUpdatingDuty(null);
+      }
+  };
+
+  // --- ADD TIMELINE NOTE ---
+  const handleAddNote = async () => {
+      if (!newNote.trim()) return;
+      try {
+          const res = await fetch(`${API_BASE_URL}/api/exam-ops/examiners/${params.id}/conversations`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ 
+                  text: newNote.trim(), 
+                  date: new Date().toISOString(), 
+                  adminName 
+              })
+          });
+          
+          if (!res.ok) throw new Error("Failed to save note");
+          
+          setNewNote('');
+          fetchProfileData();
+          showToast("Conversation note added.");
+      } catch (err) {
+          showToast("Failed to save conversation.", "error");
+      }
+  };
+
+  if (loading) {
+      return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );
+}
+
+
+--------------------------------------------------
+🖥️ FILE: /app/dashboard/annual-exams/layout.jsx
+--------------------------------------------------
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { motion } from 'framer-motion';
+import { Montserrat } from 'next/font/google';
+import { 
+  MdSpaceDashboard, 
+  MdOutlineTimeline, // <-- NEW ICON IMPORTED
+  MdEventNote, 
+  MdChecklistRtl, 
+  MdOutlineSupervisorAccount, 
+  MdFolderZip, 
+  MdArrowBack
+} from 'react-icons/md';
+
+// 1. Initialize Montserrat
+const montserrat = Montserrat({ 
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800', '900'],
+  display: 'swap',
+});
+
+export default function AnnualExamsLayout({ children }) {
+  const pathname = usePathname();
+  const [user, setUser] = useState(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    const storedUser = localStorage.getItem('cfac_user');
+    if (storedUser) {
+      try { setUser(JSON.parse(storedUser)); } catch (e) {}
+    }
+  }, []);
+
+  // --- UPDATED NAVIGATION ARRAY ---
+  const navItems = [
+    { name: 'Command Center', path: '/dashboard/annual-exams', icon: <MdSpaceDashboard /> },
+    { name: 'Operations Tracker', path: '/dashboard/annual-exams/tracker', icon: <MdOutlineTimeline /> }, // <-- ADDED HERE
+    { name: 'Center Schedules', path: '/dashboard/annual-exams/schedule', icon: <MdEventNote /> },
+    { name: 'Workflow Tasks', path: '/dashboard/annual-exams/tasks', icon: <MdChecklistRtl /> },
+    { name: 'Examiner Roster', path: '/dashboard/annual-exams/examiners', icon: <MdOutlineSupervisorAccount /> },
+    { name: 'Document Vault', path: '/dashboard/annual-exams/documents', icon: <MdFolderZip /> },
+  ];
+
+  if (!mounted) return null;
+
+  return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );
+}
+
+
+--------------------------------------------------
+🖥️ FILE: /app/dashboard/annual-exams/page.jsx
+--------------------------------------------------
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { 
+  MdOutlineDomain, 
+  MdOutlineAssignmentLate, 
+  MdOutlineBadge, 
+  MdOutlineFactCheck,
+  MdAddBox,
+  MdPersonAddAlt1,
+  MdArrowForwardIos,
+  MdFolderZip
+} from 'react-icons/md';
+
+export default function AnnualExamsDashboard() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [session, setSession] = useState('2026'); 
+  
+  const [stats, setStats] = useState({
+    upcomingExams: 0,
+    completedCenters: 0,
+    totalExaminers: 0,
+    activeTasks: 0
+  });
+
+  useEffect(() => {
+    fetchDashboardStats();
+  }, [session]);
+
+  const fetchDashboardStats = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`https://cfac.in/api/exam-ops/stats?session=${session}`);
+      if (res.ok) {
+          const data = await res.json();
+          setStats(data);
+      } else {
+          setStats({ upcomingExams: 12, completedCenters: 4, totalExaminers: 45, activeTasks: 8 });
+      }
+    } catch (err) {
+      console.error("Failed to load dashboard stats", err);
+      setStats({ upcomingExams: 12, completedCenters: 4, totalExaminers: 45, activeTasks: 8 });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Redesigned Metric Card for an Enterprise Software Look
+  const MetricCard = ({ title, value, subtitle, icon, iconColor, bgSoft }) => (
+    <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm hover:shadow-md hover:border-slate-300 transition-all flex flex-col group cursor-default">
+      <div className="flex justify-between items-start mb-4">
+        <div className={`w-10 h-10 rounded-lg flex items-center justify-center text-xl ${bgSoft} ${iconColor} border border-white/50 shadow-sm group-hover:scale-105 transition-transform duration-300`}>
+          {icon}
+        </div>
+      </div>
+      <div>
+        <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">{title}</h3>
+        <p className="text-2xl font-black text-slate-900 tracking-tight leading-none mb-1.5">
+            {loading ? <span className="animate-pulse text-slate-300">...</span> : value}
+        </p>
+        <p className="text-xs font-semibold text-slate-500">{subtitle}</p>
+      </div>
+    </div>
+  );
+
+  return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );
+}
+
+
+--------------------------------------------------
+🖥️ FILE: /app/dashboard/annual-exams/schedule/page.jsx
+--------------------------------------------------
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { 
+  MdSearch, 
+  MdEditCalendar, 
+  MdOutlineAccessTime, 
+  MdCheckCircle,
+  MdClose,
+  MdOutlineDomain,
+  MdEventNote,
+  MdDeleteOutline,
+  MdHistory
+} from 'react-icons/md';
+
+export default function CenterSchedules() {
+  const [schedules, setSchedules] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  
+  const [session, setSession] = useState('2026'); 
+  
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [activeSchool, setActiveSchool] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [formData, setFormData] = useState({
+      exam_date: '',
+      start_time: '10:00',
+      end_time: '13:00',
+      reschedule_reason: '' 
+  });
+
+  useEffect(() => {
+    fetchSchedules();
+  }, [session]);
+
+  const fetchSchedules = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`https://cfac.in/api/exam-ops/schedules?session=${session}`);
+      if (res.ok) setSchedules(await res.json());
+    } catch (err) {
+      console.error("Failed to load schedules", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openScheduleModal = (school) => {
+      setActiveSchool(school);
+      setFormData({
+          exam_date: school.exam_date ? school.exam_date.split('T')[0] : '',
+          start_time: school.start_time || '10:00',
+          end_time: school.end_time || '13:00',
+          reschedule_reason: ''
+      });
+      setIsModalOpen(true);
+  };
+
+  const handleSaveSchedule = async (e) => {
+      e.preventDefault();
+      setSaving(true);
+      const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+
+      try {
+          const res = await fetch('https://cfac.in/api/exam-ops/schedules', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                  school_code: activeSchool.code,
+                  exam_session: session,
+                  exam_date: formData.exam_date,
+                  start_time: formData.start_time,
+                  end_time: formData.end_time,
+                  reschedule_reason: formData.reschedule_reason,
+                  previous_date: activeSchool.exam_date ? activeSchool.exam_date.split('T')[0] : null,
+                  admin_name: currentUser.name || currentUser.full_name || 'Admin'
+              })
+          });
+
+          if (res.ok) {
+              fetchSchedules();
+              setIsModalOpen(false);
+          } else {
+              alert("Failed to save schedule.");
+          }
+      } catch (err) {
+          alert("Network error.");
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  const handleRemoveSchedule = async () => {
+      if (!confirm("Are you sure you want to completely remove this exam schedule? This will clear the date and time.")) return;
+      
+      setSaving(true);
+      try {
+          const res = await fetch(`https://cfac.in/api/exam-ops/schedules/${activeSchool.schedule_id}`, {
+              method: 'DELETE'
+          });
+          if (res.ok) {
+              fetchSchedules();
+              setIsModalOpen(false);
+          } else {
+              alert("Failed to remove schedule.");
+          }
+      } catch (err) {
+          alert("Network error.");
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  const filteredSchedules = schedules.filter(s => 
+      s.name?.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      s.code?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      s.city?.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const totalScheduled = schedules.filter(s => s.schedule_id).length;
+
+  return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );
+}
+
+
+--------------------------------------------------
+🖥️ FILE: /app/dashboard/annual-exams/tasks/page.jsx
+--------------------------------------------------
+
+"use client";
+import React, { useState, useEffect } from 'react';
+import { 
+  MdSearch, 
+  MdAddBox, 
+  MdClose,
+  MdPublic,
+  MdOutlineDomain,
+  MdEdit,
+  MdDeleteOutline,
+  MdCheckCircleOutline,
+  MdFilterList
+} from 'react-icons/md';
+
+export default function WorkflowTasks() {
+  const [tasks, setTasks] = useState([]);
+  const [schools, setSchools] = useState([]);
+  const [loading, setLoading] = useState(true);
+  
+  // Search, Tab, and Filter States
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('global'); // 'global' or 'specific'
+  const [schoolFilter, setSchoolFilter] = useState(''); // Empty string means 'All Schools'
+  
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [activeTask, setActiveTask] = useState(null);
+  const [saving, setSaving] = useState(false);
+  
+  const [formData, setFormData] = useState({
+      task_name: '',
+      description: '',
+      is_global: true,
+      target_school_code: 'ALL'
+  });
+
+  useEffect(() => {
+    fetchTasks();
+    fetchSchools();
+  }, []);
+
+  const fetchTasks = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`https://cfac.in/api/exam-ops/tasks`);
+      if (res.ok) setTasks(await res.json());
+    } catch (err) {
+      console.error("Failed to load tasks", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchSchools = async () => {
+      try {
+          const res = await fetch('https://cfac.in/api/schools');
+          if (res.ok) setSchools(await res.json());
+      } catch (err) { console.error(err); }
+  };
+
+  const openTaskModal = (task = null) => {
+      setActiveTask(task);
+      if (task) {
+          setFormData({
+              task_name: task.task_name,
+              description: task.description || '',
+              is_global: task.is_global === 1,
+              target_school_code: task.target_school_code || 'ALL'
+          });
+      } else {
+          setFormData({
+              task_name: '',
+              description: '',
+              is_global: activeTab === 'global', // Default to current tab
+              target_school_code: 'ALL'
+          });
+      }
+      setIsModalOpen(true);
+  };
+
+  const handleSaveTask = async (e) => {
+      e.preventDefault();
+      setSaving(true);
+      const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+
+      const url = activeTask ? `https://cfac.in/api/exam-ops/tasks/${activeTask.id}` : 'https://cfac.in/api/exam-ops/tasks';
+      const method = activeTask ? 'PUT' : 'POST';
+
+      try {
+          const res = await fetch(url, {
+              method: method,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                  task_name: formData.task_name,
+                  description: formData.description,
+                  is_global: formData.is_global,
+                  target_school_code: formData.is_global ? 'ALL' : formData.target_school_code,
+                  admin_name: currentUser.name || currentUser.full_name || 'Admin'
+              })
+          });
+
+          if (res.ok) {
+              fetchTasks();
+              setIsModalOpen(false);
+              // Switch tab automatically if they created a task for the other tab
+              setActiveTab(formData.is_global ? 'global' : 'specific');
+          } else {
+              alert("Failed to save task.");
+          }
+      } catch (err) {
+          alert("Network error.");
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  const handleDeleteTask = async (id) => {
+      if (!confirm("Are you sure you want to permanently delete this task requirement?")) return;
+      try {
+          const res = await fetch(`https://cfac.in/api/exam-ops/tasks/${id}`, { method: 'DELETE' });
+          if (res.ok) fetchTasks();
+      } catch (err) {
+          alert("Network error.");
+      }
+  };
+
+  // Complex Filter Logic: Tab -> School Dropdown -> Search Query
+  const displayedTasks = tasks.filter(t => {
+      // 1. Text Search Filter
+      const matchesSearch = t.task_name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                            t.target_school_code.toLowerCase().includes(searchQuery.toLowerCase());
+      if (!matchesSearch) return false;
+
+      // 2. Tab Filter
+      if (activeTab === 'global') {
+          return t.is_global === 1;
+      } else {
+          // 'specific' tab
+          if (t.is_global === 1) return false;
+          
+          // 3. School Dropdown Filter (only applies if on 'specific' tab)
+          if (schoolFilter && schoolFilter !== '') {
+              return t.target_school_code === schoolFilter;
+          }
+          return true; // If no specific school is selected, show all specific tasks
+      }
+  });
+
+  return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );
+}
+
+
+--------------------------------------------------
+🖥️ FILE: /app/dashboard/annual-exams/tracker/page.tsx
+--------------------------------------------------
+
+"use client";
+import React, { useState, useRef, useMemo, useEffect } from 'react';
+import { 
+  MdSearch, MdCalendarToday, MdOutlineAssignment, MdWarningAmber, 
+  MdCheckCircle, MdFilterList, MdOutlineAccessTime,
+  MdKeyboardArrowDown, MdClose, MdRefresh
+} from 'react-icons/md';
+
+// Helper to reliably get local datetime string for input
+const getLocalISOString = () => {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    return now.toISOString().slice(0, 16);
+};
+
+const getPhotoUrl = (url) => {
+    if (!url) return 'https://via.placeholder.com/150';
+    if (url.startsWith('http')) return url;
+    return `https://cfac.in/api/${url.replace(/^\/+/, '')}`;
+};
+
+export default function OperationsTracker() {
+  // State for fetched data
+  const [schedules, setSchedules] = useState([]);
+  const [examiners, setExaminers] = useState([]);
+  const [globalTasks, setGlobalTasks] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  // Authentication Mock (Replace with your actual auth context/state later)
+  const [adminName, setAdminName] = useState("Admin");
+  
+  // View & UI States
+  const [activeView, setActiveView] = useState('radar'); 
+  const [searchInput, setSearchInput] = useState(''); 
+  const [searchQuery, setSearchQuery] = useState(''); 
+  const [selectedTaskFilter, setSelectedTaskFilter] = useState('');
+  
+  // Accordion & Dropdown States
+  const [expandedTasks, setExpandedTasks] = useState({});
+  const [openDropdownId, setOpenDropdownId] = useState(null);
+
+  // Modal States
+  const [taskModal, setTaskModal] = useState(null);
+  const [taskDetailsModal, setTaskDetailsModal] = useState(null);
+  const [schoolTimelineModal, setSchoolTimelineModal] = useState(null);
+  const [newNote, setNewNote] = useState({ text: '', date: '' });
+
+  // Infinite Scroll State
+  const [visibleLimit, setVisibleLimit] = useState(15);
+  const scrollContainerRef = useRef(null);
+
+  // Helper for UI Feedback
+  const showToast = (message, type = 'success') => {
+      setToast({ message, type });
+      setTimeout(() => setToast(null), 3000);
+  };
+
+  // 1. Data Fetch Logic (Extracted for reusability)
+  const fetchMasterData = async (isBackgroundSync = false) => {
+      if (!isBackgroundSync) setIsLoading(true);
+      else setIsSyncing(true);
+
+      try {
+          const [tasksRes, examinersRes, schedulesRes] = await Promise.all([
+              fetch('https://cfac.in/api/exam-ops/tracker/tasks'),
+              fetch('https://cfac.in/api/exam-ops/tracker/examiners'),
+              fetch('https://cfac.in/api/exam-ops/tracker/schedules?session=2026')
+          ]);
+          
+          if (tasksRes.ok) {
+              const tasks = await tasksRes.json();
+              setGlobalTasks(tasks);
+              // Only set default filter if it hasn't been set yet
+              if (tasks.length > 0 && !selectedTaskFilter) setSelectedTaskFilter(tasks[0].task_name);
+          }
+          if (examinersRes.ok) setExaminers(await examinersRes.json());
+          if (schedulesRes.ok) setSchedules(await schedulesRes.json());
+
+          if (isBackgroundSync) showToast("Data synced successfully.");
+      } catch (error) {
+          console.error("Failed to fetch tracking data:", error);
+          showToast("Connection error. Could not sync data.", "error");
+      } finally {
+          setIsLoading(false);
+          setIsSyncing(false);
+      }
+  };
+
+  useEffect(() => {
+      // 1. Safely grab the logged-in user's data from browser storage
+      const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+      
+      // 2. Extract their name, fallback to 'Admin' just in case
+      const realName = currentUser.name || currentUser.full_name || 'Admin';
+      setAdminName(realName);
+
+      // 3. Fetch the data as usual
+      fetchMasterData();
+  }, []);
+
+  // Search Debounce Effect
+  useEffect(() => {
+      const handler = setTimeout(() => {
+          setSearchQuery(searchInput);
+      }, 300);
+      return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );
+}
+
+
+--------------------------------------------------
 🖥️ FILE: /app/dashboard/certificates/page.jsx
 --------------------------------------------------
 
@@ -3307,6 +4385,10 @@ export default function DashboardLayout({ children }) {
 
           <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-3 mb-2 mt-6">Examinations</div>
 		  
+		  <a href="/dashboard/annual-exams" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/annual-exams'))}`}>
+             <span className={getIconClasses(isPathActive('/dashboard/annual-exams'))}>📆</span> Annual Exam Ops
+          </a>
+		  
 		  <a href="/dashboard/exam-master" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/exam-master'))}`}>
             <span className={getIconClasses(isPathActive('/dashboard/exam-master'))}>📝</span> Exam Subject Master
           </a>
@@ -3355,7 +4437,12 @@ export default function DashboardLayout({ children }) {
 
           <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-3 mb-2 mt-6">System Settings</div>
 
-          <a href="/dashboard/system-operations" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/system-operations'))}`}>
+          {/* NEW: WORK REGISTER ADDED HERE */}
+          <a href="/dashboard/work-register" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/work-register'))}`}>
+             <span className={getIconClasses(isPathActive('/dashboard/work-register'))}>📋</span> Work Register
+          </a>
+		  
+		  <a href="/dashboard/system-operations" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/system-operations'))}`}>
              <span className={getIconClasses(isPathActive('/dashboard/system-operations'))}>🛠</span> System Operations
           </a>
 		  
@@ -7780,11 +8867,17 @@ export default function ManageSchools() {
 
 "use client";
 import React, { useState, useEffect } from 'react';
+import { 
+  MdSearch, MdAddBox, MdClose, MdEdit, MdDeleteOutline, 
+  MdContentCopy, MdLocationOn, MdHistory, MdSchool, 
+  MdOutlinePayment, MdSecurity, MdWarningAmber, MdCheckCircle, MdInfoOutline,
+  MdPalette, MdAccountBalance
+} from 'react-icons/md';
 
 export default function ManageSchools() {
   const [schools, setSchools] = useState([]);
   
-  // NEW: Store raw data and unique streams separately for dynamic filtering
+  // Store raw data and unique streams separately for dynamic filtering
   const [rawStreamsData, setRawStreamsData] = useState([]); 
   const [availableStreams, setAvailableStreams] = useState([]); 
   
@@ -7792,21 +8885,19 @@ export default function ManageSchools() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [copiedId, setCopiedId] = useState(null); 
-  const [copiedAddressId, setCopiedAddressId] = useState(null); // NEW: State for copying address
+  const [copiedAddressId, setCopiedAddressId] = useState(null); 
   
   // Form State
   const [isEditing, setIsEditing] = useState(false);
   const [showForm, setShowForm] = useState(false);
-  
-  // State to hold the original payment details for comparison
   const [originalPaymentData, setOriginalPaymentData] = useState(null);
 
   const [formData, setFormData] = useState({
     id: null, name: '', code: '', city: '', state: '', 
     principal_name: '', contact_email: '', contact_phone: '',
-    postal_address: '', // The frontend state for the address
-    features_config: {}, // The "Magic Backpack" to store it safely
-    streams_offered: [], // NEW: Array to hold selected streams
+    postal_address: '', 
+    features_config: {}, 
+    streams_offered: [], 
     courses_offered: [], 
     payment_mode: 'UPI', upi_id: '', bank_account_no: '', bank_ifsc: '', razorpay_key: '',
     logo_url: '', signature_url: ''
@@ -7814,6 +8905,12 @@ export default function ManageSchools() {
 
   // OTP Verification State
   const [otpModal, setOtpModal] = useState({ show: false, otpInput: '', isVerifying: false });
+
+  // --- MASTER TIMELINE STATES ---
+  const [isTimelineOpen, setIsTimelineOpen] = useState(false);
+  const [activeTimelineSchool, setActiveTimelineSchool] = useState(null);
+  const [schoolTimeline, setSchoolTimeline] = useState([]);
+  const [timelineLoading, setTimelineLoading] = useState(false);
 
   useEffect(() => {
     fetchSchools();
@@ -7839,9 +8936,8 @@ export default function ManageSchools() {
           const res = await fetch('https://cfac.in/api/streams');
           if (res.ok) {
               const data = await res.json();
-              setRawStreamsData(data); // Store the raw objects to filter later
+              setRawStreamsData(data); 
               
-              // Extract unique streams (categories like "Dance", "Art & Craft")
               const uniqueStreams = [...new Set(data.map(s => s.category).filter(Boolean))];
               setAvailableStreams(uniqueStreams);
               
@@ -7857,7 +8953,6 @@ export default function ManageSchools() {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  // NEW: Handler for selecting/deselecting Streams
   const handleStreamToggle = (stream) => {
       const currentStreams = [...(formData.streams_offered || [])];
       let newStreams;
@@ -7868,7 +8963,6 @@ export default function ManageSchools() {
           newStreams = [...currentStreams, stream];
       }
 
-      // Smart UX: Automatically unselect courses if their parent stream is deselected
       const validCourses = formData.courses_offered.filter(course => {
           return newStreams.some(s => course.startsWith(`${s} - `) || course === s);
       });
@@ -7916,7 +9010,7 @@ export default function ManageSchools() {
     setFormData({ 
         id: null, name: '', code: '', city: '', state: '', principal_name: '', contact_email: '', contact_phone: '', 
         postal_address: '', features_config: {}, 
-        streams_offered: [], // NEW: Reset streams array
+        streams_offered: [], 
         courses_offered: [], payment_mode: 'UPI', upi_id: '', bank_account_no: '', bank_ifsc: '', razorpay_key: '',
         logo_url: '', signature_url: '' 
     });
@@ -7947,7 +9041,7 @@ export default function ManageSchools() {
       principal_name: school.principal_name || '', contact_email: school.contact_email || '', contact_phone: school.contact_phone || '',
       postal_address: parsedFeatures.postal_address || '', 
       features_config: parsedFeatures,
-      streams_offered: parsedStreams, // NEW: Load existing streams
+      streams_offered: parsedStreams, 
       courses_offered: parsedCourses || [],
       payment_mode: school.payment_mode || 'UPI', upi_id: school.upi_id || '', bank_account_no: school.bank_account_no || '', 
       bank_ifsc: school.bank_ifsc || '', razorpay_key: school.razorpay_key || '',
@@ -7957,15 +9051,11 @@ export default function ManageSchools() {
     setShowForm(true);
   };
 
-  // =====================================================================
-  // THE ACTUAL DATABASE SAVE FUNCTION
-  // =====================================================================
   const performDatabaseSave = async () => {
       setMessage("Saving school profile...");
       const url = isEditing ? `https://cfac.in/api/schools/${formData.id}` : 'https://cfac.in/api/schools';
       const method = isEditing ? 'PUT' : 'POST';
 
-      // SECURELY UPDATE JSON WITHOUT DESTROYING OLD DATA
       const payloadToSave = {
           ...formData,
           features_config: {
@@ -8000,13 +9090,9 @@ export default function ManageSchools() {
       }
   };
 
-  // =====================================================================
-  // SMART INTERCEPTOR: DECIDES IF OTP IS NEEDED OR BYPASSED
-  // =====================================================================
   const handleInitialSubmit = async (e) => {
       e.preventDefault();
       
-      // NEW VALIDATION: Ensure at least one stream is selected
       if (!formData.streams_offered || formData.streams_offered.length === 0) {
           alert("Please select at least one Stream before saving!");
           return;
@@ -8014,7 +9100,6 @@ export default function ManageSchools() {
 
       let requiresOtp = false;
 
-      // 1. Check if the user actually typed any payment routing details
       const hasActivePaymentDetails = Boolean(
           formData.upi_id.trim() !== '' || 
           formData.bank_account_no.trim() !== '' || 
@@ -8023,17 +9108,14 @@ export default function ManageSchools() {
       );
 
       if (!isEditing) {
-          // NEW SCHOOL: Only require OTP if they actually entered payment info
           requiresOtp = hasActivePaymentDetails;
       } 
       else if (originalPaymentData) {
-          // EDITING SCHOOL: Require OTP if the text fields changed
           const paymentFieldsChanged = (
               formData.upi_id !== originalPaymentData.upi_id ||
               formData.bank_account_no !== originalPaymentData.bank_account_no ||
               formData.bank_ifsc !== originalPaymentData.bank_ifsc ||
               formData.razorpay_key !== originalPaymentData.razorpay_key ||
-              // Also trigger if they changed the dropdown mode AND have active details
               (formData.payment_mode !== originalPaymentData.payment_mode && hasActivePaymentDetails)
           );
 
@@ -8042,14 +9124,12 @@ export default function ManageSchools() {
           }
       }
 
-      // If no OTP is needed, save directly to the database!
       if (!requiresOtp) {
           setLoading(true);
           await performDatabaseSave();
           return;
       }
 
-      // If OTP IS needed, ensure we have an email to send it to
       if (!formData.contact_email) {
           alert("Contact Email is required. We must verify payment gateway changes via email.");
           return;
@@ -8089,9 +9169,6 @@ export default function ManageSchools() {
       }
   };
 
-  // =====================================================================
-  // OTP VERIFIER
-  // =====================================================================
   const handleVerifyOtpAndSave = async () => {
       if (otpModal.otpInput.length !== 6) return alert("Please enter the full 6-digit code.");
 
@@ -8145,9 +9222,6 @@ export default function ManageSchools() {
       document.body.removeChild(textArea);
   };
 
-  // =====================================================================
-  // NEW: COPY POSTAL ADDRESS LOGIC
-  // =====================================================================
   const handleCopyAddress = (schoolId, featuresConfigString) => {
       let addressToCopy = '';
       
@@ -8177,18 +9251,42 @@ export default function ManageSchools() {
       document.body.removeChild(textArea);
   };
 
+  // --- MASTER TIMELINE HANDLER ---
+  const openMasterTimeline = async (school) => {
+      setActiveTimelineSchool(school);
+      setIsTimelineOpen(true);
+      setTimelineLoading(true);
+      
+      try {
+          const res = await fetch(`https://cfac.in/api/schools/${school.code}/master-timeline`);
+          if (res.ok) {
+              setSchoolTimeline(await res.json());
+          } else {
+              setSchoolTimeline([]);
+              console.error("Failed to fetch timeline data.");
+          }
+      } catch (err) {
+          console.error("Network error fetching timeline:", err);
+          setSchoolTimeline([]);
+      } finally {
+          setTimelineLoading(false);
+      }
+  };
+
   const getImageUrl = (url) => url ? (url.startsWith('http') ? url : `https://cfac.in/api${url}`) : null;
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 animate-fade-in pb-12 font-sans relative">
+    <div className="flex flex-col h-full bg-[#f8fafc] absolute inset-0 text-slate-800" style={{ fontFamily: "'Inter', sans-serif" }}>
       
+      <style dangerouslySetInnerHTML={{__html: `@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');`}} />
+
       {/* --- SECURE OTP OVERLAY MODAL --- */}
       {otpModal.show && (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[99999] flex items-center justify-center p-4">
               <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-fade-in border border-slate-200">
-                  <div className="bg-slate-900 p-6 text-center border-b-4 border-amber-500">
+                  <div className="bg-slate-900 p-6 text-center border-b-4 border-amber-500 relative">
                       <div className="w-16 h-16 bg-white rounded-full flex items-center justify-center mx-auto mb-3 shadow-lg">
-                          <span className="text-3xl">🛡️</span>
+                          <MdSecurity className="text-3xl text-amber-500" />
                       </div>
                       <h3 className="text-xl font-black text-white uppercase tracking-widest">Security Verification</h3>
                       <p className="text-slate-300 text-sm mt-1">Authorize Payment Gateway Changes</p>
@@ -8224,10 +9322,10 @@ export default function ManageSchools() {
                               type="button" 
                               onClick={handleVerifyOtpAndSave}
                               disabled={otpModal.isVerifying || otpModal.otpInput.length !== 6} 
-                              className="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-black py-4 rounded-xl shadow-lg transition-transform transform hover:-translate-y-1 disabled:opacity-50 disabled:transform-none text-lg flex justify-center items-center gap-2"
+                              className="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-black py-4 rounded-xl shadow-lg transition-transform transform hover:-translate-y-1 disabled:opacity-50 disabled:transform-none text-base flex justify-center items-center gap-2"
                           >
                               {otpModal.isVerifying ? (
-                                  <> <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> Verifying... </>
+                                  <> <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div> Verifying... </>
                               ) : 'Verify & Save'}
                           </button>
                       </div>
@@ -8236,300 +9334,379 @@ export default function ManageSchools() {
           </div>
       )}
 
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 border-l-4 border-l-blue-600 flex justify-between items-center">
+      {/* HEADER */}
+      <div className="px-8 py-6 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white shrink-0 shadow-sm z-10">
         <div>
-            <h2 className="text-2xl font-extrabold text-gray-900">Associated Institution configuration</h2>
-            <p className="text-gray-500 text-sm mt-1">Manage CFAC institutes, payment gateways, and institutional branding.</p>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Institutional Configuration</h1>
+          <p className="text-sm font-medium text-slate-500 mt-1">Manage CFAC network schools, payment gateways, and branding.</p>
         </div>
+
         {!showForm && (
-            <button onClick={openNewForm} className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-bold shadow-md transition-colors">
-                + Onboard new institution
+            <button 
+                onClick={openNewForm}
+                className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition-colors shadow-md"
+            >
+                <MdAddBox className="text-lg" /> Onboard Institution
             </button>
         )}
       </div>
 
       {message && (
-          <div className="bg-slate-800 text-white p-4 rounded-xl font-bold text-center shadow-lg border border-slate-700 animate-fade-in">
+          <div className="mx-8 mt-6 px-6 py-3 rounded-full shadow-md font-bold text-sm animate-in slide-in-from-top-2 fade-in bg-slate-800 text-white flex justify-center border border-slate-700">
               {message}
           </div>
       )}
 
-      {showForm ? (
-          <div className="bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-200 relative">
-              <div className="bg-gray-50 px-8 py-5 border-b border-gray-200 flex justify-between items-center">
-                  <h3 className="text-xl font-black text-gray-800">{isEditing ? 'Edit School Details' : 'Register New School'}</h3>
-                  <button type="button" onClick={() => setShowForm(false)} className="text-gray-400 hover:text-red-500 font-bold">✕ Close</button>
-              </div>
+      {/* MAIN CONTENT AREA */}
+      <div className="flex-1 overflow-y-auto p-4 md:p-8 custom-scrollbar">
+          <div className="max-w-[1400px] mx-auto space-y-6">
+              
+              {showForm ? (
+                  <div className="bg-white rounded-2xl shadow-sm overflow-hidden border border-slate-200 relative animate-in fade-in slide-in-from-bottom-2">
+                      <div className="bg-slate-50 px-8 py-5 border-b border-slate-200 flex justify-between items-center">
+                          <h3 className="text-lg font-black text-slate-800 flex items-center gap-2">
+                              <MdSchool className="text-blue-600" /> 
+                              {isEditing ? 'Edit Institution Details' : 'Register New Institution'}
+                          </h3>
+                          <button type="button" onClick={() => setShowForm(false)} className="p-2 rounded-lg hover:bg-slate-200 text-slate-500 transition-colors">
+                              <MdClose className="text-xl" />
+                          </button>
+                      </div>
 
-              <form onSubmit={handleInitialSubmit} className="p-8 space-y-10">
-                  
-                  {/* --- BASIC DETAILS --- */}
-                  <div>
-                      <h4 className="text-sm font-extrabold text-blue-600 uppercase tracking-widest mb-6 flex items-center gap-2">
-                          <span className="bg-blue-100 p-2 rounded-lg">🏫</span> Basic Information
-                      </h4>
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                          <div className="lg:col-span-2">
-                              <label className="text-xs font-bold text-gray-500 uppercase">School Name</label>
-                              <input required type="text" name="name" value={formData.name} onChange={handleInputChange} className="w-full mt-2 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold" />
-                          </div>
-                          <div>
-                              <label className="text-xs font-bold text-gray-500 uppercase">School Code</label>
-                              <input required type="text" name="code" value={formData.code} onChange={handleInputChange} className="w-full mt-2 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-black text-blue-700 uppercase" placeholder="e.g. CFAC-DEL-01" />
-                          </div>
-                          <div>
-                              <label className="text-xs font-bold text-gray-500 uppercase">City</label>
-                              <input type="text" name="city" value={formData.city} onChange={handleInputChange} className="w-full mt-2 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
-                          </div>
-                          <div>
-                              <label className="text-xs font-bold text-gray-500 uppercase">State</label>
-                              <input type="text" name="state" value={formData.state} onChange={handleInputChange} className="w-full mt-2 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
-                          </div>
-                          <div>
-                              <label className="text-xs font-bold text-gray-500 uppercase">Principal/Head Name</label>
-                              <input type="text" name="principal_name" value={formData.principal_name} onChange={handleInputChange} className="w-full mt-2 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
-                          </div>
-                          <div>
-                              <label className="text-xs font-bold text-gray-500 uppercase">Contact Email <span className="text-red-500">*</span></label>
-                              <input required type="email" name="contact_email" value={formData.contact_email} onChange={handleInputChange} className="w-full mt-2 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Required for Payment OTP" />
-                          </div>
-                          <div>
-                              <label className="text-xs font-bold text-gray-500 uppercase">Contact Phone</label>
-                              <input type="text" name="contact_phone" value={formData.contact_phone} onChange={handleInputChange} className="w-full mt-2 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
-                          </div>
+                      <form onSubmit={handleInitialSubmit} className="p-8 space-y-10">
                           
-                          {/* NEW FIELD: POSTAL ADDRESS */}
-                          <div className="lg:col-span-4">
-                              <label className="text-xs font-bold text-gray-500 uppercase">Full Postal Address</label>
-                              <textarea name="postal_address" value={formData.postal_address} onChange={handleInputChange} rows="2" className="w-full mt-2 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none resize-none" placeholder="Enter complete postal address with PIN code..."></textarea>
-                          </div>
-                      </div>
-                  </div>
-
-                  {/* --- BRANDING & SIGNATURES --- */}
-                  <div className="bg-amber-50/50 p-6 md:p-8 rounded-2xl border border-amber-100">
-                      <h4 className="text-sm font-extrabold text-amber-800 uppercase tracking-widest mb-6 flex items-center gap-2">
-                          <span className="bg-amber-100 p-2 rounded-lg">🎨</span> Branding & Signatures (For ID Cards)
-                      </h4>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                          
-                          {/* School Logo */}
-                          <div className="bg-white p-5 rounded-xl border border-amber-200 shadow-sm flex flex-col gap-3">
-                              <label className="text-xs font-bold text-gray-500 uppercase">School Logo</label>
-                              {formData.logo_url && (
-                                  <div className="bg-gray-50 p-2 rounded-lg border border-gray-200 w-max mb-2">
-                                      <img src={getImageUrl(formData.logo_url)} className="h-16 object-contain" alt="Logo" />
-                                  </div>
-                              )}
-                              <input type="file" accept="image/*" onChange={(e) => handleImageUpload(e, 'logo_url')} className="text-xs w-full file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-amber-50 file:text-amber-700 hover:file:bg-amber-100 cursor-pointer" />
-                              <input type="text" name="logo_url" value={formData.logo_url} onChange={handleInputChange} placeholder="Or paste logo URL manually..." className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none text-xs font-mono text-gray-500" />
-                          </div>
-
-                          {/* Principal Signature */}
-                          <div className="bg-white p-5 rounded-xl border border-amber-200 shadow-sm flex flex-col gap-3">
-                              <label className="text-xs font-bold text-gray-500 uppercase">Principal's Signature</label>
-                              {formData.signature_url && (
-                                  <div className="bg-gray-50 p-2 rounded-lg border border-gray-200 w-max mb-2">
-                                      <img src={getImageUrl(formData.signature_url)} className="h-12 object-contain mix-blend-multiply" alt="Signature" />
-                                  </div>
-                              )}
-                              <input type="file" accept="image/*" onChange={(e) => handleImageUpload(e, 'signature_url')} className="text-xs w-full file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-amber-50 file:text-amber-700 hover:file:bg-amber-100 cursor-pointer" />
-                              <input type="text" name="signature_url" value={formData.signature_url} onChange={handleInputChange} placeholder="Or paste signature URL manually..." className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none text-xs font-mono text-gray-500" />
-                          </div>
-
-                      </div>
-                  </div>
-
-                  {/* --- PAYMENT GATEWAY CONFIGURATION --- */}
-                  <div className="bg-slate-900 p-6 md:p-8 rounded-2xl border border-slate-800 shadow-lg relative overflow-hidden">
-                      <div className="absolute top-0 right-0 p-4 opacity-10 text-6xl">🔒</div>
-                      <h4 className="text-sm font-extrabold text-amber-400 uppercase tracking-widest mb-6 flex items-center gap-2 relative z-10">
-                          <span className="bg-amber-500/20 text-amber-300 p-2 rounded-lg">💳</span> Secure Fee Collection Gateway
-                      </h4>
-                      
-                      <div className="mb-6 relative z-10">
-                          <label className="text-xs font-bold text-slate-400 uppercase">Primary Collection Mode</label>
-                          <select name="payment_mode" value={formData.payment_mode} onChange={handleInputChange} className="w-full md:w-1/3 mt-2 p-3 bg-slate-800 border border-slate-600 rounded-xl font-black text-white focus:ring-2 focus:ring-amber-500 outline-none shadow-sm">
-                              <option value="UPI">UPI / QR Code</option>
-                              <option value="Bank Transfer">Direct Bank Transfer</option>
-                              <option value="Razorpay">Razorpay Gateway</option>
-                          </select>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 bg-slate-800/50 p-6 rounded-2xl border border-slate-700 relative z-10">
-                          {formData.payment_mode === 'UPI' && (
-                              <div className="col-span-full md:col-span-1">
-                                  <label className="text-xs font-bold text-slate-400 uppercase">School UPI ID</label>
-                                  <input type="text" name="upi_id" value={formData.upi_id} onChange={handleInputChange} placeholder="e.g. schoolname@sbi" className="w-full mt-2 p-3 bg-slate-900 border border-slate-600 rounded-xl focus:border-amber-500 outline-none font-bold text-white transition-colors" />
-                              </div>
-                          )}
-
-                          {formData.payment_mode === 'Bank Transfer' && (
-                              <>
-                                  <div>
-                                      <label className="text-xs font-bold text-slate-400 uppercase">Account Number</label>
-                                      <input type="text" name="bank_account_no" value={formData.bank_account_no} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-900 border border-slate-600 rounded-xl focus:border-amber-500 outline-none font-mono font-bold tracking-widest text-white transition-colors" />
+                          {/* --- BASIC DETAILS --- */}
+                          <div>
+                              <h4 className="text-xs font-black text-slate-500 uppercase tracking-widest mb-6 flex items-center gap-2 border-b border-slate-100 pb-2">
+                                  Basic Information
+                              </h4>
+                              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                                  <div className="lg:col-span-2">
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">School Name</label>
+                                      <input required type="text" name="name" value={formData.name} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold text-slate-900" />
                                   </div>
                                   <div>
-                                      <label className="text-xs font-bold text-slate-400 uppercase">IFSC Code</label>
-                                      <input type="text" name="bank_ifsc" value={formData.bank_ifsc} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-900 border border-slate-600 rounded-xl focus:border-amber-500 outline-none font-mono uppercase text-white transition-colors" />
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">School Code</label>
+                                      <input required type="text" name="code" value={formData.code} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-black text-blue-700 uppercase" placeholder="e.g. CFAC-DEL-01" />
                                   </div>
-                              </>
-                          )}
-
-                          {formData.payment_mode === 'Razorpay' && (
-                              <div className="col-span-full lg:col-span-2">
-                                  <label className="text-xs font-bold text-slate-400 uppercase">Razorpay Key ID</label>
-                                  <input type="text" name="razorpay_key" value={formData.razorpay_key} onChange={handleInputChange} placeholder="rzp_live_xxxxxxxxxxxxxx" className="w-full mt-2 p-3 bg-slate-900 border border-slate-600 rounded-xl focus:border-amber-500 outline-none font-mono text-white transition-colors" />
+                                  <div>
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">City</label>
+                                      <input type="text" name="city" value={formData.city} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-800 font-medium" />
+                                  </div>
+                                  <div>
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">State</label>
+                                      <input type="text" name="state" value={formData.state} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-800 font-medium" />
+                                  </div>
+                                  <div>
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">Principal/Head Name</label>
+                                      <input type="text" name="principal_name" value={formData.principal_name} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-800 font-medium" />
+                                  </div>
+                                  <div>
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">Contact Email <span className="text-red-500">*</span></label>
+                                      <input required type="email" name="contact_email" value={formData.contact_email} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-800 font-medium" placeholder="Required for Payment OTP" />
+                                  </div>
+                                  <div>
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">Contact Phone</label>
+                                      <input type="text" name="contact_phone" value={formData.contact_phone} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-800 font-medium" />
+                                  </div>
+                                  
+                                  <div className="lg:col-span-4">
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">Full Postal Address</label>
+                                      <textarea name="postal_address" value={formData.postal_address} onChange={handleInputChange} rows="2" className="w-full mt-2 p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none resize-none text-slate-800 font-medium" placeholder="Enter complete postal address with PIN code..."></textarea>
+                                  </div>
                               </div>
-                          )}
-                      </div>
-                      
-                      <div className="mt-4 text-xs font-bold text-amber-500 flex items-center gap-2">
-                          <span>⚠️</span> Changing sensitive payment details requires email OTP verification for security. Basic details save instantly.
-                      </div>
-                  </div>
+                          </div>
 
-                  {/* ========================================================= */}
-                  {/* NEW DYNAMIC STREAMS & COURSES SECTION */}
-                  {/* ========================================================= */}
-                  <div className="bg-indigo-50/30 p-6 md:p-8 rounded-2xl border border-indigo-100">
-                      
-                      {/* --- STREAMS SELECTION --- */}
-                      <div className="mb-8">
-                          <h4 className="text-sm font-extrabold text-indigo-600 uppercase tracking-widest mb-4 flex items-center gap-2">
-                              <span className="bg-indigo-100 p-2 rounded-lg">🏫</span> 1. Select Authorized Streams
-                          </h4>
-                          {availableStreams.length === 0 ? (
-                              <p className="text-sm font-bold text-indigo-400">Loading available streams from database...</p>
-                          ) : (
-                              <div className="flex flex-wrap gap-3">
-                                  {availableStreams.map(stream => (
-                                      <button 
-                                          type="button" 
-                                          key={stream} 
-                                          onClick={() => handleStreamToggle(stream)} 
-                                          className={`px-5 py-2.5 rounded-xl text-sm font-bold border-2 transition-all ${formData.streams_offered?.includes(stream) ? 'bg-indigo-600 border-indigo-600 text-white shadow-md transform scale-105' : 'bg-white border-indigo-100 text-indigo-700 hover:border-indigo-300'}`}
-                                      >
-                                          {formData.streams_offered?.includes(stream) ? '✓ ' : '+ '}{stream}
-                                      </button>
-                                  ))}
-                              </div>
-                          )}
-                      </div>
+                          {/* --- BRANDING & SIGNATURES --- */}
+                          <div className="bg-amber-50/50 p-6 md:p-8 rounded-2xl border border-amber-100">
+                              <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-6 flex items-center gap-2 border-b border-amber-200/50 pb-2">
+                                  <MdPalette className="text-base" /> Branding & Signatures (For ID Cards)
+                              </h4>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                  
+                                  <div className="bg-white p-5 rounded-xl border border-amber-200 shadow-sm flex flex-col gap-3">
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">School Logo</label>
+                                      {formData.logo_url && (
+                                          <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 w-max mb-2">
+                                              <img src={getImageUrl(formData.logo_url)} className="h-16 object-contain" alt="Logo" />
+                                          </div>
+                                      )}
+                                      <input type="file" accept="image/*" onChange={(e) => handleImageUpload(e, 'logo_url')} className="text-xs w-full file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-amber-50 file:text-amber-700 hover:file:bg-amber-100 cursor-pointer" />
+                                      <input type="text" name="logo_url" value={formData.logo_url} onChange={handleInputChange} placeholder="Or paste logo URL manually..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none text-xs font-mono text-slate-500" />
+                                  </div>
 
-                      {/* --- COURSES SELECTION (FILTERS BASED ON STREAM) --- */}
-                      <div>
-                          <h4 className="text-sm font-extrabold text-green-600 uppercase tracking-widest mb-4 flex items-center gap-2">
-                              <span className="bg-green-100 p-2 rounded-lg">📚</span> 2. Select Authorized Courses
-                          </h4>
-                          
-                          {!(formData.streams_offered?.length > 0) ? (
-                              <div className="p-4 bg-white border border-yellow-200 rounded-xl text-yellow-700 text-sm font-bold shadow-sm">
-                                  ⚠️ Please select at least one Stream above to view available courses!
+                                  <div className="bg-white p-5 rounded-xl border border-amber-200 shadow-sm flex flex-col gap-3">
+                                      <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">Principal's Signature</label>
+                                      {formData.signature_url && (
+                                          <div className="bg-slate-50 p-2 rounded-lg border border-slate-200 w-max mb-2">
+                                              <img src={getImageUrl(formData.signature_url)} className="h-12 object-contain mix-blend-multiply" alt="Signature" />
+                                          </div>
+                                      )}
+                                      <input type="file" accept="image/*" onChange={(e) => handleImageUpload(e, 'signature_url')} className="text-xs w-full file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-amber-50 file:text-amber-700 hover:file:bg-amber-100 cursor-pointer" />
+                                      <input type="text" name="signature_url" value={formData.signature_url} onChange={handleInputChange} placeholder="Or paste signature URL manually..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none text-xs font-mono text-slate-500" />
+                                  </div>
+
                               </div>
-                          ) : (
-                              <div className="flex flex-wrap gap-3">
-                                  {rawStreamsData
-                                      .filter(s => (formData.streams_offered || []).includes(s.category))
-                                      .map(s => {
-                                          const courseName = s.category ? `${s.category} - ${s.name}` : s.name;
-                                          return (
+                          </div>
+
+                          {/* --- PAYMENT GATEWAY CONFIGURATION --- */}
+                          <div className="bg-slate-900 p-6 md:p-8 rounded-2xl border border-slate-800 shadow-lg relative overflow-hidden">
+                              <div className="absolute top-0 right-0 p-4 opacity-10 text-6xl">🔒</div>
+                              <h4 className="text-xs font-black text-amber-400 uppercase tracking-widest mb-6 flex items-center gap-2 border-b border-slate-700 pb-2 relative z-10">
+                                  <MdOutlinePayment className="text-base" /> Secure Fee Collection Gateway
+                              </h4>
+                              
+                              <div className="mb-6 relative z-10">
+                                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Primary Collection Mode</label>
+                                  <select name="payment_mode" value={formData.payment_mode} onChange={handleInputChange} className="w-full md:w-1/3 mt-2 p-3 bg-slate-800 border border-slate-600 rounded-xl font-black text-white focus:ring-2 focus:ring-amber-500 outline-none shadow-sm cursor-pointer">
+                                      <option value="UPI">UPI / QR Code</option>
+                                      <option value="Bank Transfer">Direct Bank Transfer</option>
+                                      <option value="Razorpay">Razorpay Gateway</option>
+                                  </select>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 bg-slate-800/50 p-6 rounded-2xl border border-slate-700 relative z-10">
+                                  {formData.payment_mode === 'UPI' && (
+                                      <div className="col-span-full md:col-span-1">
+                                          <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">School UPI ID</label>
+                                          <input type="text" name="upi_id" value={formData.upi_id} onChange={handleInputChange} placeholder="e.g. schoolname@sbi" className="w-full mt-2 p-3 bg-slate-900 border border-slate-600 rounded-xl focus:border-amber-500 outline-none font-bold text-white transition-colors" />
+                                      </div>
+                                  )}
+
+                                  {formData.payment_mode === 'Bank Transfer' && (
+                                      <>
+                                          <div>
+                                              <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Account Number</label>
+                                              <input type="text" name="bank_account_no" value={formData.bank_account_no} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-900 border border-slate-600 rounded-xl focus:border-amber-500 outline-none font-mono font-bold tracking-widest text-white transition-colors" />
+                                          </div>
+                                          <div>
+                                              <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">IFSC Code</label>
+                                              <input type="text" name="bank_ifsc" value={formData.bank_ifsc} onChange={handleInputChange} className="w-full mt-2 p-3 bg-slate-900 border border-slate-600 rounded-xl focus:border-amber-500 outline-none font-mono uppercase text-white transition-colors" />
+                                          </div>
+                                      </>
+                                  )}
+
+                                  {formData.payment_mode === 'Razorpay' && (
+                                      <div className="col-span-full lg:col-span-2">
+                                          <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Razorpay Key ID</label>
+                                          <input type="text" name="razorpay_key" value={formData.razorpay_key} onChange={handleInputChange} placeholder="rzp_live_xxxxxxxxxxxxxx" className="w-full mt-2 p-3 bg-slate-900 border border-slate-600 rounded-xl focus:border-amber-500 outline-none font-mono text-white transition-colors" />
+                                      </div>
+                                  )}
+                              </div>
+                              
+                              <div className="mt-4 text-[11px] font-bold text-amber-500 flex items-center gap-2 bg-amber-500/10 w-fit px-3 py-1.5 rounded-lg border border-amber-500/20">
+                                  <MdWarningAmber className="text-base" /> Changing sensitive payment details requires email OTP verification for security.
+                              </div>
+                          </div>
+
+                          {/* --- DYNAMIC STREAMS & COURSES --- */}
+                          <div className="bg-indigo-50/30 p-6 md:p-8 rounded-2xl border border-indigo-100">
+                              <div className="mb-8">
+                                  <h4 className="text-xs font-black text-indigo-700 uppercase tracking-widest mb-4 flex items-center gap-2 border-b border-indigo-100 pb-2">
+                                      1. Select Authorized Streams
+                                  </h4>
+                                  {availableStreams.length === 0 ? (
+                                      <p className="text-sm font-bold text-indigo-400">Loading available streams from database...</p>
+                                  ) : (
+                                      <div className="flex flex-wrap gap-3">
+                                          {availableStreams.map(stream => (
                                               <button 
                                                   type="button" 
-                                                  key={courseName} 
-                                                  onClick={() => handleCourseToggle(courseName)} 
-                                                  className={`px-4 py-2 rounded-lg text-xs font-bold border-2 transition-all ${formData.courses_offered.includes(courseName) ? 'bg-green-500 border-green-500 text-white shadow-md' : 'bg-white border-green-100 text-green-700 hover:border-green-300'}`}
+                                                  key={stream} 
+                                                  onClick={() => handleStreamToggle(stream)} 
+                                                  className={`px-5 py-2.5 rounded-xl text-sm font-bold border-2 transition-all shadow-sm ${formData.streams_offered?.includes(stream) ? 'bg-indigo-600 border-indigo-600 text-white transform scale-105' : 'bg-white border-indigo-100 text-indigo-700 hover:border-indigo-300'}`}
                                               >
-                                                  {formData.courses_offered.includes(courseName) ? '✓ ' : '+ '}{courseName}
+                                                  {formData.streams_offered?.includes(stream) ? '✓ ' : '+ '}{stream}
                                               </button>
-                                          );
-                                      })
-                                  }
+                                          ))}
+                                      </div>
+                                  )}
                               </div>
-                          )}
-                      </div>
 
-                  </div>
-                  {/* ========================================================= */}
+                              <div>
+                                  <h4 className="text-xs font-black text-emerald-700 uppercase tracking-widest mb-4 flex items-center gap-2 border-b border-emerald-100 pb-2">
+                                      2. Select Authorized Courses
+                                  </h4>
+                                  
+                                  {!(formData.streams_offered?.length > 0) ? (
+                                      <div className="p-4 bg-white border border-amber-200 rounded-xl text-amber-700 text-sm font-bold shadow-sm flex items-center gap-2">
+                                          <MdWarningAmber className="text-lg" /> Please select at least one Stream above to view available courses!
+                                      </div>
+                                  ) : (
+                                      <div className="flex flex-wrap gap-3">
+                                          {rawStreamsData
+                                              .filter(s => (formData.streams_offered || []).includes(s.category))
+                                              .map(s => {
+                                                  const courseName = s.category ? `${s.category} - ${s.name}` : s.name;
+                                                  return (
+                                                      <button 
+                                                          type="button" 
+                                                          key={courseName} 
+                                                          onClick={() => handleCourseToggle(courseName)} 
+                                                          className={`px-4 py-2 rounded-lg text-xs font-bold border-2 transition-all shadow-sm ${formData.courses_offered.includes(courseName) ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-emerald-100 text-emerald-700 hover:border-emerald-300'}`}
+                                                      >
+                                                          {formData.courses_offered.includes(courseName) ? '✓ ' : '+ '}{courseName}
+                                                      </button>
+                                                  );
+                                              })
+                                          }
+                                      </div>
+                                  )}
+                              </div>
+                          </div>
 
-                  <div className="pt-6 border-t border-gray-100 flex gap-4">
-                      <button type="button" onClick={() => setShowForm(false)} className="px-8 py-4 bg-gray-100 text-gray-700 font-bold rounded-xl hover:bg-gray-200 transition-colors">
-                          Cancel
-                      </button>
-                      <button type="submit" disabled={loading} className="flex-1 bg-slate-900 hover:bg-black text-white font-black py-4 rounded-xl shadow-lg transition-transform transform hover:-translate-y-1 text-lg disabled:opacity-50 flex items-center justify-center gap-2">
-                          {loading ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> : '💾 Save Profile'}
-                      </button>
+                          <div className="pt-6 border-t border-slate-200 flex gap-4">
+                              <button type="button" onClick={() => setShowForm(false)} className="px-8 py-4 bg-slate-100 text-slate-700 font-bold rounded-xl hover:bg-slate-200 transition-colors shadow-sm">
+                                  Cancel
+                              </button>
+                              <button type="submit" disabled={loading} className="flex-1 bg-slate-900 hover:bg-black text-white font-black py-4 rounded-xl shadow-lg transition-transform transform hover:-translate-y-1 text-base disabled:opacity-50 flex items-center justify-center gap-2">
+                                  {loading ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> : '💾 Save Profile'}
+                              </button>
+                          </div>
+                      </form>
                   </div>
-              </form>
+              ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                      {loading && schools.length === 0 ? (
+                          <div className="col-span-full text-center py-12 text-slate-400 font-bold animate-pulse">Loading CFAC Network...</div>
+                      ) : schools.map(school => {
+                          let displayStreams = [];
+                          try {
+                              displayStreams = typeof school.streams_offered === 'string' ? JSON.parse(school.streams_offered) : (school.streams_offered || []);
+                          } catch(e){}
+
+                          return (
+                          <div key={school.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col group">
+                              <div className="p-6 border-b border-slate-50 flex-1 relative bg-gradient-to-b from-white to-slate-50/50">
+                                  {school.logo_url && (
+                                      <img src={getImageUrl(school.logo_url)} className="absolute top-6 right-6 w-12 h-12 object-contain opacity-40 mix-blend-multiply group-hover:opacity-100 transition-opacity" alt="Logo" />
+                                  )}
+                                  <div className="flex justify-between items-start mb-4">
+                                      <span className="bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-black px-2.5 py-0.5 rounded uppercase tracking-widest">{school.code}</span>
+                                      <span className={`text-[9px] font-black px-2 py-0.5 rounded border uppercase tracking-widest flex items-center gap-1 ${school.payment_mode === 'UPI' ? 'bg-purple-50 text-purple-700 border-purple-200' : school.payment_mode === 'Razorpay' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
+                                          <MdAccountBalance className="text-xs" /> {school.payment_mode}
+                                      </span>
+                                  </div>
+                                  <h3 className="text-lg font-black text-slate-900 leading-tight mb-1.5 pr-14">{school.name}</h3>
+                                  <p className="text-xs text-slate-500 font-semibold flex items-center gap-1.5 mb-4"><MdLocationOn className="text-slate-400" /> {school.city}, {school.state}</p>
+                                  
+                                  {displayStreams.length > 0 && (
+                                      <div className="flex flex-wrap gap-1.5 mt-2">
+                                          {displayStreams.map(st => (
+                                              <span key={st} className="bg-blue-50 text-blue-700 border border-blue-100 text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-widest">{st}</span>
+                                          ))}
+                                      </div>
+                                  )}
+                              </div>
+                              
+                              <div className="bg-slate-50/80 p-5 flex flex-col gap-3 border-t border-slate-100">
+                                  <div className="flex items-center gap-2">
+                                      <button 
+                                          onClick={() => handleCopyLink(school.code)} 
+                                          className={`flex-1 font-bold py-2 rounded-lg transition-colors text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 border shadow-sm ${copiedId === school.code ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:text-blue-600 hover:border-blue-200'}`}
+                                      >
+                                          {copiedId === school.code ? <><MdCheckCircle className="text-sm" /> Copied</> : <><MdContentCopy className="text-sm" /> Copy Link</>}
+                                      </button>
+
+                                      <button 
+                                          onClick={() => handleCopyAddress(school.id, school.features_config)} 
+                                          className={`flex-1 font-bold py-2 rounded-lg transition-colors text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 border shadow-sm ${copiedAddressId === school.id ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:text-blue-600 hover:border-blue-200'}`}
+                                      >
+                                          {copiedAddressId === school.id ? <><MdCheckCircle className="text-sm" /> Copied</> : <><MdLocationOn className="text-sm" /> Address</>}
+                                      </button>
+                                  </div>
+
+                                  <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60">
+                                      <button 
+                                          onClick={() => openMasterTimeline(school)}
+                                          className="flex-1 bg-white border border-slate-200 text-slate-600 font-bold py-2 rounded-lg hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 transition-colors text-[11px] uppercase tracking-wider shadow-sm flex items-center justify-center gap-1.5"
+                                      >
+                                          <MdHistory className="text-sm" /> View Timeline
+                                      </button>
+                                      
+                                      <div className="flex gap-2">
+                                          <button 
+                                              onClick={() => openEditForm(school)} 
+                                              className="w-9 h-9 flex items-center justify-center bg-white border border-slate-200 text-slate-500 rounded-lg hover:bg-blue-50 hover:text-blue-600 hover:border-blue-300 transition-colors shadow-sm"
+                                              title="Edit Institution"
+                                          >
+                                              <MdEdit className="text-base" />
+                                          </button>
+                                          <button 
+                                              onClick={() => deleteSchool(school.id)} 
+                                              className="w-9 h-9 flex items-center justify-center bg-white border border-slate-200 text-slate-400 rounded-lg hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition-colors shadow-sm"
+                                              title="Delete Institution"
+                                          >
+                                              <MdDeleteOutline className="text-base" />
+                                          </button>
+                                      </div>
+                                  </div>
+                              </div>
+                          </div>
+                      )})}
+                  </div>
+              )}
           </div>
-      ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-              {loading && schools.length === 0 ? (
-                  <div className="col-span-full text-center py-12 text-gray-400 font-bold animate-pulse">Loading CFAC Network...</div>
-              ) : schools.map(school => {
-                  
-                  // Helper to safely parse streams for the UI badge
-                  let displayStreams = [];
-                  try {
-                      displayStreams = typeof school.streams_offered === 'string' ? JSON.parse(school.streams_offered) : (school.streams_offered || []);
-                  } catch(e){}
+      </div>
 
-                  return (
-                  <div key={school.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm hover:shadow-lg transition-all overflow-hidden flex flex-col">
-                      <div className="p-6 border-b border-gray-50 flex-1 relative">
-                          {/* Mini Logo Preview */}
-                          {school.logo_url && (
-                              <img src={getImageUrl(school.logo_url)} className="absolute top-6 right-6 w-10 h-10 object-contain opacity-50" />
-                          )}
-                          <div className="flex justify-between items-start mb-4">
-                              <span className="bg-blue-50 text-blue-700 text-[10px] font-black px-3 py-1 rounded-md uppercase tracking-wider">{school.code}</span>
-                              <span className={`text-[10px] font-black px-2 py-1 rounded-md uppercase flex items-center gap-1 ${school.payment_mode === 'UPI' ? 'bg-purple-50 text-purple-700' : school.payment_mode === 'Razorpay' ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700'}`}>
-                                  💳 {school.payment_mode}
-                              </span>
-                          </div>
-                          <h3 className="text-xl font-black text-gray-900 leading-tight mb-1 pr-12">{school.name}</h3>
-                          <p className="text-sm text-gray-500 font-medium flex items-center gap-1 mb-3">📍 {school.city}, {school.state}</p>
-                          
-                          {/* SHOW STREAMS ON THE CARD DASHBOARD */}
-                          {displayStreams.length > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-2">
-                                  {displayStreams.map(st => (
-                                      <span key={st} className="bg-indigo-50 text-indigo-700 text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-widest">{st}</span>
-                                  ))}
-                              </div>
-                          )}
+      {/* ================================================================= */}
+      {/* MODAL: STRICT VIEW-ONLY MASTER TIMELINE (SLIDE OVER) */}
+      {/* ================================================================= */}
+      {isTimelineOpen && activeTimelineSchool && (
+          <div className="fixed inset-0 z-[200] flex justify-end">
+              <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setIsTimelineOpen(false)}></div>
+              
+              <div className="w-full max-w-lg bg-white h-full shadow-2xl relative z-10 flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300" style={{ fontFamily: "'Inter', sans-serif" }}>
+                  <div className="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-start shrink-0">
+                      <div>
+                          <h3 className="text-lg font-black text-slate-900 mb-1 leading-snug flex items-center gap-2"><MdHistory className="text-blue-600" /> Master Timeline</h3>
+                          <p className="text-xs font-bold text-slate-500 truncate w-64">{activeTimelineSchool.name}</p>
                       </div>
-                      
-                      <div className="bg-gray-50 p-4 flex flex-col gap-2">
-                          <div className="flex gap-2">
-                              <button onClick={() => openEditForm(school)} className="flex-1 bg-white border border-gray-200 text-gray-700 font-bold py-2 rounded-xl hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 transition-colors text-sm">
-                                  Edit Setup
-                              </button>
-                              <button onClick={() => deleteSchool(school.id)} className="px-4 bg-white border border-gray-200 text-red-500 font-bold rounded-xl hover:bg-red-50 transition-colors">
-                                  🗑️
-                              </button>
-                          </div>
-                          
-                          <button 
-                              onClick={() => handleCopyLink(school.code)} 
-                              className={`w-full font-bold py-2.5 rounded-xl transition-colors text-xs flex items-center justify-center gap-2 border ${copiedId === school.code ? 'bg-green-50 text-green-700 border-green-200' : 'bg-blue-50 text-blue-700 border-blue-100 hover:bg-blue-100'}`}
-                          >
-                              {copiedId === school.code ? '✅ Link Copied Successfully!' : '🔗 Copy Registration Link'}
-                          </button>
-
-                          {/* NEW BUTTON: COPY POSTAL ADDRESS */}
-                          <button 
-                              onClick={() => handleCopyAddress(school.id, school.features_config)} 
-                              className={`w-full font-bold py-2.5 rounded-xl transition-colors text-xs flex items-center justify-center gap-2 border ${copiedAddressId === school.id ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100'}`}
-                          >
-                              {copiedAddressId === school.id ? '✅ Address Copied!' : '📍 Copy Postal Address'}
-                          </button>
-                      </div>
+                      <button onClick={() => setIsTimelineOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500 transition-colors shrink-0">
+                          <MdClose className="text-xl" />
+                      </button>
                   </div>
-              )})}
+
+                  <div className="bg-blue-50/50 p-4 border-b border-blue-100 shrink-0">
+                      <p className="text-xs font-semibold text-blue-800 flex items-center gap-1.5">
+                          <MdInfoOutline className="text-base" /> Strict view-only mode. Aggregating logs from Exam Ops and Work Registers.
+                      </p>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50/30 custom-scrollbar">
+                      {timelineLoading ? (
+                          <div className="text-center py-10">
+                              <div className="w-8 h-8 border-4 border-slate-200 border-t-blue-600 rounded-full animate-spin mx-auto mb-3"></div>
+                              <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Aggregating Records...</p>
+                          </div>
+                      ) : schoolTimeline.length > 0 ? (
+                          schoolTimeline.map((note, idx) => (
+                              <div key={idx} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                                  <div className="flex justify-between items-start mb-3 gap-2">
+                                      <div className="flex items-center gap-2">
+                                          <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">{note.addedBy}</span>
+                                          <span className={`text-[9px] font-black px-1.5 py-0.5 rounded border uppercase tracking-widest ${note.source === 'Work Register' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : note.source === 'Exam Ops' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
+                                              {note.source || 'System'}
+                                          </span>
+                                      </div>
+                                      <span className="text-[10px] font-bold text-slate-400 shrink-0">
+                                          {new Date(note.date).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                                      </span>
+                                  </div>
+                                  <p className="text-sm font-medium text-slate-800 whitespace-pre-wrap leading-relaxed border-l-2 border-blue-200 pl-3 py-0.5">{note.text}</p>
+                              </div>
+                          ))
+                      ) : (
+                          <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 border-dashed">
+                              <MdHistory className="text-4xl text-slate-200 mx-auto mb-2" />
+                              <p className="text-sm font-semibold text-slate-400">No timeline events recorded for this institution.</p>
+                          </div>
+                      )}
+                  </div>
+              </div>
           </div>
       )}
+
     </div>
   );
 }
@@ -10908,6 +12085,243 @@ export default function SystemOperations() {
         fetchRealTelemetry();
         const interval = setInterval(fetchRealTelemetry, 30000);
         return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );
+}
+
+
+--------------------------------------------------
+🖥️ FILE: /app/dashboard/work-register/page.tsx
+--------------------------------------------------
+
+"use client";
+import React, { useState, useMemo, useEffect } from 'react';
+import { 
+  MdSearch, MdAddBox, MdClose, MdCheckCircle, MdOutlineAssignment, 
+  MdPersonOutline, MdFilterList, MdOutlineAccessTime, MdRefresh, 
+  MdInfoOutline, MdAssignmentTurnedIn, MdCancel, MdEdit, MdHistory,
+  MdOutlineDomain, MdAttachFile, MdFlag, MdSend, MdWarningAmber, MdRestore
+} from 'react-icons/md';
+
+const API_BASE_URL = 'https://cfac.in';
+
+// Helper to format ISO to HTML datetime-local input format
+const formatForInput = (isoString) => isoString ? new Date(isoString).toISOString().slice(0,16) : '';
+
+export default function WorkRegister() {
+  const [tasks, setTasks] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [schools, setSchools] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState(null);
+
+  const [activeTab, setActiveTab] = useState('Pending'); 
+  const [searchQuery, setSearchQuery] = useState('');
+  
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isActionModalOpen, setIsActionModalOpen] = useState(false);
+  const [isTimelineOpen, setIsTimelineOpen] = useState(false);
+  
+  const [activeTask, setActiveTask] = useState(null);
+  const [actionType, setActionType] = useState(''); 
+  const [actionRemark, setActionRemark] = useState('');
+  const [newTimelineNote, setNewTimelineNote] = useState('');
+
+  const [formData, setFormData] = useState({
+      id: null,
+      title: '',
+      description: '',
+      priority: 'Medium',
+      assigned_to: '',
+      is_school_related: false,
+      school_code: '',
+      deadline: '',
+      attachment: null
+  });
+
+  const showToast = (message, type = 'success') => {
+      setToast({ message, type });
+      setTimeout(() => setToast(null), 3000);
+  };
+
+  // --- SECURITY CHECK ---
+  const isSuperUser = currentUser?.name === 'Shubojit Das' || 
+                      currentUser?.full_name === 'Shubojit Das' || 
+                      currentUser?.role === 'Chief Administrator' || 
+                      currentUser?.id === 1;
+
+  useEffect(() => {
+      const storedUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+      setCurrentUser(storedUser);
+      
+      const loadInitialData = async () => {
+          setLoading(true);
+          try {
+              const [tasksRes, usersRes, schoolsRes] = await Promise.all([
+                  fetch(`${API_BASE_URL}/api/work-register`),
+                  fetch(`${API_BASE_URL}/api/work-register/users`),
+                  fetch(`${API_BASE_URL}/api/schools`)
+              ]);
+              
+              if (tasksRes.ok) setTasks(await tasksRes.json());
+              if (usersRes.ok) setUsers(await usersRes.json());
+              if (schoolsRes.ok) setSchools(await schoolsRes.json());
+          } catch (e) {
+              console.error("Failed to load", e);
+              showToast("Failed to connect to database.", "error");
+          } finally {
+              setLoading(false);
+          }
+      };
+      loadInitialData();
+  }, []);
+
+  const openForm = (task = null) => {
+      if (task) {
+          setFormData({ 
+              ...task, 
+              deadline: formatForInput(task.deadline),
+              attachment: null 
+          });
+      } else {
+          setFormData({
+              id: null, title: '', description: '', priority: 'Medium', 
+              assigned_to: currentUser?.name || currentUser?.full_name || 'Admin', 
+              is_school_related: false, school_code: '', deadline: '', attachment: null
+          });
+      }
+      setIsFormOpen(true);
+  };
+
+  const handleSaveTask = async (e) => {
+      e.preventDefault();
+      const schoolDetails = schools.find(s => s.code === formData.school_code);
+      const actualUser = currentUser?.name || currentUser?.full_name || 'Admin';
+      
+      const payload = new FormData();
+      payload.append('id', formData.id || '');
+      payload.append('title', formData.title);
+      payload.append('description', formData.description);
+      payload.append('priority', formData.priority);
+      payload.append('assigned_to', formData.assigned_to);
+      payload.append('is_school_related', formData.is_school_related);
+      payload.append('school_code', formData.school_code);
+      payload.append('school_name', schoolDetails ? schoolDetails.name : '');
+      payload.append('deadline', formData.deadline ? new Date(formData.deadline).toISOString() : '');
+      payload.append('admin_name', actualUser);
+      if (formData.attachment) payload.append('attachment', formData.attachment);
+
+      try {
+          const res = await fetch(`${API_BASE_URL}/api/work-register`, { method: 'POST', body: payload });
+          if (res.ok) {
+              showToast(formData.id ? "Task updated." : "New task assigned.");
+              setIsFormOpen(false);
+              const refreshRes = await fetch(`${API_BASE_URL}/api/work-register`);
+              setTasks(await refreshRes.json());
+          } else {
+              showToast("Failed to save task.", "error");
+          }
+      } catch(err) {
+          showToast("Error saving task", "error");
+      }
+  };
+
+  const openActionModal = (task, type) => {
+      setActiveTask(task);
+      setActionType(type);
+      setActionRemark('');
+      setIsActionModalOpen(true);
+  };
+
+  const handleProcessAction = async (e) => {
+      e.preventDefault();
+      if (!actionRemark.trim()) return showToast("Reason/Remarks are mandatory.", "error");
+      const actualUser = currentUser?.name || currentUser?.full_name || 'Admin';
+
+      try {
+          const res = await fetch(`${API_BASE_URL}/api/work-register/${activeTask.id}/action`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ 
+                  actionType, 
+                  actionRemark, 
+                  adminName: actualUser
+              })
+          });
+
+          if (res.ok) {
+              // If reopening, automatically fire a timeline note to preserve the history
+              if (actionType === 'Reopen') {
+                  await fetch(`${API_BASE_URL}/api/work-register/${activeTask.id}/timeline`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ text: `TASK REOPENED: ${actionRemark}`, adminName: actualUser })
+                  });
+              }
+
+              showToast(`Task marked as ${actionType === 'Complete' ? 'Completed' : actionType === 'Reopen' ? 'Pending' : 'Rejected'}.`);
+              setIsActionModalOpen(false);
+              const refreshRes = await fetch(`${API_BASE_URL}/api/work-register`);
+              setTasks(await refreshRes.json());
+          } else {
+              showToast("Failed to process action.", "error");
+          }
+      } catch(err) {
+          showToast("Network error.", "error");
+      }
+  };
+
+  const handleAddTimelineNote = async (e) => {
+      e.preventDefault();
+      if (!newTimelineNote.trim()) return;
+
+      try {
+          const res = await fetch(`${API_BASE_URL}/api/work-register/${activeTask.id}/timeline`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ 
+                  text: newTimelineNote.trim(), 
+                  adminName: currentUser?.name || currentUser?.full_name || 'Admin' 
+              })
+          });
+
+          if (res.ok) {
+              const data = await res.json();
+              setTasks(tasks.map(t => t.id === activeTask.id ? { ...t, timeline: data.timeline } : t));
+              setActiveTask({ ...activeTask, timeline: data.timeline }); 
+              setNewTimelineNote('');
+              showToast("Note added.");
+          } else {
+              showToast("Failed to save note.", "error");
+          }
+      } catch(err) {
+          showToast("Failed to save note.", "error");
+      }
+  };
+
+  const filteredTasks = useMemo(() => {
+      return tasks.filter(t => {
+          if (t.status !== activeTab) return false;
+          if (searchQuery) {
+              const query = searchQuery.toLowerCase();
+              const matchesTitle = t.title?.toLowerCase().includes(query);
+              const matchesDesc = t.description?.toLowerCase().includes(query);
+              const matchesSchool = t.school_name?.toLowerCase().includes(query) || t.school_code?.toLowerCase().includes(query);
+              if (!matchesTitle && !matchesDesc && !matchesSchool) return false;
+          }
+          return true;
+      });
+  }, [tasks, activeTab, searchQuery]);
+
+  const getPriorityColor = (priority) => {
+      switch(priority) {
+          case 'Urgent': return 'bg-red-50 text-red-700 border-red-200';
+          case 'Medium': return 'bg-amber-50 text-amber-700 border-amber-200';
+          case 'Low': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+          default: return 'bg-slate-50 text-slate-700 border-slate-200';
+      }
+  };
+
+  return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );
 }
 
 
@@ -24864,7 +26278,8 @@ export default function SchoolRegistrationForm() {
     const [requiresPayment, setRequiresPayment] = useState(true);
     
     const [formData, setFormData] = useState({
-        institutionType: 'Art School', institutionName: '', officialEmail: '', contactNo: '', designation: '',
+        institutionType: 'Art School', institutionName: '', officialEmail: '', contactNo: '', designation: '', 
+        coordinatorName: '', // <-- ADDED THIS LINE
         address: '', town: '', district: '', state: '', pincode: '',
         principalName: '', principalPhone: '', principalEmail: '',
         studentCount: '', teacherCount: '', 

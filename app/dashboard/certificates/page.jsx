@@ -278,4 +278,4 @@ export default function CertificateGenerator() {
       {mounted && studentsToPrint.length > 0 && typeof document !== 'undefined' && createPortal(pdfCertificates, document.body)}
     </div>
   );
-}
+} 

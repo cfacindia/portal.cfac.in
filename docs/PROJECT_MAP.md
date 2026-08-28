@@ -13,6 +13,23 @@
 │   │   │   ├── admitpage - Copy (2).jsx
 │   │   │   ├── admitpage - Copy.jsx
 │   │   │   └── page.jsx
+│   │   ├── annual-exams
+│   │   │   ├── CFAC_Exam_System_Compiled.txt
+│   │   │   ├── compile_code.js
+│   │   │   ├── documents
+│   │   │   │   └── page.jsx
+│   │   │   ├── examiners
+│   │   │   │   ├── page.jsx
+│   │   │   │   └── [id]
+│   │   │   │       └── page.jsx
+│   │   │   ├── layout.jsx
+│   │   │   ├── page.jsx
+│   │   │   ├── schedule
+│   │   │   │   └── page.jsx
+│   │   │   ├── tasks
+│   │   │   │   └── page.jsx
+│   │   │   └── tracker
+│   │   │       └── page.tsx
 │   │   ├── certificates
 │   │   │   └── page.jsx
 │   │   ├── downloads
@@ -76,9 +93,11 @@
 │   │   ├── system-management
 │   │   │   ├── page - Copy.jsx
 │   │   │   └── page.jsx
-│   │   └── system-operations
-│   │       ├── page - Copy.jsx
-│   │       └── page.jsx
+│   │   ├── system-operations
+│   │   │   ├── page - Copy.jsx
+│   │   │   └── page.jsx
+│   │   └── work-register
+│   │       └── page.tsx
 │   ├── data-deletion
 │   │   └── page.js
 │   ├── f
@@ -237,10 +256,12 @@
 │   ├── pn.json
 │   ├── ta.json
 │   └── tl.json
+├── next-env.d.ts
 ├── next.config - Copy.js
 ├── next.config.js
 ├── next.config.mjs
 ├── package-lock.json
 ├── package.json
 ├── postcss.config.mjs
-└── README.md
+├── README.md
+└── tsconfig.json

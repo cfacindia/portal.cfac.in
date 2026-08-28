@@ -2,8 +2,8 @@ const { createServer } = require('http');
 const { parse } = require('url');
 const next = require('next');
 
-// Force development mode to bypass memory-heavy production builds
-const dev = true; 
+// Use environment variable so cPanel Production mode works correctly
+const dev = process.env.NODE_ENV !== 'production';
 const app = next({ dev });
 const handle = app.getRequestHandler();
 
@@ -13,6 +13,6 @@ app.prepare().then(() => {
     handle(req, res, parsedUrl);
   }).listen(process.env.PORT || 3000, (err) => {
     if (err) throw err;
-    console.log('> CFAC Portal (Dev Mode) ready on port ' + (process.env.PORT || 3000));
+    console.log('> CFAC Portal ready on port ' + (process.env.PORT || 3000) + ' (dev: ' + dev + ')');
   });
 });
