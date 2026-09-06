@@ -23,6 +23,10 @@ export default function WorkRegister() {
   const [activeTab, setActiveTab] = useState('Pending'); 
   const [searchQuery, setSearchQuery] = useState('');
   
+  // New States for Advanced Filtering
+  const [selectedUserFilter, setSelectedUserFilter] = useState('All');
+  const [searchRole, setSearchRole] = useState('All');
+  
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isActionModalOpen, setIsActionModalOpen] = useState(false);
   const [isTimelineOpen, setIsTimelineOpen] = useState(false);
@@ -155,7 +159,6 @@ export default function WorkRegister() {
           });
 
           if (res.ok) {
-              // If reopening, automatically fire a timeline note to preserve the history
               if (actionType === 'Reopen') {
                   await fetch(`${API_BASE_URL}/api/work-register/${activeTask.id}/timeline`, {
                       method: 'POST',
@@ -204,19 +207,51 @@ export default function WorkRegister() {
       }
   };
 
+  const getTabCount = (tab) => {
+      if (tab === 'School Tasks') {
+          return tasks.filter(t => t.is_school_related === 1 || t.is_school_related === true).length;
+      }
+      return tasks.filter(t => t.status === tab && !(t.is_school_related === 1 || t.is_school_related === true)).length;
+  };
+
   const filteredTasks = useMemo(() => {
       return tasks.filter(t => {
-          if (t.status !== activeTab) return false;
+          // Tab Segregation Logic
+          const isSchoolTask = t.is_school_related === 1 || t.is_school_related === true;
+          if (activeTab === 'School Tasks') {
+              if (!isSchoolTask) return false;
+          } else {
+              if (isSchoolTask) return false;
+              if (t.status !== activeTab) return false;
+          }
+
+          // User Filter Logic
+          if (selectedUserFilter !== 'All') {
+              if (searchRole === 'Assigned To' && t.assigned_to !== selectedUserFilter) return false;
+              if (searchRole === 'Assigned By' && t.created_by !== selectedUserFilter) return false;
+              if (searchRole === 'All' && t.assigned_to !== selectedUserFilter && t.created_by !== selectedUserFilter) return false;
+          }
+
+          // Search Bar Logic
           if (searchQuery) {
               const query = searchQuery.toLowerCase();
               const matchesTitle = t.title?.toLowerCase().includes(query);
               const matchesDesc = t.description?.toLowerCase().includes(query);
               const matchesSchool = t.school_name?.toLowerCase().includes(query) || t.school_code?.toLowerCase().includes(query);
-              if (!matchesTitle && !matchesDesc && !matchesSchool) return false;
+              
+              let matchesName = false;
+              if (searchRole === 'Assigned To' || searchRole === 'All') {
+                  matchesName = matchesName || t.assigned_to?.toLowerCase().includes(query);
+              }
+              if (searchRole === 'Assigned By' || searchRole === 'All') {
+                  matchesName = matchesName || t.created_by?.toLowerCase().includes(query);
+              }
+
+              if (!matchesTitle && !matchesDesc && !matchesSchool && !matchesName) return false;
           }
           return true;
       });
-  }, [tasks, activeTab, searchQuery]);
+  }, [tasks, activeTab, searchQuery, selectedUserFilter, searchRole]);
 
   const getPriorityColor = (priority) => {
       switch(priority) {
@@ -253,34 +288,59 @@ export default function WorkRegister() {
         </button>
       </div>
 
-      {/* TABS & SEARCH BAR */}
-      <div className="px-8 bg-slate-50 border-b border-slate-200 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 shrink-0 pt-4">
-          <div className="flex gap-6 border-b border-slate-200 w-full xl:w-auto px-1">
-              {['Pending', 'Completed', 'Rejected'].map(tab => (
+      {/* TABS & ADVANCED FILTERS */}
+      <div className="px-8 bg-slate-50 border-b border-slate-200 flex flex-col gap-4 shrink-0 pt-4 pb-4">
+          {/* Tabs */}
+          <div className="flex gap-6 border-b border-slate-200 w-full overflow-x-auto px-1">
+              {['Pending', 'Completed', 'Rejected', 'School Tasks'].map(tab => (
                   <button 
                       key={tab}
                       onClick={() => setActiveTab(tab)}
-                      className={`pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 relative ${
+                      className={`pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
                           activeTab === tab ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
                       }`}
                   >
                       {tab}
                       <span className="bg-slate-100 text-slate-600 text-[10px] px-2 py-0.5 rounded-full border border-slate-200">
-                          {tasks.filter(t => t.status === tab).length}
+                          {getTabCount(tab)}
                       </span>
                   </button>
               ))}
           </div>
 
-          <div className="relative w-full xl:w-80 pb-4 xl:pb-3">
-              <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl" />
-              <input 
-                  type="text" 
-                  placeholder="Search by task, keyword, or school..." 
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-700 outline-none focus:border-blue-500 shadow-sm transition-all"
-              />
+          {/* Search & Filters */}
+          <div className="flex flex-col md:flex-row gap-4 w-full">
+              <div className="flex gap-2 flex-col sm:flex-row w-full md:w-auto shrink-0">
+                  <select 
+                      value={searchRole}
+                      onChange={(e) => setSearchRole(e.target.value)}
+                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-700 outline-none focus:border-blue-500 shadow-sm transition-all"
+                  >
+                      <option value="All">Any Role</option>
+                      <option value="Assigned To">Assigned To</option>
+                      <option value="Assigned By">Assigned By</option>
+                  </select>
+                  
+                  <select 
+                      value={selectedUserFilter}
+                      onChange={(e) => setSelectedUserFilter(e.target.value)}
+                      className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-700 outline-none focus:border-blue-500 shadow-sm transition-all min-w-[160px]"
+                  >
+                      <option value="All">All Users</option>
+                      {users.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+                  </select>
+              </div>
+
+              <div className="relative w-full flex-1">
+                  <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl" />
+                  <input 
+                      type="text" 
+                      placeholder="Search by task, keyword, school, or person name..." 
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-700 outline-none focus:border-blue-500 shadow-sm transition-all"
+                  />
+              </div>
           </div>
       </div>
 
@@ -323,6 +383,12 @@ export default function WorkRegister() {
                               </div>
 
                               <div className={`w-full lg:w-64 shrink-0 rounded-xl p-4 border flex flex-col justify-center gap-3 ${isOverdue ? 'bg-red-50/50 border-red-100' : 'bg-slate-50 border-slate-100'}`}>
+                                  <div className="flex items-center justify-between border-b border-slate-200/60 pb-2">
+                                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Created On</span>
+                                      <span className="text-xs font-semibold text-slate-700">
+                                          {task.created_at ? new Date(task.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown'}
+                                      </span>
+                                  </div>
                                   <div className="flex items-center justify-between">
                                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Assigned To</span>
                                       <span className="text-sm font-bold text-blue-700 truncate max-w-[120px]" title={task.assigned_to}>{task.assigned_to}</span>
@@ -444,8 +510,8 @@ export default function WorkRegister() {
                                       value={formData.priority} onChange={e => setFormData({...formData, priority: e.target.value})}
                                       className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm cursor-pointer"
                                   >
-                                      <option value="Urgent">🔴 Urgent</option>
-                                      <option value="Medium">🟠 Medium</option>
+                                      <option value="Urgent">🚨 Urgent</option>
+                                      <option value="Medium">⚡ Medium</option>
                                       <option value="Low">🟢 Low</option>
                                   </select>
                               </div>
@@ -467,7 +533,6 @@ export default function WorkRegister() {
                                   type="datetime-local" 
                                   value={formData.deadline} 
                                   onChange={e => setFormData({...formData, deadline: e.target.value})}
-                                  // Disable deadline editing if the task exists and the current user did NOT create it (unless they are super admin)
                                   disabled={formData.id && formData.created_by !== (currentUser?.name || currentUser?.full_name) && !isSuperUser}
                                   className="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-900 outline-none focus:border-blue-500 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                               />

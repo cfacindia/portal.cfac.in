@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { 
@@ -12,7 +12,7 @@ import {
     FaUsers, FaWater, FaCamera, FaCubes, FaFeather, FaFileSignature, FaGlobe, FaHammer, 
     FaImages, FaObjectGroup, FaUserFriends, 
     FaChevronDown, FaChevronUp, FaBullseye, FaChartLine, FaClipboardCheck, FaPenSquare,
-    FaStar, FaClock, FaTrophy, FaLock, FaCheckCircle 
+    FaStar, FaClock, FaTrophy, FaLock, FaCheckCircle, FaMusic, FaMicrophone 
 } from 'react-icons/fa';
 
 // 20 Academic-Friendly Native App Themes
@@ -39,6 +39,15 @@ const appThemes = [
     { bg: "from-emerald-600 via-emerald-800 to-stone-900", badge: "bg-emerald-400/20 text-emerald-100 border-emerald-400/30", icon: "bg-emerald-100 text-emerald-600" }
 ];
 
+// Performing Arts Dynamic Themes
+const paThemes = [
+    { bgGrad: "from-slate-900 via-indigo-950 to-slate-900", badge: "bg-indigo-500/20 text-indigo-200 border-indigo-400/30", iconBox: "bg-indigo-500/20 text-indigo-300 border-indigo-400/30", moduleNum: "bg-indigo-50 text-indigo-600 border-indigo-100", headingIcon: "text-indigo-600", stageText: "text-indigo-300", marksBadge: "text-indigo-700 bg-indigo-50 border-indigo-200", hoverBorder: "hover:border-indigo-300" },
+    { bgGrad: "from-slate-900 via-rose-950 to-slate-900", badge: "bg-rose-500/20 text-rose-200 border-rose-400/30", iconBox: "bg-rose-500/20 text-rose-300 border-rose-400/30", moduleNum: "bg-rose-50 text-rose-600 border-rose-100", headingIcon: "text-rose-600", stageText: "text-rose-300", marksBadge: "text-rose-700 bg-rose-50 border-rose-200", hoverBorder: "hover:border-rose-300" },
+    { bgGrad: "from-slate-900 via-emerald-950 to-slate-900", badge: "bg-emerald-500/20 text-emerald-200 border-emerald-400/30", iconBox: "bg-emerald-500/20 text-emerald-300 border-emerald-400/30", moduleNum: "bg-emerald-50 text-emerald-600 border-emerald-100", headingIcon: "text-emerald-600", stageText: "text-emerald-300", marksBadge: "text-emerald-700 bg-emerald-50 border-emerald-200", hoverBorder: "hover:border-emerald-300" },
+    { bgGrad: "from-slate-900 via-amber-950 to-slate-900", badge: "bg-amber-500/20 text-amber-200 border-amber-400/30", iconBox: "bg-amber-500/20 text-amber-300 border-amber-400/30", moduleNum: "bg-amber-50 text-amber-600 border-amber-100", headingIcon: "text-amber-600", stageText: "text-amber-300", marksBadge: "text-amber-700 bg-amber-50 border-amber-200", hoverBorder: "hover:border-amber-300" },
+    { bgGrad: "from-slate-900 via-cyan-950 to-slate-900", badge: "bg-cyan-500/20 text-cyan-200 border-cyan-400/30", iconBox: "bg-cyan-500/20 text-cyan-300 border-cyan-400/30", moduleNum: "bg-cyan-50 text-cyan-600 border-cyan-100", headingIcon: "text-cyan-600", stageText: "text-cyan-300", marksBadge: "text-cyan-700 bg-cyan-50 border-cyan-200", hoverBorder: "hover:border-cyan-300" }
+];
+
 // Utility to safely parse JSON if the API returns it as a string
 const safeParse = (data) => {
     if (!data) return null;
@@ -54,7 +63,9 @@ export default function InteractiveSyllabus() {
     const { t } = useTranslation();
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
+    
     const [theme, setTheme] = useState(appThemes[0]);
+    const [paTheme, setPaTheme] = useState(paThemes[0]);
 
     const iconMap = {
         FaAdjust: <FaAdjust />, FaAppleAlt: <FaAppleAlt />, FaBook: <FaBook />, 
@@ -74,7 +85,12 @@ export default function InteractiveSyllabus() {
         FaUserPlus: <FaUserPlus />, FaUsers: <FaUsers />, FaWater: <FaWater />,
         FaCamera: <FaCamera />, FaCubes: <FaCubes />, FaFeather: <FaFeather />,
         FaFileSignature: <FaFileSignature />, FaGlobe: <FaGlobe />, FaHammer: <FaHammer />,
-        FaImages: <FaImages />, FaObjectGroup: <FaObjectGroup />, FaUserFriends: <FaUserFriends />
+        FaImages: <FaImages />, FaObjectGroup: <FaObjectGroup />, FaUserFriends: <FaUserFriends />,
+        FaMusic: <FaMusic />, FaMicrophone: <FaMicrophone />
+    };
+
+    const getStreamName = (item) => {
+        return item?.stream && item.stream.trim() !== '' ? item.stream.trim() : 'General';
     };
 
     useEffect(() => {
@@ -101,31 +117,30 @@ export default function InteractiveSyllabus() {
                     
                     // ========================================================
                     // STRICT DIPLOMA LIST LOGIC 
-                    // Add new diploma course database names inside this bracket
                     // ========================================================
                     const diplomaCoursesList = [
-                        "DADP I",
-                        "DADP II",
-                        "DADP III",
-                        "DADP IV"
+                        "DADP I", "DADP II", "DADP III", "DADP IV"
                     ];
-
-                    // Check if the current course is exactly inside the list above
                     const currentCourseDbName = parsedData.course_name.trim().toUpperCase();
                     const isDiploma = diplomaCoursesList.some(course => course.toUpperCase() === currentCourseDbName);
-                    
                     setIsDiplomaCourse(isDiploma);
                     // ========================================================
                     
+                    // Theme Calculation for Standard Art & Craft
                     const courseList = [
                         "Beginner I", "Beginner-II", "Primary I", "Primary II", "Primary III", 
                         "1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year", "6th Year", "7th Year", 
                         "FAD I", "FAD II", "FAD III", "FAD IV", "ACCDC I", "ACCDC II", "DDP I", "DDP II"
                     ];
-
                     let themeIndex = courseList.indexOf(data.course_name);
                     if (themeIndex === -1) themeIndex = 0; 
-                    setTheme(appThemes[themeIndex]);
+                    setTheme(appThemes[themeIndex % appThemes.length]);
+
+                    // Dynamic Hash Theme Calculation for Performing Arts
+                    const strForHash = (getStreamName(parsedData) || "") + (parsedData.course_name || "");
+                    let hash = 0;
+                    for (let i = 0; i < strForHash.length; i++) hash = strForHash.charCodeAt(i) + ((hash << 5) - hash);
+                    setPaTheme(paThemes[Math.abs(hash) % paThemes.length]);
 
                 } else {
                     setError(data.error);
@@ -138,6 +153,12 @@ export default function InteractiveSyllabus() {
         };
         fetchSyllabus();
     }, [t]);
+
+    const currentIsArtAndCraft = useMemo(() => {
+        if (!syllabus) return true;
+        const str = getStreamName(syllabus).toLowerCase();
+        return str.includes("art") || str.includes("craft") || str.includes("fine") || str.includes("general");
+    }, [syllabus]);
 
     const secureProps = {
         onContextMenu: (e) => e.preventDefault(),
@@ -165,8 +186,146 @@ export default function InteractiveSyllabus() {
     );
 
     // ================= DIPLOMA RENDERING ================= //
-    if (isDiplomaCourse) {
+    if (isDiplomaCourse && currentIsArtAndCraft) {
         return <PremiumUniversitySyllabus syllabus={syllabus} secureProps={secureProps} iconMap={iconMap} t={t} />;
+    }
+
+    // ================= PERFORMING ARTS RENDERING ================= //
+    if (!currentIsArtAndCraft) {
+        return (
+            <div {...secureProps} className="pb-10 max-w-3xl mx-auto">
+                <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+                    
+                    {/* PERFORMING ARTS HERO */}
+                    <div className={`bg-gradient-to-r ${paTheme.bgGrad} rounded-[1.5rem] p-6 md:p-8 text-white shadow-xl mb-8 relative overflow-hidden border border-slate-800`}>
+                        <div className="relative z-10">
+                            <div className="flex flex-wrap gap-2.5 mb-5">
+                                <span className={`px-3.5 py-1.5 ${paTheme.badge} border rounded-lg text-[9px] md:text-xs font-black tracking-widest uppercase`}>
+                                    {getStreamName(syllabus)} {t('curriculum_badge', 'CURRICULUM')}
+                                </span>
+                                {syllabus.target_age && (
+                                    <span className="px-3.5 py-1.5 bg-white/10 text-white/90 border border-white/20 rounded-lg text-[9px] md:text-xs font-bold uppercase tracking-wider">
+                                        {t('target_age', 'Target Age:')} {syllabus.target_age}
+                                    </span>
+                                )}
+                            </div>
+
+                            <h1 className="text-3xl md:text-4xl font-black tracking-tight mb-3 text-white">
+                                {syllabus.meta?.display_title || syllabus.course_name}
+                            </h1>
+
+                            <p className="text-slate-300 text-sm md:text-base leading-relaxed max-w-xl mb-6 font-normal">
+                                {syllabus.description || t('default_pa_desc', "Comprehensive syllabus encompassing technical repertoire, rhythmic understanding, and stage presentation.")}
+                            </p>
+
+                            <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-800">
+                                <div className="flex items-center gap-3">
+                                    <div className={`w-10 h-10 rounded-xl ${paTheme.iconBox} border flex items-center justify-center text-lg`}>
+                                        <FaTheaterMasks />
+                                    </div>
+                                    <div>
+                                        <p className="text-[10px] uppercase tracking-widest text-slate-400 font-bold">{t('standard_framework', 'Standard Framework')}</p>
+                                        <p className="text-[11px] font-bold text-white uppercase tracking-wide">{t('cfac_pa_division', 'CFAC Performing Arts Division')}</p>
+                                    </div>
+                                </div>
+
+                                <div className="px-4 py-2 rounded-xl bg-white/10 border border-white/20 backdrop-blur-md flex items-center gap-2">
+                                    <FaCheckCircle className="text-emerald-400 text-sm" />
+                                    <span className="text-[10px] font-black uppercase tracking-widest">
+                                        {t('total_marks', 'Total Marks:')} {syllabus.total_marks || '100'}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* MODULES */}
+                    <div className="mb-10">
+                        <div className="flex items-center justify-between mb-5">
+                            <h2 className="text-2xl font-black text-slate-800 flex items-center gap-3 tracking-tight">
+                                <FaBookOpen className={`${paTheme.headingIcon}`}/> {t('repertoire_content', 'Repertoire & Modules')}
+                            </h2>
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest hidden md:block">
+                                {syllabus.topics?.length || 0} {t('modules', 'Modules')}
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4">
+                            {syllabus.topics && syllabus.topics.map((topic, idx) => (
+                                <div key={idx} className={`bg-white p-5 rounded-2xl border border-slate-200 shadow-sm transition-all ${paTheme.hoverBorder}`}>
+                                    <div className="flex items-start gap-4">
+                                        <div className={`w-10 h-10 ${paTheme.moduleNum} border rounded-xl flex items-center justify-center shrink-0 mt-1 font-bold`}>
+                                            {idx + 1}
+                                        </div>
+                                        <div className="flex-1">
+                                            <h3 className="font-bold text-slate-900 text-sm md:text-base leading-snug">{topic.title}</h3>
+                                            {topic.description ? (
+                                                <p className="text-xs md:text-sm text-slate-600 mt-2 leading-relaxed bg-slate-50 p-3 rounded-lg border border-slate-100">
+                                                    {topic.description}
+                                                </p>
+                                            ) : (
+                                                <p className="text-[11px] text-slate-400 italic mt-1">{t('core_pa_module', 'Core performance module component.')}</p>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* EXAMINATIONS */}
+                    <div>
+                        <div className="flex items-center justify-between mb-5">
+                            <h2 className="text-2xl font-black text-slate-800 flex items-center gap-3 tracking-tight">
+                                <FaTrophy className="text-amber-500"/> {t('practical_assessment', 'Practical Assessment')}
+                            </h2>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-5">
+                            {syllabus.exams && syllabus.exams.map((examCat, index) => (
+                                <div key={index} className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                                    <div className="p-5 bg-gradient-to-r from-slate-900 to-slate-800 text-white flex justify-between items-center">
+                                        <div>
+                                            <span className={`text-[9px] font-black uppercase tracking-widest ${paTheme.stageText} block mb-0.5`}>{t('assessment_stage', 'Assessment Stage')}</span>
+                                            <h3 className="font-bold text-base md:text-lg text-white capitalize">{examCat.category}</h3>
+                                        </div>
+                                        <div className="text-[10px] font-bold bg-white/10 px-3 py-1.5 rounded-lg border border-white/20 flex items-center gap-2">
+                                            <FaClock className="text-slate-300"/> {examCat.total_time}
+                                        </div>
+                                    </div>
+
+                                    <div className="p-4 md:p-5 space-y-3">
+                                        {examCat.subjects && examCat.subjects.map((sub, subIdx) => (
+                                            <div key={subIdx} className="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                                <div className="flex justify-between items-center">
+                                                    <span className="font-bold text-slate-800 text-sm">{sub.name}</span>
+                                                    <span className={`font-black text-[10px] md:text-xs ${paTheme.marksBadge} px-3 py-1 rounded-md border shrink-0 ml-2`}>
+                                                        {sub.marks} {t('marks', 'Marks')}
+                                                    </span>
+                                                </div>
+                                                {sub.description && (
+                                                    <p className="text-[11px] md:text-xs text-slate-600 mt-2 pt-2 border-t border-slate-200 leading-relaxed">
+                                                        {sub.description}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                </motion.div>
+
+                {/* Footer */}
+                <div className="mt-8 -mb-10 text-center select-none flex flex-col gap-1">
+                    <p className="text-[13px] font-black text-slate-400">© {new Date().getFullYear()}</p>
+                    <p className="text-[12px] font-bold tracking-wide text-slate-400">{t('cfac_org_name', 'Contemporary Foundation For Art and Craft (CFAC)')}</p>
+                    <p className="text-[10px] font-semibold tracking-widest text-slate-400 uppercase">{t('all_rights_reserved', 'All Rights Reserved')}</p>
+                </div>
+            </div>
+        );
     }
 
     // ================= STANDARD CERTIFICATE RENDERING ================= //
@@ -638,7 +797,7 @@ function PremiumUniversitySyllabus({ syllabus, secureProps, iconMap, t }) {
                 </div>
             </motion.div>
 
-            <div className="mt-6 -mb-6 text-center select-none flex flex-col gap-1">
+            <div className="mt-8 -mb-10 text-center select-none flex flex-col gap-1">
                 <p className="text-[13px] font-black text-slate-400">
                     © {new Date().getFullYear()}
                 </p>

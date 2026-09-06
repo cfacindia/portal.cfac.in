@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
     FaAdjust, FaAppleAlt, FaBook, FaBookOpen, FaBrain, FaCube, FaCut, 
@@ -10,7 +10,7 @@ import {
     FaSprayCan, FaTheaterMasks, FaTint, FaTree, FaUser, FaUserCircle, FaUserPlus, 
     FaUsers, FaWater, FaCamera, FaCubes, FaFeather, FaFileSignature, FaGlobe, FaHammer, FaImages, FaObjectGroup, FaUserFriends,
     FaStar, FaClock, FaTrophy, FaLock, FaCheckCircle, FaFilePdf, FaTrash, FaPlus,
-    FaChevronDown, FaChevronUp, FaBullseye, FaChartLine, FaClipboardCheck, FaPenSquare 
+    FaChevronDown, FaChevronUp, FaBullseye, FaChartLine, FaClipboardCheck, FaPenSquare, FaMusic, FaMicrophone 
 } from 'react-icons/fa';
 
 import { Document, Page, Text, View, StyleSheet, Image as PDFImage, Svg, Path, PDFDownloadLink } from '@react-pdf/renderer';
@@ -24,12 +24,71 @@ const safeParse = (data) => {
     return data;
 };
 
+// STANDARD CERTIFICATE THEMES
 const appThemes = [
     { bg: "from-blue-600 to-indigo-900", badge: "bg-blue-400/20 text-blue-100 border-blue-400/30", icon: "bg-blue-50 text-blue-600 border-blue-100", pill: "bg-blue-600 text-white" },
     { bg: "from-emerald-500 to-teal-900", badge: "bg-emerald-400/20 text-emerald-100 border-emerald-400/30", icon: "bg-emerald-50 text-emerald-600 border-emerald-100", pill: "bg-emerald-600 text-white" },
     { bg: "from-rose-500 to-red-900", badge: "bg-rose-400/20 text-rose-100 border-rose-400/30", icon: "bg-rose-50 text-rose-600 border-rose-100", pill: "bg-rose-600 text-white" },
     { bg: "from-amber-500 to-orange-900", badge: "bg-amber-400/20 text-amber-100 border-amber-400/30", icon: "bg-amber-50 text-amber-600 border-amber-100", pill: "bg-amber-500 text-white" },
     { bg: "from-purple-600 to-fuchsia-900", badge: "bg-purple-400/20 text-purple-100 border-purple-400/30", icon: "bg-purple-50 text-purple-600 border-purple-100", pill: "bg-purple-600 text-white" }
+];
+
+// DYNAMIC PERFORMING ARTS THEMES
+const performingArtsThemes = [
+    {
+        pillBg: "bg-indigo-100", pillText: "text-indigo-700",
+        headerBg: "from-slate-900 via-indigo-950 to-slate-900",
+        badgeBg: "bg-indigo-500/20", badgeText: "text-indigo-200", badgeBorder: "border-indigo-400/30",
+        iconText: "text-indigo-600", iconBg: "bg-indigo-50", iconBorder: "border-indigo-100",
+        examHeaderBg: "from-indigo-950 to-slate-900", examHeaderText: "text-indigo-300",
+        markBg: "bg-indigo-50", markText: "text-indigo-700", markBorder: "border-indigo-200",
+        hoverBorder: "hover:border-indigo-300"
+    },
+    {
+        pillBg: "bg-emerald-100", pillText: "text-emerald-700",
+        headerBg: "from-slate-900 via-teal-950 to-slate-900",
+        badgeBg: "bg-teal-500/20", badgeText: "text-teal-200", badgeBorder: "border-teal-400/30",
+        iconText: "text-emerald-600", iconBg: "bg-emerald-50", iconBorder: "border-emerald-100",
+        examHeaderBg: "from-teal-950 to-slate-900", examHeaderText: "text-teal-300",
+        markBg: "bg-emerald-50", markText: "text-emerald-700", markBorder: "border-emerald-200",
+        hoverBorder: "hover:border-emerald-300"
+    },
+    {
+        pillBg: "bg-rose-100", pillText: "text-rose-700",
+        headerBg: "from-slate-900 via-rose-950 to-slate-900",
+        badgeBg: "bg-rose-500/20", badgeText: "text-rose-200", badgeBorder: "border-rose-400/30",
+        iconText: "text-rose-600", iconBg: "bg-rose-50", iconBorder: "border-rose-100",
+        examHeaderBg: "from-rose-950 to-slate-900", examHeaderText: "text-rose-300",
+        markBg: "bg-rose-50", markText: "text-rose-700", markBorder: "border-rose-200",
+        hoverBorder: "hover:border-rose-300"
+    },
+    {
+        pillBg: "bg-amber-100", pillText: "text-amber-700",
+        headerBg: "from-slate-900 via-orange-950 to-slate-900",
+        badgeBg: "bg-orange-500/20", badgeText: "text-orange-200", badgeBorder: "border-orange-400/30",
+        iconText: "text-amber-600", iconBg: "bg-amber-50", iconBorder: "border-amber-100",
+        examHeaderBg: "from-orange-950 to-slate-900", examHeaderText: "text-orange-300",
+        markBg: "bg-amber-50", markText: "text-amber-700", markBorder: "border-amber-200",
+        hoverBorder: "hover:border-amber-300"
+    },
+    {
+        pillBg: "bg-fuchsia-100", pillText: "text-fuchsia-700",
+        headerBg: "from-slate-900 via-fuchsia-950 to-slate-900",
+        badgeBg: "bg-fuchsia-500/20", badgeText: "text-fuchsia-200", badgeBorder: "border-fuchsia-400/30",
+        iconText: "text-fuchsia-600", iconBg: "bg-fuchsia-50", iconBorder: "border-fuchsia-100",
+        examHeaderBg: "from-fuchsia-950 to-slate-900", examHeaderText: "text-fuchsia-300",
+        markBg: "bg-fuchsia-50", markText: "text-fuchsia-700", markBorder: "border-fuchsia-200",
+        hoverBorder: "hover:border-fuchsia-300"
+    },
+    {
+        pillBg: "bg-cyan-100", pillText: "text-cyan-700",
+        headerBg: "from-slate-900 via-cyan-950 to-slate-900",
+        badgeBg: "bg-cyan-500/20", badgeText: "text-cyan-200", badgeBorder: "border-cyan-400/30",
+        iconText: "text-cyan-600", iconBg: "bg-cyan-50", iconBorder: "border-cyan-100",
+        examHeaderBg: "from-cyan-950 to-slate-900", examHeaderText: "text-cyan-300",
+        markBg: "bg-cyan-50", markText: "text-cyan-700", markBorder: "border-cyan-200",
+        hoverBorder: "hover:border-cyan-300"
+    }
 ];
 
 const pdfStyles = StyleSheet.create({
@@ -285,8 +344,11 @@ export default function AdminMasterSyllabus() {
 	
 	const [streamsList, setStreamsList] = useState([]);
     const [selectedCategory, setSelectedCategory] = useState("");
+    
+    // Viewer Stream-wise filter state
+    const [viewerSelectedStream, setViewerSelectedStream] = useState("Art & Craft");
 
-    // Accordion states for the Diploma Preview
+    // Accordion states for the Diploma / Detailed Preview
     const [previewActiveModule, setPreviewActiveModule] = useState(null);
     const [previewActiveAssessment, setPreviewActiveAssessment] = useState(null);
 
@@ -299,7 +361,19 @@ export default function AdminMasterSyllabus() {
         FaRecycle: <FaRecycle />, FaRedo: <FaRedo />, FaRoute: <FaRoute />, FaSearch: <FaSearch />, FaSearchPlus: <FaSearchPlus />, FaShapes: <FaShapes />, 
         FaSprayCan: <FaSprayCan />, FaTheaterMasks: <FaTheaterMasks />, FaTint: <FaTint />, FaTree: <FaTree />, FaUser: <FaUser />, FaUserCircle: <FaUserCircle />, 
         FaUserPlus: <FaUserPlus />, FaUsers: <FaUsers />, FaWater: <FaWater />, FaCamera: <FaCamera />, FaCubes: <FaCubes />, FaFeather: <FaFeather />,
-        FaFileSignature: <FaFileSignature />, FaGlobe: <FaGlobe />, FaHammer: <FaHammer />, FaImages: <FaImages />, FaObjectGroup: <FaObjectGroup />, FaUserFriends: <FaUserFriends />    
+        FaFileSignature: <FaFileSignature />, FaGlobe: <FaGlobe />, FaHammer: <FaHammer />, FaImages: <FaImages />, FaObjectGroup: <FaObjectGroup />, FaUserFriends: <FaUserFriends />,
+        FaMusic: <FaMusic />, FaMicrophone: <FaMicrophone />
+    };
+
+    // Helper to determine stream of a course
+    const getStreamName = (item) => {
+        if (!item) return "Art & Craft";
+        if (item.stream) return item.stream;
+        const name = (item.course_name || "").toUpperCase();
+        if (name.includes("DANCE") || name.includes("KATHAK") || name.includes("BHARATANATYAM")) return "Dance";
+        if (name.includes("MUSIC") || name.includes("VOCAL") || name.includes("TABLA") || name.includes("GUITAR")) return "Music";
+        if (name.includes("DRAMA") || name.includes("THEATRE") || name.includes("ACTING")) return "Drama";
+        return "Art & Craft";
     };
 
     useEffect(() => {
@@ -310,7 +384,10 @@ export default function AdminMasterSyllabus() {
                 const data = await res.json();
                 if (res.ok && data.length > 0) {
                     setAllSyllabuses(data);
-                    handleCourseSelect(data[0]);
+                    // Default selection
+                    const firstArt = data.find(c => getStreamName(c).toLowerCase().includes("art")) || data[0];
+                    handleCourseSelect(firstArt);
+                    setViewerSelectedStream(getStreamName(firstArt));
                 }
             } catch (e) {
                 console.error("Failed to connect to the curriculum server.");
@@ -334,7 +411,10 @@ export default function AdminMasterSyllabus() {
     }, []);
 
     const handleCourseSelect = (syllabusObj) => {
+        if (!syllabusObj) return;
         setActiveSyllabus(syllabusObj);
+        
+        // Generates the standard theme index (for Art & Craft)
         let hash = 0;
         const name = syllabusObj.course_name || "";
         for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
@@ -343,6 +423,44 @@ export default function AdminMasterSyllabus() {
         setPreviewActiveModule(null);
         setPreviewActiveAssessment(null);
     };
+
+    // Unique list of streams derived from syllabuses and streamsList
+    const availableStreams = useMemo(() => {
+        const streamSet = new Set(["Art & Craft"]);
+        allSyllabuses.forEach(s => {
+            const str = getStreamName(s);
+            if (str) streamSet.add(str);
+        });
+        streamsList.forEach(s => {
+            if (s.category) streamSet.add(s.category);
+        });
+        return Array.from(streamSet);
+    }, [allSyllabuses, streamsList]);
+
+    // Courses matching the currently selected stream in the top tab
+    const filteredCoursesByStream = useMemo(() => {
+        return allSyllabuses.filter(s => {
+            const courseStream = getStreamName(s).trim().toLowerCase();
+            return courseStream === viewerSelectedStream.trim().toLowerCase();
+        });
+    }, [allSyllabuses, viewerSelectedStream]);
+
+    // Check if the current course belongs to Art & Craft
+    const currentIsArtAndCraft = useMemo(() => {
+        if (!activeSyllabus) return false;
+        const str = getStreamName(activeSyllabus).toLowerCase();
+        return str.includes("art") || str.includes("craft") || str.includes("fine art");
+    }, [activeSyllabus]);
+
+    // Generate Dynamic Theme for Performing Arts based on string hash
+    const paTheme = useMemo(() => {
+        if (!activeSyllabus) return performingArtsThemes[0];
+        const str = (getStreamName(activeSyllabus) + "-" + (activeSyllabus.course_name || "")).toLowerCase();
+        let hash = 0;
+        for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
+        return performingArtsThemes[Math.abs(hash) % performingArtsThemes.length];
+    }, [activeSyllabus]);
+
 
     const handleEditClick = () => {
         const copy = JSON.parse(JSON.stringify(activeSyllabus));
@@ -354,20 +472,18 @@ export default function AdminMasterSyllabus() {
         try { copy.outcomes = typeof copy.outcomes_json === 'string' ? JSON.parse(copy.outcomes_json) : (copy.outcomes_json || copy.outcomes || []); } catch(e) { copy.outcomes = []; }
         
         const dbName = (copy.course_name || "").trim().toUpperCase();
-        const displayTitle = (copy.meta?.display_title || "").trim().toUpperCase();
         const diplomaCoursesList = ["DADP I", "DADP II", "DADP III", "DADP IV"];
         copy.course_type = diplomaCoursesList.some(c => c.toUpperCase() === dbName) ? 'Diploma' : 'Certificate';
         
-        // Set the category dropdown based on the existing stream
-        setSelectedCategory(copy.stream || "");
+        setSelectedCategory(copy.stream || getStreamName(copy));
 		setFormData(copy);
         setIsEditing(true);
     };
 
     const handleCreateNewClick = () => {
-        setSelectedCategory("");
+        setSelectedCategory(viewerSelectedStream || "Art & Craft");
         setFormData({
-            stream: "", // Added stream
+            stream: viewerSelectedStream || "Art & Craft",
             course_name: "",
             course_type: "Certificate", 
             description: "",
@@ -479,21 +595,20 @@ export default function AdminMasterSyllabus() {
     );
 
     const dbName = (activeSyllabus?.course_name || "").trim().toUpperCase();
-    const displayTitle = (activeSyllabus?.meta?.display_title || "").trim().toUpperCase();
-	const diplomaCoursesList = ["DADP I", "DADP II", "DADP III", "DADP IV"];
+    const diplomaCoursesList = ["DADP I", "DADP II", "DADP III", "DADP IV"];
     const isDiplomaPreview = diplomaCoursesList.some(c => c.toUpperCase() === dbName);
     const previewSemester = getSemester(activeSyllabus?.course_name, activeSyllabus?.meta?.display_title);
 
     return (
-        <div className="pb-12 max-w-6xl mx-auto px-8 font-sans relative">
+        <div className="w-full font-sans relative">
             
-            <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 mb-8 flex justify-between items-center">
+            <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div>
                     <h1 className="text-3xl font-black text-slate-900 tracking-tight">Master Curriculum Database</h1>
                     <p className="text-slate-500 font-medium mt-1">Viewing all {allSyllabuses.length} active courses across the CFAC network.</p>
                 </div>
                 
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-3">
                     {activeSyllabus && !isEditing && (
                         <button onClick={handleEditClick} className="flex items-center gap-2 px-6 py-4 rounded-xl font-black text-sm uppercase tracking-widest transition-all bg-slate-100 hover:bg-slate-200 text-slate-700 shadow-sm">
                             ✏️ Edit Course
@@ -511,22 +626,85 @@ export default function AdminMasterSyllabus() {
                 </div>
             </div>
 
+            {/* ================= STREAM & YEAR SELECTION BAR ================= */}
             {!isEditing && (
-                <div className="mb-10">
-                    <p className="text-xs font-black uppercase tracking-widest text-slate-400 mb-4 ml-1">Select Course to View & Export</p>
-                    <div className="flex gap-3 overflow-x-auto pb-4 custom-scrollbar">
-                        {allSyllabuses.map((course, idx) => (
-                            <button 
-                                key={idx}
-                                onClick={() => handleCourseSelect(course)}
-                                className={`shrink-0 px-6 py-3 rounded-full font-bold text-sm transition-all border ${activeSyllabus?.id === course.id ? `${theme.pill} border-transparent shadow-md transform scale-105` : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
-                            >
-                                {course.course_name}
+                <div className="mb-10 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+                    {/* STEP 1: STREAM SELECTION */}
+                    <div>
+                        <div className="flex items-center justify-between mb-2.5">
+                            <span className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                                <span className="w-2 h-2 rounded-full bg-rose-500 inline-block"></span>
+                                Step 1: Select Discipline / Stream
+                            </span>
+                            <span className="text-xs text-slate-400 font-semibold">{availableStreams.length} Streams</span>
+                        </div>
+                        <div className="flex gap-2.5 overflow-x-auto pb-2 custom-scrollbar">
+                            {availableStreams.map((stream, idx) => {
+                                const isSelected = viewerSelectedStream.toLowerCase() === stream.toLowerCase();
+                                return (
+                                    <button
+                                        key={idx}
+                                        onClick={() => {
+                                            setViewerSelectedStream(stream);
+                                            const matches = allSyllabuses.filter(s => getStreamName(s).toLowerCase() === stream.toLowerCase());
+                                            if (matches.length > 0) handleCourseSelect(matches[0]);
+                                        }}
+                                        className={`px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all shrink-0 ${
+                                            isSelected 
+                                                ? 'bg-slate-900 text-white shadow-md shadow-slate-900/10 scale-102' 
+                                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                        }`}
+                                    >
+                                        {stream}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    <div className="border-t border-slate-100"></div>
+
+                    {/* STEP 2: YEAR / COURSE SELECTION */}
+                    <div>
+                        <div className="flex items-center justify-between mb-2.5">
+                            <span className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                                Step 2: Select Course / Year ({viewerSelectedStream})
+                            </span>
+                            <span className="text-xs text-slate-400 font-semibold">{filteredCoursesByStream.length} Courses</span>
+                        </div>
+                        
+                        <div className="flex gap-2.5 overflow-x-auto pb-2 custom-scrollbar items-center">
+                            {filteredCoursesByStream.length > 0 ? (
+                                filteredCoursesByStream.map((course, idx) => {
+                                    const isSelected = activeSyllabus?.id === course.id;
+                                    // Use PA theme styling if it's not Art & Craft
+                                    const isArt = getStreamName(course).toLowerCase().includes('art') || getStreamName(course).toLowerCase().includes('craft');
+                                    
+                                    return (
+                                        <button 
+                                            key={idx}
+                                            onClick={() => handleCourseSelect(course)}
+                                            className={`shrink-0 px-5 py-2.5 rounded-full font-bold text-sm transition-all border ${
+                                                isSelected 
+                                                    ? isArt 
+                                                        ? `${theme.pill} border-transparent shadow-md transform scale-105`
+                                                        : `${paTheme.pillBg} ${paTheme.pillText} border-transparent shadow-md transform scale-105`
+                                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-white'
+                                            }`}
+                                        >
+                                            {course.course_name}
+                                        </button>
+                                    );
+                                })
+                            ) : (
+                                <p className="text-xs font-medium text-slate-400 italic py-2">No syllabuses uploaded yet under {viewerSelectedStream}. Click create to add one.</p>
+                            )}
+
+                            <button onClick={handleCreateNewClick} className="shrink-0 px-5 py-2.5 rounded-full font-bold text-sm transition-all border border-dashed border-slate-300 text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+                                + Create New Course
                             </button>
-                        ))}
-                        <button onClick={handleCreateNewClick} className="shrink-0 px-6 py-3 rounded-full font-bold text-sm transition-all border border-dashed border-slate-300 text-slate-500 hover:bg-slate-100 hover:text-slate-800">
-                            + Create New Syllabus
-                        </button>
+                        </div>
                     </div>
                 </div>
             )}
@@ -568,7 +746,7 @@ export default function AdminMasterSyllabus() {
                         {/* ================= BASIC INFO ================= */}
                         <h3 className="font-black text-slate-400 uppercase tracking-widest text-xs mb-4">Basic Information</h3>
                         <div className="grid grid-cols-2 gap-6 mb-10">
-<div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-2 gap-4">
                                 <div>
                                     <label className="block text-[11px] font-bold text-slate-500 mb-2 uppercase tracking-wide flex items-center gap-2">
                                         Stream Category <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-[9px]">STEP 1</span>
@@ -577,13 +755,12 @@ export default function AdminMasterSyllabus() {
                                         value={selectedCategory} 
                                         onChange={e => {
                                             setSelectedCategory(e.target.value);
-                                            // Reset course name when category changes
                                             setFormData({...formData, course_name: "", stream: e.target.value});
                                         }} 
                                         className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none font-bold text-slate-800 cursor-pointer"
                                     >
                                         <option value="">Select Category...</option>
-                                        {[...new Set(streamsList.map(s => s.category))].map((cat, i) => (
+                                        {[...new Set([...streamsList.map(s => s.category), "Art & Craft", "Dance", "Music", "Drama"])].filter(Boolean).map((cat, i) => (
                                             <option key={i} value={cat}>{cat}</option>
                                         ))}
                                     </select>
@@ -592,17 +769,13 @@ export default function AdminMasterSyllabus() {
                                     <label className="block text-[11px] font-bold text-slate-500 mb-2 uppercase tracking-wide flex items-center gap-2">
                                         Linked Course <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-[9px]">STEP 2</span>
                                     </label>
-                                    <select 
-                                        value={formData.course_name} 
-                                        onChange={e => setFormData({...formData, course_name: e.target.value, stream: selectedCategory})} 
-                                        disabled={!selectedCategory}
-                                        className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none font-bold text-slate-800 cursor-pointer disabled:opacity-50"
-                                    >
-                                        <option value="">Select Course...</option>
-                                        {streamsList.filter(s => s.category === selectedCategory).map((course, i) => (
-                                            <option key={i} value={course.name}>{course.name}</option>
-                                        ))}
-                                    </select>
+                                    <input 
+                                        type="text"
+                                        value={formData.course_name}
+                                        onChange={e => setFormData({...formData, course_name: e.target.value, stream: selectedCategory})}
+                                        placeholder="e.g. 1st Year Dance, Beg. I"
+                                        className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none font-bold text-slate-800"
+                                    />
                                 </div>
                                 <p className="text-[10px] text-slate-400 mt-1 col-span-2">This links the syllabus directly to the correct students in the database.</p>
                             </div>
@@ -615,7 +788,7 @@ export default function AdminMasterSyllabus() {
                                     type="text" 
                                     value={formData.meta?.display_title || ''} 
                                     onChange={e => setFormData({...formData, meta: {...formData.meta, display_title: e.target.value}})} 
-                                    placeholder="e.g. Diploma in Advanced Drawing and Painting-I" 
+                                    placeholder="e.g. Diploma in Kathak & Classical Dance-I" 
                                     className="w-full p-3 bg-indigo-50/30 border border-indigo-200 rounded-xl focus:border-indigo-500 outline-none font-bold text-slate-800" 
                                 />
                                 <p className="text-[10px] text-slate-400 mt-1">This is what the student will actually see as the heading.</p>
@@ -774,11 +947,12 @@ export default function AdminMasterSyllabus() {
                                 
                                 {isDiplomaPreview ? (
                                     // =========================================================
-                                    // ADMIN PREVIEW: DIPLOMA LAYOUT
+                                    // VIEW 1: DIPLOMA LAYOUT (KRMU only if Art & Craft)
                                     // =========================================================
                                     <div className="max-w-4xl mx-auto font-sans text-slate-900 bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200 pb-12">
-                                        <div className="mb-6 border-b border-slate-100 pb-4">
-                                            <span className="bg-amber-100 text-amber-700 px-3 py-1 rounded-full text-xs font-black uppercase tracking-widest">Premium Preview Mode</span>
+                                        <div className="mb-6 border-b border-slate-100 pb-4 flex justify-between items-center">
+                                            <span className="bg-amber-100 text-amber-700 px-3 py-1 rounded-full text-xs font-black uppercase tracking-widest">Premium Diploma Preview</span>
+                                            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">{getStreamName(activeSyllabus)}</span>
                                         </div>
 
                                         {/* HERO SECTION */}
@@ -787,17 +961,21 @@ export default function AdminMasterSyllabus() {
                                             
                                             <div className="relative z-10 flex flex-col md:flex-row md:justify-between md:items-start gap-4">
                                                 <div className="flex-1">
-                                                    <div className="inline-flex items-center gap-2.5 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-2 mb-4 shadow-sm">
-                                                        <FaLandmark className="text-amber-600 text-[16px] shrink-0 opacity-90" />
-                                                        <div className="flex flex-col">
-                                                            <span className="font-bold text-amber-700/90 text-[8px] md:text-[9px] uppercase tracking-widest leading-tight">
-                                                                Approved by the academic team of
-                                                            </span>
-                                                            <span className="font-black text-amber-900 text-[11px] md:text-[12px] uppercase tracking-widest leading-tight">
-                                                                SOAD, K.R. Mangalam University
-                                                            </span>
+                                                    {/* KRMU ONLY SHOWN IF ART & CRAFT */}
+                                                    {currentIsArtAndCraft && (
+                                                        <div className="inline-flex items-center gap-2.5 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-2 mb-4 shadow-sm">
+                                                            <FaLandmark className="text-amber-600 text-[16px] shrink-0 opacity-90" />
+                                                            <div className="flex flex-col">
+                                                                <span className="font-bold text-amber-700/90 text-[8px] md:text-[9px] uppercase tracking-widest leading-tight">
+                                                                    Approved by the academic team of
+                                                                </span>
+                                                                <span className="font-black text-amber-900 text-[11px] md:text-[12px] uppercase tracking-widest leading-tight">
+                                                                    SOAD, K.R. Mangalam University
+                                                                </span>
+                                                            </div>
                                                         </div>
-                                                    </div>
+                                                    )}
+                                                    
                                                     <h1 className="text-3xl md:text-4xl font-serif text-slate-900 font-bold leading-tight tracking-tight mb-3">
                                                         {activeSyllabus.meta?.display_title || activeSyllabus.course_name}
                                                     </h1>
@@ -984,13 +1162,14 @@ export default function AdminMasterSyllabus() {
                                         </div>
                                     </div>
 
-                                ) : (
+                                ) : currentIsArtAndCraft ? (
                                     // =========================================================
-                                    // ADMIN PREVIEW: STANDARD CERTIFICATE LAYOUT
+                                    // VIEW 2: STANDARD ART & CRAFT CERTIFICATE LAYOUT
                                     // =========================================================
                                     <div className="max-w-4xl mx-auto">
-                                        <div className="mb-6 border-b border-slate-200 pb-4">
-                                            <span className="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-xs font-black uppercase tracking-widest">Standard Preview Mode</span>
+                                        <div className="mb-6 border-b border-slate-200 pb-4 flex justify-between items-center">
+                                            <span className="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-xs font-black uppercase tracking-widest">Standard Art & Craft Curriculum</span>
+                                            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Art & Craft Division</span>
                                         </div>
                                         <div className={`bg-gradient-to-br ${theme.bg} rounded-[2rem] p-10 text-white shadow-xl mb-10 relative overflow-hidden`}>
                                             <div className="absolute -top-10 -right-10 w-64 h-64 bg-white opacity-5 rounded-full blur-3xl pointer-events-none"></div>
@@ -1015,6 +1194,8 @@ export default function AdminMasterSyllabus() {
                                                     </p>
                                                 </div>
                                                 <div className="border-t border-white/20 my-5"></div>
+                                                
+                                                {/* ONLY DISPLAYED FOR ART & CRAFT */}
                                                 <div className="pt-2 flex flex-col sm:flex-row sm:items-end justify-between gap-6">
                                                     <div className="flex flex-col gap-4 border-l-2 border-white/30 pl-4">
                                                         <div className="flex flex-col gap-1">
@@ -1037,17 +1218,20 @@ export default function AdminMasterSyllabus() {
                                         </div>
                                         
                                         <h2 className="text-2xl font-black text-slate-800 mb-6 flex items-center gap-3"><FaStar className="text-slate-400"/> Core Curriculum Outline</h2>
-                                        <div className="grid grid-cols-3 gap-4 mb-12">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mb-12">
                                             {activeSyllabus.topics && activeSyllabus.topics.map((topic, idx) => (
-                                                <div key={idx} className="bg-white p-4 rounded-xl border border-slate-200 flex items-center gap-4">
-                                                    <div className="w-10 h-10 bg-slate-100 rounded-lg flex items-center justify-center text-slate-600">{iconMap[topic.icon] || <FaBook />}</div>
-                                                    <h3 className="font-bold text-slate-800 text-sm capitalize">{topic.title}</h3>
+                                                <div key={idx} className="bg-white p-4 rounded-xl border border-slate-200 flex items-start gap-4">
+                                                    <div className="w-10 h-10 bg-slate-100 rounded-lg flex items-center justify-center text-slate-600 shrink-0 mt-0.5">{iconMap[topic.icon] || <FaBook />}</div>
+                                                    <div>
+                                                        <h3 className="font-bold text-slate-800 text-sm capitalize">{topic.title}</h3>
+                                                        {topic.description && <p className="text-xs text-slate-500 mt-1 leading-relaxed">{topic.description}</p>}
+                                                    </div>
                                                 </div>
                                             ))}
                                         </div>
 
                                         <h2 className="text-2xl font-black text-slate-800 mb-6 flex items-center gap-3"><FaTrophy className="text-slate-400"/> Examination Structure</h2>
-                                        <div className="grid grid-cols-2 gap-6">
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                             {activeSyllabus.exams && activeSyllabus.exams.map((examCat, index) => (
                                                 <div key={index} className="bg-white rounded-[1.5rem] shadow-sm border border-slate-200 relative overflow-hidden flex flex-col">
                                                     <div className="absolute left-0 top-0 bottom-0 w-2 bg-slate-800"></div>
@@ -1077,6 +1261,144 @@ export default function AdminMasterSyllabus() {
                                                     </div>
                                                 </div>
                                             ))}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    // =========================================================
+                                    // VIEW 3: DEDICATED VIEW FOR ALL OTHER STREAMS
+                                    // (Dance, Music, Drama, etc. No Univ affiliations shown)
+                                    // =========================================================
+                                    <div className="max-w-4xl mx-auto">
+                                        <div className="mb-6 border-b border-slate-200 pb-4 flex justify-between items-center">
+                                            <span className={`${paTheme.pillBg} ${paTheme.pillText} px-3 py-1 rounded-full text-xs font-black uppercase tracking-widest`}>
+                                                {getStreamName(activeSyllabus)} Performing Arts Stream
+                                            </span>
+                                            <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                                                National Board Syllabus
+                                            </span>
+                                        </div>
+
+                                        {/* Performing Arts Styled Header */}
+                                        <div className={`bg-gradient-to-r ${paTheme.headerBg} rounded-[2rem] p-8 md:p-10 text-white shadow-xl mb-10 relative overflow-hidden border border-slate-800`}>
+                                            <div className="relative z-10">
+                                                <div className="flex flex-wrap gap-2.5 mb-5">
+                                                    <span className={`px-3.5 py-1.5 ${paTheme.badgeBg} ${paTheme.badgeText} border ${paTheme.badgeBorder} rounded-lg text-xs font-black tracking-widest uppercase`}>
+                                                        {getStreamName(activeSyllabus)} CURRICULUM
+                                                    </span>
+                                                    {activeSyllabus.target_age && (
+                                                        <span className="px-3.5 py-1.5 bg-white/10 text-white/90 border border-white/20 rounded-lg text-xs font-bold uppercase tracking-wider">
+                                                            Age Group: {activeSyllabus.target_age}
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                <h1 className="text-3xl md:text-5xl font-black tracking-tight mb-4 text-white">
+                                                    {activeSyllabus.meta?.display_title || activeSyllabus.course_name}
+                                                </h1>
+
+                                                <p className="text-slate-300 text-base md:text-lg leading-relaxed max-w-3xl mb-6 font-normal">
+                                                    {activeSyllabus.description || "Comprehensive syllabus encompassing technical repertoire, rhythmic understanding, improvisation, and stage presentation."}
+                                                </p>
+
+                                                <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-800">
+                                                    <div className="flex items-center gap-3">
+                                                        <div className={`w-10 h-10 rounded-xl ${paTheme.badgeBg} border ${paTheme.badgeBorder} flex items-center justify-center ${paTheme.badgeText} text-lg`}>
+                                                            {getStreamName(activeSyllabus).toLowerCase() === 'music' ? <FaMusic /> :
+                                                             getStreamName(activeSyllabus).toLowerCase() === 'dance' ? <FaTheaterMasks /> :
+                                                             <FaMicrophone />}
+                                                        </div>
+                                                        <div>
+                                                            <p className="text-[10px] uppercase tracking-widest text-slate-400 font-bold">Standard Framework</p>
+                                                            <p className="text-sm font-bold text-white uppercase tracking-wide">CFAC Performing Arts Division</p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="px-5 py-2.5 rounded-xl bg-white/10 border border-white/20 backdrop-blur-md flex items-center gap-2">
+                                                        <FaCheckCircle className="text-emerald-400" />
+                                                        <span className="text-xs font-black uppercase tracking-widest">
+                                                            Total Marks: {activeSyllabus.total_marks || '100'}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Performance & Theoretical Modules */}
+                                        <div className="mb-10">
+                                            <div className="flex items-center justify-between mb-6">
+                                                <h2 className="text-2xl font-black text-slate-800 flex items-center gap-3">
+                                                    <FaBookOpen className={paTheme.iconText}/> Repertoire & Module Content
+                                                </h2>
+                                                <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                                                    {activeSyllabus.topics?.length || 0} Modules
+                                                </span>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                {activeSyllabus.topics && activeSyllabus.topics.map((topic, idx) => (
+                                                    <div key={idx} className={`bg-white p-5 rounded-2xl border border-slate-200 shadow-sm transition-all ${paTheme.hoverBorder}`}>
+                                                        <div className="flex items-start gap-4">
+                                                            <div className={`w-10 h-10 ${paTheme.iconBg} ${paTheme.iconText} border ${paTheme.iconBorder} rounded-xl flex items-center justify-center shrink-0 mt-1 font-bold`}>
+                                                                {idx + 1}
+                                                            </div>
+                                                            <div className="flex-1">
+                                                                <h3 className="font-bold text-slate-900 text-base leading-snug">{topic.title}</h3>
+                                                                {topic.description ? (
+                                                                    <p className="text-sm text-slate-600 mt-2 leading-relaxed bg-slate-50 p-3 rounded-lg border border-slate-100">
+                                                                        {topic.description}
+                                                                    </p>
+                                                                ) : (
+                                                                    <p className="text-xs text-slate-400 italic mt-1">Core performance module component.</p>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        {/* Practical & Theory Assessment Breakdown */}
+                                        <div>
+                                            <div className="flex items-center justify-between mb-6">
+                                                <h2 className="text-2xl font-black text-slate-800 flex items-center gap-3">
+                                                    <FaTrophy className="text-amber-500"/> Examination & Practical Assessment
+                                                </h2>
+                                                <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Annual Evaluation</span>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                                {activeSyllabus.exams && activeSyllabus.exams.map((examCat, index) => (
+                                                    <div key={index} className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                                                        <div className={`p-5 bg-gradient-to-r ${paTheme.examHeaderBg} text-white flex justify-between items-center`}>
+                                                            <div>
+                                                                <span className={`text-[10px] font-black uppercase tracking-widest ${paTheme.examHeaderText} block`}>Assessment Stage</span>
+                                                                <h3 className="font-bold text-lg text-white capitalize">{examCat.category}</h3>
+                                                            </div>
+                                                            <div className="text-xs font-bold bg-white/10 px-3 py-1.5 rounded-lg border border-white/20 flex items-center gap-2">
+                                                                <FaClock className="text-slate-300"/> {examCat.total_time}
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="p-5 space-y-3">
+                                                            {examCat.subjects && examCat.subjects.map((sub, subIdx) => (
+                                                                <div key={subIdx} className="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                                                    <div className="flex justify-between items-center">
+                                                                        <span className="font-bold text-slate-800 text-sm">{sub.name}</span>
+                                                                        <span className={`font-black text-xs ${paTheme.markBg} ${paTheme.markText} border ${paTheme.markBorder} px-3 py-1 rounded-md`}>
+                                                                            {sub.marks} Marks
+                                                                        </span>
+                                                                    </div>
+                                                                    {sub.description && (
+                                                                        <p className="text-xs text-slate-600 mt-2 pt-2 border-t border-slate-200 leading-relaxed">
+                                                                            {sub.description}
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
                                         </div>
                                     </div>
                                 )}
