@@ -714,7 +714,7 @@ export default function ManageSchools() {
                                   {school.logo_url && (
                                       <img src={getImageUrl(school.logo_url)} className="absolute top-6 right-6 w-12 h-12 object-contain opacity-40 mix-blend-multiply group-hover:opacity-100 transition-opacity" alt="Logo" />
                                   )}
-                                  <div className="flex justify-between items-start mb-4">
+                                  <div className="flex justify-start items-center gap-2 mb-4">
                                       <span className="bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-black px-2.5 py-0.5 rounded uppercase tracking-widest">{school.code}</span>
                                       <span className={`text-[9px] font-black px-2 py-0.5 rounded border uppercase tracking-widest flex items-center gap-1 ${school.payment_mode === 'UPI' ? 'bg-purple-50 text-purple-700 border-purple-200' : school.payment_mode === 'Razorpay' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
                                           <MdAccountBalance className="text-xs" /> {school.payment_mode}
