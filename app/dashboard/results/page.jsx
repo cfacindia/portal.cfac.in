@@ -35,6 +35,7 @@ export default function ResultsAndGrading() {
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [printTarget, setPrintTarget] = useState([]); 
   const [studentsToPrint, setStudentsToPrint] = useState([]); 
+  const [selectedStudentIds, setSelectedStudentIds] = useState([]);
   
   const [printSettings, setPrintSettings] = useState({
       headerText: "(A pan-India registered National level society),\nRegistered under the societies registration act XXI of 1860 (Govt. of India).Registration No-S/RS/DW(SW)/1618/2019.\nReg. Office- RZI-9/211, West Sagarpur, New Delhi-110046. Registered under the- e-ANUDAAN, Ministry of Social\nJustice & Empowerment, CSR,Ministry of Corporate Affairs and NITI Aayog- Govt. of India.\n\"Syllabus for child art & craft\"- recognized by The Global Open University, approved by the academic team of SOAD, K.R Mangalam University & registered under the\nGovt. of India (Copyright Act). Website-www.cfac.in. Email-contact@cfac.in.",
@@ -69,6 +70,7 @@ export default function ResultsAndGrading() {
       if (!selectedSchool || !selectedStream || !selectedCourse || !session) return;
       
       setLoading(true); setHasLoaded(false); 
+      setSelectedStudentIds([]); // Clear selection when fetching a new roster
       try {
           // FAST FETCH: Asks the DB for the exact examinees needed, skipping the heavy frontend filter
           const stuRes = await fetch(`https://cfac.in/api/students/roster?school_code=${encodeURIComponent(selectedSchool)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}`);
@@ -168,9 +170,20 @@ export default function ResultsAndGrading() {
       setSavingId(student.id);
       const studentMarks = marksData[student.id] || {};
       
+      // ONLY send subjects that have actual marks entered (ignores empty boxes)
+      const validMarksData = subjects
+          .filter(sub => studentMarks[sub.id] !== undefined && studentMarks[sub.id] !== '')
+          .map(sub => ({ subject_id: sub.id, marks_obtained: studentMarks[sub.id] }));
+
+      if (validMarksData.length === 0) {
+          alert("Please enter at least one mark before saving.");
+          setSavingId(null);
+          return;
+      }
+
       const payload = {
           student_id: student.id, registration_no: student.registration_no, exam_session: session, status: 'Approved',
-          marks_data: subjects.map(sub => ({ subject_id: sub.id, marks_obtained: studentMarks[sub.id] || 0 }))
+          marks_data: validMarksData
       };
 
       try {
@@ -181,7 +194,7 @@ export default function ResultsAndGrading() {
               setSuccessId(student.id);
               setMarksStatusData(prev => {
                   const updatedStatuses = { ...prev[student.id] };
-                  subjects.forEach(sub => { updatedStatuses[sub.id] = 'Approved'; });
+                  validMarksData.forEach(m => { updatedStatuses[m.subject_id] = 'Approved'; });
                   return { ...prev, [student.id]: updatedStatuses };
               });
               setTimeout(() => setSuccessId(null), 3000);
@@ -238,9 +251,40 @@ export default function ResultsAndGrading() {
       setTimeout(() => { window.print(); setTimeout(() => setStudentsToPrint([]), 500); }, 1500); 
   };
 
-  const uniqueStreams = [...new Set(dbStreams.map(s => s.category).filter(Boolean))];
-  const availableCourses = dbStreams.filter(s => s.category === selectedStream).map(s => s.name);
   const activeSchoolData = schools.find(s => s.code === selectedSchool);
+
+  // Extract only the streams assigned to the selected school
+  let uniqueStreams = [];
+  if (activeSchoolData && activeSchoolData.streams_offered) {
+      try {
+          uniqueStreams = typeof activeSchoolData.streams_offered === 'string' 
+              ? JSON.parse(activeSchoolData.streams_offered) 
+              : activeSchoolData.streams_offered;
+      } catch(e) {}
+  } 
+  
+  if (uniqueStreams.length === 0) {
+      uniqueStreams = [...new Set(dbStreams.map(s => s.category).filter(Boolean))];
+  }
+
+  const availableCourses = dbStreams.filter(s => s.category === selectedStream).map(s => s.name);
+
+  // --- SELECTION HANDLERS ---
+  const handleSelectAll = (e) => {
+      if (e.target.checked) {
+          setSelectedStudentIds(students.map(s => s.id));
+      } else {
+          setSelectedStudentIds([]);
+      }
+  };
+
+  const handleSelectStudent = (id) => {
+      if (selectedStudentIds.includes(id)) {
+          setSelectedStudentIds(selectedStudentIds.filter(sId => sId !== id));
+      } else {
+          setSelectedStudentIds([...selectedStudentIds, id]);
+      }
+  };
 
   // =========================================================================
   // THE PERFECTED MARKHSEET TEMPLATE (Govt. Board Standard - Smart Scaling)
@@ -412,7 +456,7 @@ export default function ResultsAndGrading() {
   );
 
   return (
-    <div className="max-w-[1600px] mx-auto space-y-6 animate-fade-in pb-12 font-sans relative">
+    <div className="max-w-[1600px] mx-auto space-y-3 animate-fade-in pb-0 font-sans relative -mt-2">
       
       <style dangerouslySetInnerHTML={{__html: `
         @media print {
@@ -458,8 +502,8 @@ export default function ResultsAndGrading() {
       )}
 
       {/* --- STANDARD ADMIN UI --- */}
-      <div className="print-hide space-y-6">
-          <div className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 relative overflow-hidden">
+      <div className="print-hide space-y-3 mt-0">
+          <div className="bg-white p-4 md:px-6 md:py-4 rounded-2xl shadow-sm border border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 relative overflow-hidden">
             <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-50 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3 opacity-60"></div>
             <div className="relative z-10">
               <h2 className="text-3xl font-black text-slate-900 tracking-tight">Results Verification Terminal</h2>
@@ -467,7 +511,7 @@ export default function ResultsAndGrading() {
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 relative z-20">
+          <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 relative z-20">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
                   
                   {/* --- NEW SESSION DROPDOWN --- */}
@@ -507,9 +551,9 @@ export default function ResultsAndGrading() {
               <div className="flex flex-col items-center justify-center py-20 text-slate-400"><div className="w-12 h-12 border-4 border-slate-200 border-t-emerald-500 rounded-full animate-spin mb-4"></div><p className="font-bold tracking-widest uppercase text-sm">Building Matrix...</p></div>
           ) : hasLoaded ? (
               subjects.length === 0 ? (
-                  <div className="bg-amber-50 p-12 rounded-3xl border border-amber-200 text-center shadow-sm"><div className="text-5xl mb-4">⚠️</div><h3 className="text-xl font-black text-amber-800 mb-2">Subject Mapping Required!</h3><p className="text-amber-700 font-medium">You have not mapped any subjects to <b>{selectedCourse}</b> yet.</p><a href="/dashboard/exam-master" className="inline-block mt-6 bg-amber-600 hover:bg-amber-700 text-white font-black px-6 py-3 rounded-xl shadow-md">Go to Exam Subject Master ➔</a></div>
+                  <div className="bg-amber-50 py-8 px-6 rounded-2xl border border-amber-200 text-center shadow-sm"><div className="text-5xl mb-4">⚠️</div><h3 className="text-xl font-black text-amber-800 mb-2">Subject Mapping Required!</h3><p className="text-amber-700 font-medium">You have not mapped any subjects to <b>{selectedCourse}</b> yet.</p><a href="/dashboard/exam-master" className="inline-block mt-6 bg-amber-600 hover:bg-amber-700 text-white font-black px-6 py-3 rounded-xl shadow-md">Go to Exam Subject Master ➔</a></div>
               ) : students.length === 0 ? (
-                  <div className="bg-white p-16 rounded-3xl border border-slate-200 text-center shadow-sm"><div className="text-5xl mb-4 opacity-50">🎓</div><h3 className="text-xl font-bold text-slate-700">No students found</h3></div>
+                  <div className="bg-white py-8 px-6 rounded-2xl border border-slate-200 text-center shadow-sm"><div className="text-5xl mb-4 opacity-50">🎓</div><h3 className="text-xl font-bold text-slate-700">No students found</h3></div>
               ) : (
                   <div className="bg-white rounded-3xl shadow-lg border border-slate-200 overflow-hidden">
                       <div className="p-5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-4">
@@ -517,20 +561,40 @@ export default function ResultsAndGrading() {
                               <h3 className="font-black text-slate-800 text-lg">Marks Entry & Verification</h3>
                               <span className="bg-emerald-100 text-emerald-800 text-xs font-black px-3 py-1 rounded-lg uppercase tracking-widest">{students.length} Students</span>
                           </div>
-                          <button onClick={() => openPrintConfig(students)} className="bg-indigo-600 hover:bg-indigo-700 text-white font-black px-6 py-2 rounded-xl shadow-md transition-transform hover:-translate-y-0.5 flex items-center gap-2">🖨️ Generate Bulk Marksheets</button>
+                          
+                          <div className="flex items-center gap-3">
+                              <span className="text-sm font-bold text-slate-500">{selectedStudentIds.length} Selected</span>
+                              <button 
+                                  onClick={() => openPrintConfig(students.filter(s => selectedStudentIds.includes(s.id)))} 
+                                  disabled={selectedStudentIds.length === 0}
+                                  className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-black px-6 py-2 rounded-xl shadow-md transition-transform hover:-translate-y-0.5 disabled:hover:translate-y-0 flex items-center gap-2"
+                              >
+                                  🖨️ Print Selected
+                              </button>
+                          </div>
                       </div>
-                      <div className="overflow-x-auto">
-                          <table className="w-full text-left border-collapse whitespace-nowrap min-w-max">
+                      <div className="overflow-x-auto custom-scrollbar">
+                          <table className="w-full text-left border-collapse min-w-full">
                               <thead>
-                                  <tr className="bg-slate-100 border-b border-slate-200">
-                                      <th className="p-4 text-xs font-black text-slate-500 uppercase tracking-widest sticky left-0 bg-slate-100 z-10 border-r border-slate-200 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">Student Details</th>
+                                  <tr className="bg-slate-50 border-b border-slate-200">
+                                      <th className="p-3 text-xs font-bold text-slate-600 uppercase tracking-wider sticky left-0 bg-slate-50 z-10 border-r border-slate-200 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] min-w-[220px]">
+                                          <div className="flex items-center gap-3">
+                                              <input 
+                                                  type="checkbox" 
+                                                  checked={students.length > 0 && selectedStudentIds.length === students.length}
+                                                  onChange={handleSelectAll}
+                                                  className="w-4 h-4 cursor-pointer accent-indigo-600 rounded"
+                                              />
+                                              <span>Student Details</span>
+                                          </div>
+                                      </th>
                                       {subjects.map((sub) => (
-                                          <th key={sub.id} className="p-4 text-center border-r border-slate-200">
-                                              <p className="text-xs font-black text-slate-800 mb-1">{sub.subject_name.replace(' (Internal)', '')}</p>
-                                              <div className="flex justify-center gap-3 text-[10px] font-bold uppercase tracking-widest"><span className="text-blue-600 bg-blue-50 px-2 py-0.5 rounded">Max: {sub.max_marks}</span><span className="text-red-500 bg-red-50 px-2 py-0.5 rounded">Min: {sub.min_marks}</span></div>
+                                          <th key={sub.id} className="p-2 text-center border-r border-slate-200 min-w-[90px] max-w-[120px] align-bottom">
+                                              <p className="text-xs font-bold text-slate-800 leading-tight mb-1 whitespace-normal break-words">{sub.subject_name.replace(/\s?\(Internal\)/gi, '')}</p>
+                                              <p className="text-[10px] font-semibold text-slate-400">Max: {parseFloat(sub.max_marks)}</p>
                                           </th>
                                       ))}
-                                      <th className="p-4 text-center text-xs font-black text-slate-500 uppercase tracking-widest">Actions</th>
+                                      <th className="p-3 text-center text-xs font-bold text-slate-600 uppercase tracking-wider min-w-[90px]">Status</th>
                                   </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
@@ -543,10 +607,19 @@ export default function ResultsAndGrading() {
 
                                       return (
                                           <tr key={student.id} className={`transition-colors ${hasPendingMarks ? 'bg-amber-50/30' : 'hover:bg-slate-50/50'}`}>
-                                              <td className={`p-4 sticky left-0 z-10 border-r border-slate-100 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] ${hasPendingMarks ? 'bg-amber-50/50' : 'bg-white group-hover:bg-slate-50'}`}>
+                                              <td className={`p-3 sticky left-0 z-10 border-r border-slate-200 transition-colors ${hasPendingMarks ? 'bg-amber-50/80' : 'bg-white group-hover:bg-slate-50'}`}>
                                                   <div className="flex items-center gap-3">
-                                                      <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-black">{student.name.charAt(0)}</span>}</div>
-                                                      <div><p className="font-black text-slate-900">{student.name}</p><p className="text-[10px] font-bold text-slate-400 font-mono mt-0.5">{student.registration_no}</p></div>
+                                                      <input 
+                                                          type="checkbox" 
+                                                          checked={selectedStudentIds.includes(student.id)}
+                                                          onChange={() => handleSelectStudent(student.id)}
+                                                          className="w-4 h-4 cursor-pointer accent-indigo-600 rounded shrink-0"
+                                                      />
+                                                      <div className="w-9 h-9 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-black">{student.name.charAt(0)}</span>}</div>
+                                                      <div className="min-w-[130px] pr-2">
+                                                          <p className="font-bold text-sm text-slate-900 leading-tight truncate max-w-[160px]" title={student.name}>{student.name}</p>
+                                                          <p className="text-[10px] font-semibold text-slate-500 font-mono mt-0.5">{student.registration_no}</p>
+                                                      </div>
                                                   </div>
                                               </td>
                                               {subjects.map(sub => {
@@ -556,37 +629,35 @@ export default function ResultsAndGrading() {
                                                   const isPending = status === 'Pending';
 
                                                   return (
-                                                      <td key={sub.id} className="p-4 border-r border-slate-100 align-middle text-center relative">
-                                                          {isPending && <span className="absolute -top-2 right-2 text-[9px] bg-amber-500 text-white font-black px-2 py-0.5 rounded shadow-sm">NEEDS VERIFICATION</span>}
-                                                          
+                                                      <td key={sub.id} className={`p-2 border-r border-slate-100 align-middle text-center ${isPending ? 'bg-amber-50/30' : ''}`}>
                                                           <input 
                                                               type="number" step="0.01" value={val} 
                                                               onChange={(e) => handleMarkChange(student.id, sub.id, e.target.value, sub.max_marks)} 
                                                               disabled={isLocked}
-                                                              className={`w-24 text-center p-2 rounded-xl border-2 outline-none font-black text-lg transition-colors 
+                                                              className={`w-16 h-9 text-center rounded-lg border outline-none font-bold text-sm transition-all mx-auto block
                                                                   ${isLocked ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed' :
-                                                                    isFailing ? 'bg-red-50 border-red-200 text-red-600 focus:border-red-500' : 
-                                                                    isPending ? 'bg-amber-50 border-amber-400 text-amber-800' : 'bg-slate-50 border-slate-200 text-slate-800 focus:border-emerald-500 focus:bg-white'}`} 
-                                                              placeholder="00" 
+                                                                    isFailing ? 'bg-red-50 border-red-300 text-red-700 focus:border-red-500' : 
+                                                                    isPending ? 'bg-amber-100 border-amber-400 text-amber-900 focus:border-amber-600' : 'bg-white border-slate-300 text-slate-800 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20'}`} 
+                                                              placeholder="--" 
                                                           />
                                                       </td>
                                                   );
                                               })}
-                                              <td className="p-4 text-center align-middle flex items-center justify-center gap-2">
-                                                  
-                                                  <button 
-                                                      onClick={() => saveStudentMarks(student)} 
-                                                      disabled={isSaving || isLocked} 
-                                                      className={`px-5 py-2.5 rounded-xl font-black text-sm transition-all shadow-sm 
-                                                          ${isLocked ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed' : 
-                                                            isSuccess ? 'bg-green-500 text-white' : 
-                                                            isSaving ? 'bg-slate-200 text-slate-500' : 
-                                                            hasPendingMarks ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md' : 'bg-slate-900 hover:bg-black text-white hover:-translate-y-0.5'}`}
-                                                  >
-                                                      {isLocked ? '🔒 Locked' : isSuccess ? '✅ Verified' : isSaving ? 'Processing...' : hasPendingMarks ? '✓ Verify & Publish' : '💾 Save'}
-                                                  </button>
-                                                  
-                                                  <button onClick={() => openPrintConfig([student])} className="px-3 py-2.5 rounded-xl font-black text-sm transition-all shadow-sm bg-indigo-50 hover:bg-indigo-100 text-indigo-700">🖨️ PDF</button>
+                                              <td className="p-3 text-center align-middle">
+                                                  <div className="flex flex-col items-center justify-center gap-1.5 w-full max-w-[90px] mx-auto">
+                                                      <button 
+                                                          onClick={() => saveStudentMarks(student)} 
+                                                          disabled={isSaving || isLocked} 
+                                                          className={`w-full py-1.5 rounded-lg font-bold text-xs transition-all shadow-sm flex items-center justify-center
+                                                              ${isLocked ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed' : 
+                                                                isSuccess ? 'bg-emerald-500 text-white' : 
+                                                                isSaving ? 'bg-slate-200 text-slate-500' : 
+                                                                hasPendingMarks ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'bg-slate-800 hover:bg-slate-900 text-white hover:-translate-y-0.5'}`}
+                                                      >
+                                                          {isLocked ? '🔒 Locked' : isSuccess ? '✅ Done' : isSaving ? 'Wait...' : hasPendingMarks ? 'Verify' : 'Save'}
+                                                      </button>
+                                                      <button onClick={() => openPrintConfig([student])} className="w-full py-1.5 rounded-lg font-bold text-xs transition-all shadow-sm bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center gap-1.5">🖨️ Print</button>
+                                                  </div>
                                               </td>
                                           </tr>
                                       );
@@ -597,7 +668,7 @@ export default function ResultsAndGrading() {
                   </div>
               )
           ) : (
-              <div className="bg-slate-50 border border-slate-200 border-dashed p-16 rounded-3xl text-center shadow-sm"><div className="text-5xl mb-4 opacity-40">📊</div><h3 className="text-xl font-bold text-slate-700">Ready to Enter Marks</h3><p className="text-slate-500 mt-2">Select your filters above and click "Load Examination Roster" to begin.</p></div>
+              <div className="bg-slate-50 border border-slate-200 border-dashed py-8 px-6 rounded-2xl text-center shadow-sm"><div className="text-5xl mb-4 opacity-40">📊</div><h3 className="text-xl font-bold text-slate-700">Ready to Enter Marks</h3><p className="text-slate-500 mt-2">Select your filters above and click "Load Examination Roster" to begin.</p></div>
           )}
       </div>
 

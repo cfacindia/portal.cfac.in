@@ -263,13 +263,20 @@ export default function ManageSchools() {
       const url = isEditing ? `https://cfac.in/api/schools/${formData.id}` : 'https://cfac.in/api/schools';
       const method = isEditing ? 'PUT' : 'POST';
 
-      const payloadToSave = {
-          ...formData,
-          features_config: {
-              ...(formData.features_config || {}), 
-              postal_address: formData.postal_address 
-          }
+      // Create a clean copy of formData
+      const payloadToSave = { ...formData };
+
+      // Ensure features_config exists and merge the postal address safely
+      const currentFeatures = payloadToSave.features_config || {};
+      
+      // Only merge the address if it exists, otherwise keep what's already in the config
+      payloadToSave.features_config = {
+          ...currentFeatures,
+          postal_address: formData.postal_address ? formData.postal_address : (currentFeatures.postal_address || '')
       };
+
+      // Remove the top-level postal_address to avoid confusing the backend
+      delete payloadToSave.postal_address;
 
       try {
           const saveRes = await fetch(url, {

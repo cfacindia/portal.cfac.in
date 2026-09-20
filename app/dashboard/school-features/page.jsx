@@ -107,11 +107,20 @@ export default function SchoolFeatures() {
   const saveSchoolUpdates = async () => {
       setLoading(true);
       try {
+          // Create a copy of formData to manipulate before sending
+          const payload = { ...formData };
+          
+          // If the password is empty, remove it so the database doesn't overwrite it
+          if (!payload.password || payload.password.trim() === '') {
+              delete payload.password;
+          }
+
           const res = await fetch(`https://cfac.in/api/schools/${formData.id}`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(formData)
+              body: JSON.stringify(payload) // Send the modified payload instead of formData
           });
+          
           if (res.ok) {
               setMessage("Settings saved successfully!");
               fetchSchools();
@@ -195,7 +204,14 @@ export default function SchoolFeatures() {
                                       </div>
                                       <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex-1">
                                           <p className="text-[10px] text-slate-400 font-bold uppercase mb-1">Portal Password</p>
-                                          <input type="text" name="password" value={formData.password || ''} onChange={handleInputChange} className="font-mono font-black text-blue-600 text-lg bg-transparent outline-none w-full" placeholder="Not set" />
+                                          <input 
+    type="text" 
+    name="password" 
+    value={formData.password || ''} 
+    onChange={handleInputChange} 
+    className="font-mono font-black text-blue-600 text-lg bg-transparent outline-none w-full placeholder:text-xl placeholder:tracking-widest placeholder:text-slate-400" 
+    placeholder="••••••••" 
+/>
                                       </div>
                                   </div>
                               </div>

@@ -39,6 +39,8 @@ export default function AdmitCardGenerator() {
       courseStage: "", 
       examCenter: "" 
   });
+  
+  const [selectedStudentIds, setSelectedStudentIds] = useState([]);
 
   useEffect(() => {
       setMounted(true);
@@ -63,6 +65,7 @@ export default function AdmitCardGenerator() {
       
       setLoading(true);
       setHasLoaded(false); 
+	  setSelectedStudentIds([]); // Clear selection when fetching a new roster
       try {
           // FAST FETCH: Asks the DB for the exact examinees needed, skipping the frontend filter entirely
           const stuRes = await fetch(`https://cfac.in/api/students/roster?school_code=${encodeURIComponent(selectedSchool)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}`);
@@ -121,10 +124,41 @@ export default function AdmitCardGenerator() {
           }, 1000); 
       }, 2000); 
   };
+  
+  const handleSelectAll = (e) => {
+      if (e.target.checked) {
+          setSelectedStudentIds(students.map(s => s.id));
+      } else {
+          setSelectedStudentIds([]);
+      }
+  };
 
-  const uniqueStreams = [...new Set(dbStreams.map(s => s.category).filter(Boolean))];
+  const handleSelectStudent = (id) => {
+      if (selectedStudentIds.includes(id)) {
+          setSelectedStudentIds(selectedStudentIds.filter(sId => sId !== id));
+      } else {
+          setSelectedStudentIds([...selectedStudentIds, id]);
+      }
+  };
+
+ const activeSchoolData = schools.find(s => s.code === selectedSchool);
+
+  // Extract only the streams assigned to the selected school
+  let uniqueStreams = [];
+  if (activeSchoolData && activeSchoolData.streams_offered) {
+      try {
+          uniqueStreams = typeof activeSchoolData.streams_offered === 'string' 
+              ? JSON.parse(activeSchoolData.streams_offered) 
+              : activeSchoolData.streams_offered;
+      } catch(e) {}
+  } 
+  
+  // Fallback to all streams ONLY if no school is selected yet
+  if (uniqueStreams.length === 0) {
+      uniqueStreams = [...new Set(dbStreams.map(s => s.category).filter(Boolean))];
+  }
+
   const availableCourses = dbStreams.filter(s => s.category === selectedStream).map(s => s.name);
-  const activeSchoolData = schools.find(s => s.code === selectedSchool);
 
   // =========================================================================
   // THE ADMIT CARD TEMPLATE (A4 PORTRAIT - HIGH SPEED PRINT PREVIEW OPTIMIZED)
@@ -265,7 +299,7 @@ export default function AdmitCardGenerator() {
   })();
 
   return (
-    <div className="max-w-[1600px] mx-auto space-y-6 animate-fade-in pb-2 font-sans relative">
+    <div className="max-w-[1600px] mx-auto space-y-3 animate-fade-in pb-0 font-sans relative -mt-2">
       
       {/* MAGIC A4 PORTRAIT CSS (Upgraded for High-Speed Rendering) */}
       <style dangerouslySetInnerHTML={{__html: `
@@ -350,9 +384,9 @@ export default function AdmitCardGenerator() {
           </div>
       )}
 
-      {/* --- STANDARD ADMIN UI --- */}
-      <div className="print-hide space-y-6">
-          <div className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 relative overflow-hidden">
+     {/* --- STANDARD ADMIN UI --- */}
+      <div className="print-hide space-y-3 mt-0">
+          <div className="bg-white p-4 md:px-6 md:py-4 rounded-2xl shadow-sm border border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 relative overflow-hidden">
             <div className="absolute top-0 right-0 w-64 h-64 bg-blue-50 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3 opacity-60"></div>
             <div className="relative z-10">
               <h2 className="text-3xl font-black text-slate-900 tracking-tight">Admit Card Generator</h2>
@@ -394,18 +428,40 @@ export default function AdmitCardGenerator() {
               subjects.length === 0 ? (
                   <div className="bg-amber-50 p-12 rounded-3xl border border-amber-200 text-center shadow-sm"><div className="text-5xl mb-4">⚠️</div><h3 className="text-xl font-black text-amber-800 mb-2">Subject Mapping Required!</h3><p className="text-amber-700 font-medium">You have not mapped any subjects to <b>{selectedCourse}</b> yet.</p><a href="/dashboard/exam-master" className="inline-block mt-6 bg-amber-600 hover:bg-amber-700 text-white font-black px-6 py-3 rounded-xl shadow-md">Go to Exam Subject Master ➔</a></div>
               ) : students.length === 0 ? (
-                  <div className="bg-white p-16 rounded-3xl border border-slate-200 text-center shadow-sm"><div className="text-5xl mb-4 opacity-50">🎓</div><h3 className="text-xl font-bold text-slate-700">No students found</h3></div>
+                  <div className="bg-white py-8 px-6 rounded-2xl border border-slate-200 text-center shadow-sm"><div className="text-5xl mb-4 opacity-50">🎓</div><h3 className="text-xl font-bold text-slate-700">No students found</h3></div>
               ) : (
-                  <div className="bg-white rounded-3xl shadow-lg border border-slate-200 overflow-hidden">
+                 <div className="bg-white rounded-3xl shadow-lg border border-slate-200 overflow-hidden">
                       <div className="p-5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-4">
                           <div className="flex items-center gap-3"><h3 className="font-black text-slate-800 text-lg">Examination Roster</h3><span className="bg-blue-100 text-blue-800 text-xs font-black px-3 py-1 rounded-lg uppercase tracking-widest">{students.length} Students</span></div>
-                          <button onClick={() => openPrintConfig(students)} className="bg-blue-600 hover:bg-blue-700 text-white font-black px-6 py-2 rounded-xl shadow-md transition-transform hover:-translate-y-0.5 flex items-center gap-2">🖨️ Generate Bulk Admit Cards</button>
+                          
+                          {/* UPDATED PRINT BUTTON SECTION */}
+                          <div className="flex items-center gap-3">
+                              <span className="text-sm font-bold text-slate-500">{selectedStudentIds.length} Selected</span>
+                              <button 
+                                  onClick={() => openPrintConfig(students.filter(s => selectedStudentIds.includes(s.id)))} 
+                                  disabled={selectedStudentIds.length === 0}
+                                  className="bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-black px-6 py-2 rounded-xl shadow-md transition-transform hover:-translate-y-0.5 disabled:hover:translate-y-0 flex items-center gap-2"
+                              >
+                                  🖨️ Print Selected
+                              </button>
+                          </div>
                       </div>
                       <div className="overflow-x-auto">
                           <table className="w-full text-left border-collapse whitespace-nowrap min-w-max">
                               <thead>
                                   <tr className="bg-slate-100 border-b border-slate-200">
-                                      <th className="p-4 text-xs font-black text-slate-500 uppercase tracking-widest sticky left-0 bg-slate-100 z-10 border-r border-slate-200 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">Student Details</th>
+                                      {/* UPDATED HEADER WITH 'SELECT ALL' CHECKBOX */}
+                                      <th className="p-4 text-xs font-black text-slate-500 uppercase tracking-widest sticky left-0 bg-slate-100 z-10 border-r border-slate-200 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">
+                                          <div className="flex items-center gap-3">
+                                              <input 
+                                                  type="checkbox" 
+                                                  checked={students.length > 0 && selectedStudentIds.length === students.length}
+                                                  onChange={handleSelectAll}
+                                                  className="w-4 h-4 cursor-pointer accent-blue-600 rounded"
+                                              />
+                                              <span>Student Details</span>
+                                          </div>
+                                      </th>
                                       <th className="p-4 text-xs font-black text-slate-500 uppercase tracking-widest">Course Mapped Subjects ({subjects.length})</th>
                                       <th className="p-4 text-center text-xs font-black text-slate-500 uppercase tracking-widest">Actions</th>
                                   </tr>
@@ -413,8 +469,15 @@ export default function AdmitCardGenerator() {
                               <tbody className="divide-y divide-slate-100">
                                   {students.map(student => (
                                       <tr key={student.id} className="hover:bg-slate-50/50 transition-colors">
+                                          {/* UPDATED ROW WITH INDIVIDUAL CHECKBOX */}
                                           <td className="p-4 sticky left-0 bg-white group-hover:bg-slate-50 z-10 border-r border-slate-100 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">
                                               <div className="flex items-center gap-3">
+                                                  <input 
+                                                      type="checkbox" 
+                                                      checked={selectedStudentIds.includes(student.id)}
+                                                      onChange={() => handleSelectStudent(student.id)}
+                                                      className="w-4 h-4 cursor-pointer accent-blue-600 rounded"
+                                                  />
                                                   <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-black">{student.name.charAt(0)}</span>}</div>
                                                   <div><p className="font-black text-slate-900">{student.name}</p><p className="text-[10px] font-bold text-slate-400 font-mono mt-0.5">{student.registration_no}</p></div>
                                               </div>
@@ -437,7 +500,7 @@ export default function AdmitCardGenerator() {
                   </div>
               )
           ) : (
-              <div className="bg-slate-50 border border-slate-200 border-dashed p-16 rounded-3xl text-center shadow-sm"><div className="text-5xl mb-4 opacity-40">🎫</div><h3 className="text-xl font-bold text-slate-700">Ready to Generate Admit Cards</h3><p className="text-slate-500 mt-2">Select your filters above and click "Load Exam Roster".</p></div>
+              <div className="bg-slate-50 border border-slate-200 border-dashed py-8 px-6 rounded-2xl text-center shadow-sm"><div className="text-5xl mb-4 opacity-40">🎫</div><h3 className="text-xl font-bold text-slate-700">Ready to Generate Admit Cards</h3><p className="text-slate-500 mt-2">Select your filters above and click "Load Exam Roster".</p></div>
           )}
       </div>
 
