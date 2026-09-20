@@ -27,6 +27,9 @@ export default function WorkRegister() {
   const [selectedUserFilter, setSelectedUserFilter] = useState('All');
   const [searchRole, setSearchRole] = useState('All');
   
+  // New State for School Search in the Form
+  const [schoolSearchQuery, setSchoolSearchQuery] = useState('');
+  
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isActionModalOpen, setIsActionModalOpen] = useState(false);
   const [isTimelineOpen, setIsTimelineOpen] = useState(false);
@@ -86,6 +89,7 @@ export default function WorkRegister() {
   }, []);
 
   const openForm = (task = null) => {
+      setSchoolSearchQuery(''); // Reset school search when opening form
       if (task) {
           setFormData({ 
               ...task, 
@@ -547,22 +551,56 @@ export default function WorkRegister() {
                                       type="checkbox" 
                                       checked={formData.is_school_related}
                                       onChange={e => setFormData({...formData, is_school_related: e.target.checked, school_code: ''})}
-                                      className="w-4 h-4 text-blue-600 border-slate-300 rounded focus:ring-blue-500"
+                                      className="w-4 h-4 text-blue-600 border-slate-300 rounded focus:ring-blue-500 cursor-pointer"
                                   />
                                   <span className="text-sm font-bold text-slate-700">Is this task related to a specific school?</span>
                               </label>
 
                               {formData.is_school_related && (
                                   <div className="bg-indigo-50 p-4 rounded-xl border border-indigo-100 animate-in fade-in slide-in-from-top-2">
-                                      <label className="text-[10px] font-bold text-indigo-700 uppercase tracking-widest mb-1.5 block">Select Associated Institution <span className="text-red-500">*</span></label>
-                                      <select 
-                                          required={formData.is_school_related}
-                                          value={formData.school_code} onChange={e => setFormData({...formData, school_code: e.target.value})}
-                                          className="w-full px-3 py-2.5 bg-white border border-indigo-200 rounded-lg text-sm font-bold text-slate-800 outline-none focus:border-indigo-500 shadow-sm cursor-pointer"
-                                      >
-                                          <option value="">Choose a school...</option>
-                                          {schools.map(s => <option key={s.code} value={s.code}>{s.name} ({s.code})</option>)}
-                                      </select>
+                                      <label className="text-[10px] font-bold text-indigo-700 uppercase tracking-widest mb-3 block flex items-center gap-1.5">
+                                          <MdOutlineDomain className="text-sm"/> Select Associated Institution <span className="text-red-500">*</span>
+                                      </label>
+                                      
+                                      {/* Search Bar for Schools */}
+                                      <div className="relative mb-3">
+                                          <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-indigo-400 text-lg" />
+                                          <input 
+                                              type="text"
+                                              placeholder="Search by school name or code..."
+                                              value={schoolSearchQuery}
+                                              onChange={(e) => setSchoolSearchQuery(e.target.value)}
+                                              className="w-full pl-9 pr-3 py-2 bg-white border border-indigo-200 rounded-lg text-sm font-medium text-slate-700 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 shadow-sm transition-all"
+                                          />
+                                      </div>
+
+                                      {/* Filtered Dropdown Listbox */}
+                                      <div className="bg-white border border-indigo-200 rounded-lg overflow-hidden shadow-sm">
+                                          <select 
+                                              required={formData.is_school_related}
+                                              size="5"
+                                              value={formData.school_code} 
+                                              onChange={e => setFormData({...formData, school_code: e.target.value})}
+                                              className="w-full p-2 bg-transparent text-sm font-bold text-slate-800 outline-none cursor-pointer custom-scrollbar"
+                                              style={{ minHeight: '120px' }}
+                                          >
+                                              {schools
+                                                  .filter(s => (s.name || '').toLowerCase().includes(schoolSearchQuery.toLowerCase()) || (s.code || '').toLowerCase().includes(schoolSearchQuery.toLowerCase()))
+                                                  .map(s => (
+                                                      <option key={s.code} value={s.code} className="p-2.5 hover:bg-indigo-50 border-b border-slate-50 last:border-0">
+                                                          {s.name} ({s.code})
+                                                      </option>
+                                                  ))
+                                              }
+                                              {schools.filter(s => (s.name || '').toLowerCase().includes(schoolSearchQuery.toLowerCase()) || (s.code || '').toLowerCase().includes(schoolSearchQuery.toLowerCase())).length === 0 && (
+                                                  <option disabled className="p-2.5 text-slate-400 italic font-medium">No institutions matched your search.</option>
+                                              )}
+                                          </select>
+                                      </div>
+                                      
+                                      <p className="text-[10px] text-indigo-500 font-semibold mt-2 px-1">
+                                          Click to select from the list above.
+                                      </p>
                                   </div>
                               )}
                           </div>

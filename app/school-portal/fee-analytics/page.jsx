@@ -102,7 +102,14 @@ export default function SchoolFeeAnalytics() {
               ...inv, course_name: inv.course_name ? inv.course_name.replace('Art & Craft - ', '') : 'General'
           }));
           setInvoices(cleanInvoices);
-          sessionStorage.setItem('cfac_inv_cache', JSON.stringify(rawInvoices));
+          
+          // FIX: Wrap storage in a try-catch to prevent quota crashes
+          try {
+              sessionStorage.setItem('cfac_inv_cache', JSON.stringify(rawInvoices));
+          } catch (cacheErr) {
+              console.warn("Storage quota exceeded. Bypassing cache for this session.");
+              sessionStorage.removeItem('cfac_inv_cache'); // Free up space
+          }
       }
     } catch (err) {
       console.error("Failed to load fee data", err);
@@ -603,6 +610,16 @@ export default function SchoolFeeAnalytics() {
               </h2>
               <p className="text-slate-500 text-sm font-medium mt-0.5">Comprehensive financial reporting and statements.</p>
             </div>
+          </div>
+          
+          {/* NEW: Link to Revenue Analytics Page */}
+          <div className="shrink-0 mt-2 sm:mt-0">
+              <a 
+                  href="/school-portal/revenue-analytics" 
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2.5 rounded-xl transition-colors shadow-sm flex items-center gap-2 text-sm"
+              >
+                  <FaChartBar /> Revenue Intelligence
+              </a>
           </div>
         </div>
   

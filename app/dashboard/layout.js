@@ -527,11 +527,11 @@ export default function DashboardLayout({ children }) {
         <div className="p-3.5 m-4 mt-2 bg-white/5 backdrop-blur-md rounded-2xl border border-white/10 shadow-inner relative z-10 flex items-center justify-between group transition-all hover:bg-white/10 hover:border-white/20">
           <div className="flex items-center gap-3">
               <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-md ${isChiefAdmin ? 'bg-gradient-to-br from-amber-400 to-orange-600' : 'bg-gradient-to-br from-blue-500 to-indigo-600'}`}>
-                  {user?.full_name ? user.full_name.charAt(0).toUpperCase() : 'A'}
+                  {user?.name ? user.name.charAt(0).toUpperCase() : (user?.full_name ? user.full_name.charAt(0).toUpperCase() : 'A')}
               </div>
               <div>
                   <p className="text-sm font-black text-white leading-tight truncate max-w-[110px]">
-                      {user?.full_name || 'Admin'}
+                      {user?.name || user?.full_name || 'Admin'}
                   </p>
                   <p className="text-[9px] font-bold text-emerald-400 tracking-widest uppercase mt-0.5">Secured Session</p>
               </div>
@@ -576,7 +576,7 @@ export default function DashboardLayout({ children }) {
                         <div className="absolute right-0 top-full mt-2 w-60 bg-white rounded-2xl shadow-[0_10px_40px_rgba(0,0,0,0.1)] border border-slate-100 overflow-hidden z-50 animate-fade-in">
                             <div className={`p-4 border-b border-slate-100 ${isChiefAdmin ? 'bg-amber-50/50' : 'bg-slate-50'}`}>
                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Active Session</p>
-                                <p className="font-black text-slate-800 text-sm truncate">{user?.full_name || 'Administrator'}</p>
+                                <p className="font-black text-slate-800 text-sm truncate">{user?.name || user?.full_name || 'Administrator'}</p>
                                 <p className={`text-xs font-bold mt-0.5 ${isChiefAdmin ? 'text-amber-600' : 'text-blue-600'}`}>
                                     {isChiefAdmin ? 'Chief Administrator' : 'Super Administrator'}
                                 </p>
