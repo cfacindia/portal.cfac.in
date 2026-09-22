@@ -244,6 +244,46 @@ export default function DashboardLayout({ children }) {
     }
   };
   
+  const handleWhatsAppClick = (e) => {
+    e.preventDefault();
+    
+    let activeUser = user;
+    if (!activeUser) {
+      const stored = localStorage.getItem('cfac_user');
+      if (stored) {
+        try { activeUser = JSON.parse(stored); } catch (e) {}
+      }
+    }
+
+    if (!activeUser) {
+       alert("Session data missing. Please log out and log back into the main portal.");
+       return;
+    }
+
+    try {
+        const tokenPayload = { 
+            id: activeUser.id, 
+            name: activeUser.full_name || activeUser.name || 'Admin', 
+            email: activeUser.email, 
+            role: activeUser.role,
+            tenant_id: 'tenant_cfac_01' 
+        };
+        
+        const jsonString = JSON.stringify(tokenPayload);
+        const base64String = btoa(encodeURIComponent(jsonString));
+        const token = encodeURIComponent(base64String); 
+        
+        const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        
+        // 👉 FIX: Added 'https://' for localhost
+        const baseUrl = isLocal ? 'https://localhost:3000' : 'https://cfac.in/whatsapp'; 
+        
+        window.location.href = `${baseUrl}/?source=erp&handover=${token}`;
+    } catch (err) {
+        console.error("WhatsApp Routing error:", err);
+    }
+  };
+  
   // =======================================================================
   // CROSS-SERVER MAGIC HANDOVER CLICK ROUTER FOR FINCORE
   // =======================================================================
@@ -497,6 +537,14 @@ export default function DashboardLayout({ children }) {
           >
             <span className={getIconClasses(false)}>💼</span> Accounting Portal
           </a>
+		  
+		  <a 
+  href="#" 
+  onClick={handleWhatsAppClick}
+  className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group text-slate-400 hover:bg-white/5 hover:text-slate-100 border border-transparent`}
+>
+  <span className={getIconClasses(false)}>💬</span> WhatsApp CRM
+</a>
 
           <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-3 mb-2 mt-6">System Settings</div>
 
