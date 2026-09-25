@@ -244,6 +244,9 @@ export default function DashboardLayout({ children }) {
     }
   };
   
+  // =======================================================================
+  // CROSS-SERVER MAGIC HANDOVER CLICK ROUTER FOR WHATSAPP CRM
+  // =======================================================================
   const handleWhatsAppClick = (e) => {
     e.preventDefault();
     
@@ -275,8 +278,8 @@ export default function DashboardLayout({ children }) {
         
         const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
         
-        // 👉 FIX: Added 'https://' for localhost
-        const baseUrl = isLocal ? 'https://localhost:3000' : 'https://cfac.in/whatsapp'; 
+        // Kept https:// for localhost, updated live URL to the correct standalone subdomain
+        const baseUrl = isLocal ? 'https://localhost:3000' : 'https://novamsg.cfac.in'; 
         
         window.location.href = `${baseUrl}/?source=erp&handover=${token}`;
     } catch (err) {
