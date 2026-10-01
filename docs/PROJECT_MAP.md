@@ -1,267 +1,270 @@
 === PORTAL FRONTEND FOLDER TREE ===
 
 📁 portal.cfac.in
-├── .babelrc
-├── .gitattributes
-├── .gitignore
-├── app
-│   ├── apply
-│   │   └── [school_code]
-│   │       └── page.js
-│   ├── dashboard
-│   │   ├── admit-cards
-│   │   │   ├── admitpage - Copy (2).jsx
-│   │   │   ├── admitpage - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── annual-exams
-│   │   │   ├── CFAC_Exam_System_Compiled.txt
-│   │   │   ├── compile_code.js
-│   │   │   ├── documents
-│   │   │   │   └── page.jsx
-│   │   │   ├── examiners
-│   │   │   │   ├── page.jsx
-│   │   │   │   └── [id]
-│   │   │   │       └── page.jsx
-│   │   │   ├── layout.jsx
-│   │   │   ├── page.jsx
-│   │   │   ├── schedule
-│   │   │   │   └── page.jsx
-│   │   │   ├── tasks
-│   │   │   │   └── page.jsx
-│   │   │   └── tracker
-│   │   │       └── page.tsx
-│   │   ├── certificates
-│   │   │   └── page.jsx
-│   │   ├── downloads
-│   │   │   └── page.jsx
-│   │   ├── events
-│   │   │   ├── admin page events.jsx
-│   │   │   └── page.jsx
-│   │   ├── exam-master
-│   │   │   └── page.jsx
-│   │   ├── fee-approvals
-│   │   │   └── page.js
-│   │   ├── fees
-│   │   │   ├── page - Copy.js
-│   │   │   └── page.js
-│   │   ├── forms
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── gateway-approvals
-│   │   │   └── page.jsx
-│   │   ├── grading-master
-│   │   │   └── page.jsx
-│   │   ├── id-cards
-│   │   │   └── page.jsx
-│   │   ├── layout - Copy.js
-│   │   ├── layout.js
-│   │   ├── lesson-plans
-│   │   │   ├── page - Copy.js
-│   │   │   ├── page.js
-│   │   │   └── view
-│   │   │       ├── page - Copy.js
-│   │   │       ├── page.js
-│   │   │       ├── sql-command.txt
-│   │   │       └── viewpage.js
-│   │   ├── notice-board
-│   │   │   └── page.jsx
-│   │   ├── page.js
-│   │   ├── results
-│   │   │   ├── page-backup.jsx
-│   │   │   └── page.jsx
-│   │   ├── school-features
-│   │   │   ├── Admin School-Feature page.jsx
-│   │   │   ├── New Text Document.txt
-│   │   │   └── page.jsx
-│   │   ├── schools
-│   │   │   ├── page - Copy (2).js
-│   │   │   ├── page - Copy.js
-│   │   │   └── page.js
-│   │   ├── streams
-│   │   │   └── page.js
-│   │   ├── students
-│   │   │   ├── old-page.jsx
-│   │   │   ├── page - Copy.jsx
-│   │   │   ├── page.jsx
-│   │   │   └── [id]
-│   │   │       ├── copy-page.js
-│   │   │       └── page.js
-│   │   ├── syllabus
-│   │   │   ├── page - Copy (2).jsx
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── system-management
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── system-operations
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   └── work-register
-│   │       └── page.tsx
-│   ├── data-deletion
-│   │   └── page.js
-│   ├── f
-│   │   └── [form_id]
-│   │       └── page.jsx
-│   ├── favicon.ico
-│   ├── globals.css
-│   ├── I18nProvider.js
-│   ├── layout.js
-│   ├── page.js
-│   ├── portal
-│   │   ├── AppTour.jsx
-│   │   ├── dashboard
-│   │   │   ├── page - Copy.js
-│   │   │   ├── page.js
-│   │   │   └── portal.cfac.in - page.js
-│   │   ├── downloads
-│   │   │   ├── page-copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── events
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── exams
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── fees
-│   │   │   ├── page - Copy (2).js
-│   │   │   ├── page - Copy.js
-│   │   │   └── page.js
-│   │   ├── gallery
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── layout - Copy (2).js
-│   │   ├── layout - Copy.js
-│   │   ├── layout.js
-│   │   ├── lesson
-│   │   │   ├── page - Copy (2).js
-│   │   │   ├── page - Copy (3).js
-│   │   │   ├── page - Copy.js
-│   │   │   └── page.js
-│   │   ├── login
-│   │   │   ├── page - Copy.js
-│   │   │   ├── page.js
-│   │   │   └── portal-login page.js
-│   │   ├── notices
-│   │   │   ├── page - Copy.jsx
-│   │   │   ├── page -notice.jsx
-│   │   │   └── page.jsx
-│   │   ├── profile
-│   │   │   ├── page - Copy (2).js
-│   │   │   ├── page - Copy.js
-│   │   │   └── page.js
-│   │   ├── student-layout page.js
-│   │   └── syllabus
-│   │       ├── page - Copy (2).jsx
-│   │       ├── page - Copy.jsx
-│   │       └── page.jsx
-│   ├── privacy
-│   │   └── page.js
-│   ├── refunds
-│   │   └── page.js
-│   ├── register-school
-│   │   ├── page - Copy.jsx
-│   │   └── page.jsx
-│   ├── registration-success
-│   │   └── page.jsx
-│   ├── school-portal
-│   │   ├── downloads
-│   │   │   └── page.jsx
-│   │   ├── enroll
-│   │   │   └── page.jsx
-│   │   ├── events
-│   │   │   └── page.jsx
-│   │   ├── fee-analytics
-│   │   │   ├── page - Copy (2).jsx
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── fee-approvals
-│   │   │   └── page.jsx
-│   │   ├── fee-master
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── gallery
-│   │   │   └── page.js
-│   │   ├── id-cards
-│   │   │   └── page.jsx
-│   │   ├── layout.js
-│   │   ├── lesson
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── login
-│   │   │   └── page.jsx
-│   │   ├── notices
-│   │   │   ├── page -notice.jsx
-│   │   │   └── page.jsx
-│   │   ├── olympiad
-│   │   │   └── page.js
-│   │   ├── page.jsx
-│   │   ├── payment-setup
-│   │   │   └── page.jsx
-│   │   ├── plans
-│   │   │   └── page.jsx
-│   │   ├── portal.cfac.in-school-portal-layout.js
-│   │   ├── registry
-│   │   │   ├── page - Copy (2).jsx
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── results
-│   │   │   └── page.jsx
-│   │   ├── school-layout page.js
-│   │   ├── syllabus
-│   │   │   └── page.js
-│   │   └── teachers
-│   │       └── page.jsx
-│   ├── teacher-portal
-│   │   ├── downloads
-│   │   │   └── page.jsx
-│   │   ├── events
-│   │   │   └── page.jsx
-│   │   ├── gallery
-│   │   │   └── page.jsx
-│   │   ├── layout.js
-│   │   ├── lessons
-│   │   │   ├── page - Copy.jsx
-│   │   │   └── page.jsx
-│   │   ├── login
-│   │   │   └── page.jsx
-│   │   ├── notices
-│   │   │   └── page.jsx
-│   │   ├── page.jsx
-│   │   └── syllabus
-│   │       ├── page.jsvdc
-│   │       └── page.jsx
-│   └── terms
-│       └── page.js
-├── app-backup.js
-├── app-new.js
-├── app.js
-├── capacitor.config.ts
-├── eslint.config.mjs
-├── firebase.js
-├── generate-frontend-maps.js
-├── i18n.js
-├── i18next-parser.config.js
-├── jsconfig.json
-├── locales
-│   ├── asm.json
-│   ├── bn.json
-│   ├── en.json
-│   ├── gu.json
-│   ├── hi.json
-│   ├── kn.json
-│   ├── ml.json
-│   ├── mr.json
-│   ├── od.json
-│   ├── pn.json
-│   ├── ta.json
-│   └── tl.json
-├── next-env.d.ts
-├── next.config - Copy.js
-├── next.config.js
-├── next.config.mjs
-├── package-lock.json
-├── package.json
-├── postcss.config.mjs
-├── README.md
-└── tsconfig.json
+({prefix}){connector}.babelrc
+({prefix}){connector}.gitattributes
+({prefix}){connector}.gitignore
+({prefix}){connector}app
+({prefix}){connector}apply
+({prefix}){connector}[school_code]
+({prefix}){connector}page.js
+({prefix}){connector}dashboard
+({prefix}){connector}admit-cards
+({prefix}){connector}admitpage - Copy (2).jsx
+({prefix}){connector}admitpage - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}annual-exams
+({prefix}){connector}CFAC_Exam_System_Compiled.txt
+({prefix}){connector}compile_code.js
+({prefix}){connector}documents
+({prefix}){connector}page.jsx
+({prefix}){connector}examiners
+({prefix}){connector}page.jsx
+({prefix}){connector}[id]
+({prefix}){connector}page.jsx
+({prefix}){connector}layout.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}schedule
+({prefix}){connector}page.jsx
+({prefix}){connector}tasks
+({prefix}){connector}page.jsx
+({prefix}){connector}tracker
+({prefix}){connector}page.tsx
+({prefix}){connector}certificates
+({prefix}){connector}page.jsx
+({prefix}){connector}downloads
+({prefix}){connector}page.jsx
+({prefix}){connector}events
+({prefix}){connector}admin page events.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}exam-master
+({prefix}){connector}page.jsx
+({prefix}){connector}fee-approvals
+({prefix}){connector}page.js
+({prefix}){connector}fees
+({prefix}){connector}page - Copy.js
+({prefix}){connector}page.js
+({prefix}){connector}forms
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}gateway-approvals
+({prefix}){connector}page.jsx
+({prefix}){connector}grading-master
+({prefix}){connector}page.jsx
+({prefix}){connector}id-cards
+({prefix}){connector}page.jsx
+({prefix}){connector}layout - Copy.js
+({prefix}){connector}layout.js
+({prefix}){connector}lesson-plans
+({prefix}){connector}page - Copy.js
+({prefix}){connector}page.js
+({prefix}){connector}view
+({prefix}){connector}page - Copy.js
+({prefix}){connector}page.js
+({prefix}){connector}sql-command.txt
+({prefix}){connector}viewpage.js
+({prefix}){connector}notice-board
+({prefix}){connector}page.jsx
+({prefix}){connector}page.js
+({prefix}){connector}results
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page-backup.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}school-features
+({prefix}){connector}Admin School-Feature page.jsx
+({prefix}){connector}New Text Document.txt
+({prefix}){connector}page.jsx
+({prefix}){connector}schools
+({prefix}){connector}page - Copy (2).js
+({prefix}){connector}page - Copy.js
+({prefix}){connector}page.js
+({prefix}){connector}streams
+({prefix}){connector}page.js
+({prefix}){connector}students
+({prefix}){connector}old-page.jsx
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}[id]
+({prefix}){connector}copy-page.js
+({prefix}){connector}page.js
+({prefix}){connector}syllabus
+({prefix}){connector}page - Copy (2).jsx
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}system-management
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}system-operations
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}work-register
+({prefix}){connector}page.jsx
+({prefix}){connector}data-deletion
+({prefix}){connector}page.js
+({prefix}){connector}f
+({prefix}){connector}[form_id]
+({prefix}){connector}page.jsx
+({prefix}){connector}favicon.ico
+({prefix}){connector}globals.css
+({prefix}){connector}I18nProvider.js
+({prefix}){connector}layout.js
+({prefix}){connector}page.js
+({prefix}){connector}portal
+({prefix}){connector}AppTour.jsx
+({prefix}){connector}dashboard
+({prefix}){connector}page - Copy.js
+({prefix}){connector}page.js
+({prefix}){connector}portal.cfac.in - page.js
+({prefix}){connector}downloads
+({prefix}){connector}page-copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}events
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}exams
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}fees
+({prefix}){connector}page - Copy (2).js
+({prefix}){connector}page - Copy.js
+({prefix}){connector}page.js
+({prefix}){connector}gallery
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}layout - Copy (2).js
+({prefix}){connector}layout - Copy.js
+({prefix}){connector}layout.js
+({prefix}){connector}lesson
+({prefix}){connector}page - Copy (2).js
+({prefix}){connector}page - Copy (3).js
+({prefix}){connector}page - Copy.js
+({prefix}){connector}page.js
+({prefix}){connector}login
+({prefix}){connector}page - Copy.js
+({prefix}){connector}page.js
+({prefix}){connector}portal-login page.js
+({prefix}){connector}notices
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page -notice.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}profile
+({prefix}){connector}page - Copy (2).js
+({prefix}){connector}page - Copy.js
+({prefix}){connector}page.js
+({prefix}){connector}student-layout page.js
+({prefix}){connector}syllabus
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}privacy
+({prefix}){connector}page.js
+({prefix}){connector}refunds
+({prefix}){connector}page.js
+({prefix}){connector}register-school
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}registration-success
+({prefix}){connector}page.jsx
+({prefix}){connector}school-portal
+({prefix}){connector}downloads
+({prefix}){connector}page.jsx
+({prefix}){connector}enroll
+({prefix}){connector}page.jsx
+({prefix}){connector}events
+({prefix}){connector}page.jsx
+({prefix}){connector}fee-analytics
+({prefix}){connector}page - Copy (2).jsx
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}fee-approvals
+({prefix}){connector}page.jsx
+({prefix}){connector}fee-master
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}gallery
+({prefix}){connector}page.js
+({prefix}){connector}id-cards
+({prefix}){connector}page.jsx
+({prefix}){connector}layout.js
+({prefix}){connector}lesson
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}login
+({prefix}){connector}page.jsx
+({prefix}){connector}notices
+({prefix}){connector}page -notice.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}olympiad
+({prefix}){connector}page.js
+({prefix}){connector}page.jsx
+({prefix}){connector}payment-setup
+({prefix}){connector}page.jsx
+({prefix}){connector}plans
+({prefix}){connector}page.jsx
+({prefix}){connector}portal.cfac.in-school-portal-layout.js
+({prefix}){connector}registry
+({prefix}){connector}page - Copy (2).jsx
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}results
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}revenue-analytics
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}school-layout page.js
+({prefix}){connector}syllabus
+({prefix}){connector}page.js
+({prefix}){connector}teachers
+({prefix}){connector}page.jsx
+({prefix}){connector}teacher-portal
+({prefix}){connector}downloads
+({prefix}){connector}page.jsx
+({prefix}){connector}events
+({prefix}){connector}page.jsx
+({prefix}){connector}gallery
+({prefix}){connector}page.jsx
+({prefix}){connector}layout.js
+({prefix}){connector}lessons
+({prefix}){connector}page - Copy.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}login
+({prefix}){connector}page.jsx
+({prefix}){connector}notices
+({prefix}){connector}page.jsx
+({prefix}){connector}page.jsx
+({prefix}){connector}syllabus
+({prefix}){connector}page.jsx
+({prefix}){connector}terms
+({prefix}){connector}page.js
+({prefix}){connector}app-backup.js
+({prefix}){connector}app-new.js
+({prefix}){connector}app.js
+({prefix}){connector}capacitor.config.ts
+({prefix}){connector}eslint.config.mjs
+({prefix}){connector}firebase.js
+({prefix}){connector}generate-frontend-maps.js
+({prefix}){connector}i18n.js
+({prefix}){connector}i18next-parser.config.js
+({prefix}){connector}jsconfig.json
+({prefix}){connector}locales
+({prefix}){connector}asm.json
+({prefix}){connector}bn.json
+({prefix}){connector}en.json
+({prefix}){connector}gu.json
+({prefix}){connector}hi.json
+({prefix}){connector}kn.json
+({prefix}){connector}ml.json
+({prefix}){connector}mr.json
+({prefix}){connector}od.json
+({prefix}){connector}pn.json
+({prefix}){connector}ta.json
+({prefix}){connector}tl.json
+({prefix}){connector}next-env.d.ts
+({prefix}){connector}next.config - Copy.js
+({prefix}){connector}next.config.js
+({prefix}){connector}next.config.mjs
+({prefix}){connector}package-lock.json
+({prefix}){connector}package.json
+({prefix}){connector}postcss.config.mjs
+({prefix}){connector}README.md
+({prefix}){connector}tsconfig.json

@@ -28,7 +28,7 @@ function generateProjectMap() {
         filteredItems.forEach((item, index) => {
             const isLast = index === filteredItems.length - 1;
             const connector = isLast ? '└── ' : '├── ';
-            mapContent += `${prefix}${connector}${item.name}\n`;
+            mapContent += `\({prefix}\){connector}${item.name}\n`;
             
             if (item.isDirectory()) {
                 const newPrefix = prefix + (isLast ? '    ' : '│   ');
@@ -57,11 +57,13 @@ function generateFrontendContext() {
 > When generating new components, match the existing design language.
 ==================================================\n\n`;
 
-    let frontendContent = '=== FRONTEND LOGIC SKELETON ===\n\n' + designManifesto;
+    // Define the specific portal systems
+    const portals = ['teacher-portal', 'school-portal', 'portal', 'dashboard'];
+    
+    // Define shared directories and the root app directory
+    const sharedFolders = ['components', 'locales'];
 
-    // Scan the core frontend folders
-    const targetFolders = ['app', 'components', 'locales']; 
-
+    // Helper function to extract and format file content
     function processFrontendFile(filePath) {
         const content = fs.readFileSync(filePath, 'utf8');
         const relativePath = filePath.replace(rootDir, '').replace(/\\/g, '/');
@@ -69,41 +71,70 @@ function generateFrontendContext() {
         let logicPart = content;
         
         // Truncate heavy UI to save context space for React components
-        if (filePath.endsWith('.tsx') || filePath.endsWith('.jsx')) {
+        if (filePath.endsWith('.tsx') || filePath.endsWith('.jsx') || filePath.endsWith('.js')) {
             const returnMatch = content.match(/return\s*[\(<]/);
             if (returnMatch && returnMatch.index) {
                 logicPart = content.substring(0, returnMatch.index) + 'return ( /* ✂️ JSX UI OMITTED FOR BREVITY ✂️ */ );\n}';
             }
         }
 
-        frontendContent += `\n--------------------------------------------------\n`;
-        frontendContent += `🖥️ FILE: ${relativePath}\n`;
-        frontendContent += `--------------------------------------------------\n\n`;
-        frontendContent += logicPart + '\n\n';
+        let formattedOutput = `\n--------------------------------------------------\n`;
+        formattedOutput += `🖥️ FILE: ${relativePath}\n`;
+        formattedOutput += `--------------------------------------------------\n\n`;
+        formattedOutput += logicPart + '\n\n';
+        
+        return formattedOutput;
     }
 
-    function scanDir(dir) {
-        if (!fs.existsSync(dir)) return;
+    // Helper function to scan a directory and return its concatenated string content
+    function scanDir(dir, excludeFolders = []) {
+        let dirContent = '';
+        if (!fs.existsSync(dir)) return dirContent;
         
         const items = fs.readdirSync(dir, { withFileTypes: true });
         for (const item of items) {
-            if (ignoreDirs.includes(item.name)) continue;
+            if (ignoreDirs.includes(item.name) || excludeFolders.includes(item.name)) continue;
             
             const fullPath = path.join(dir, item.name);
             if (item.isDirectory()) {
-                scanDir(fullPath);
+                dirContent += scanDir(fullPath, excludeFolders);
             } else if (/\.(tsx|ts|jsx|js)$/.test(item.name)) { 
-                processFrontendFile(fullPath);
+                dirContent += processFrontendFile(fullPath);
             }
         }
+        return dirContent;
     }
 
-    targetFolders.forEach(folder => {
-        scanDir(path.join(rootDir, folder));
+    // A. Generate separate files for each portal system
+    portals.forEach(portal => {
+        let portalContent = `=== ${portal.toUpperCase()} FRONTEND LOGIC SKELETON ===\n\n` + designManifesto;
+        const portalDir = path.join(rootDir, 'app', portal);
+        
+        if (fs.existsSync(portalDir)) {
+            portalContent += scanDir(portalDir);
+            const fileName = `FRONTEND_CONTEXT_${portal.toUpperCase().replace(/-/g, '_')}.md`;
+            fs.writeFileSync(path.join(docsDir, fileName), portalContent);
+            console.log(`✅ Success! \({portal} logic skeleton saved to\){fileName}.`);
+        } else {
+            console.warn(`⚠️ Warning: Folder /app/${portal} not found.`);
+        }
     });
 
-    fs.writeFileSync(path.join(docsDir, 'FRONTEND_CONTEXT_SKELETON.md'), frontendContent);
-    console.log('✅ Success! Frontend logic skeleton saved.');
+    // B. Generate a "SHARED" context file for root /app files and global folders (components, locales)
+    let sharedContent = '=== SHARED FRONTEND LOGIC SKELETON ===\n\n' + designManifesto;
+    
+    // Scan root 'app' folder, but exclude the portal folders to avoid duplication
+    const appRootDir = path.join(rootDir, 'app');
+    sharedContent += scanDir(appRootDir, portals); 
+
+    // Scan other global folders
+    sharedFolders.forEach(folder => {
+        const folderDir = path.join(rootDir, folder);
+        sharedContent += scanDir(folderDir);
+    });
+
+    fs.writeFileSync(path.join(docsDir, 'FRONTEND_CONTEXT_SHARED.md'), sharedContent);
+    console.log('✅ Success! Shared components and root app logic skeleton saved.');
 }
 
 // ==========================================

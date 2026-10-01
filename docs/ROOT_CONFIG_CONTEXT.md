@@ -223,6 +223,7 @@ export default i18n;
     "i18next": "^26.0.1",
     "jspdf": "^4.2.0",
     "jspdf-autotable": "^5.0.7",
+    "lucide-react": "^1.37.0",
     "multer": "^2.1.0",
     "next": "16.1.6",
     "pdfkit": "^0.18.0",
@@ -232,7 +233,9 @@ export default i18n;
     "react-i18next": "^17.0.1",
     "react-icons": "^5.6.0",
     "react-joyride": "^3.0.2",
-    "react-quill-new": "^3.8.3"
+    "react-quill-new": "^3.8.3",
+    "react-rnd": "^10.5.3",
+    "recharts": "^3.10.1"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",

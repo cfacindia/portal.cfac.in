@@ -181,7 +181,8 @@ export default function SchoolPortalLayout({ children }) {
                 { name: 'Fee Master Builder', icon: '💰', path: '/school-portal/fee-master', show: isEnabled('fee_master') }, 
                 { name: 'Fee Approvals', icon: '✅', path: '/school-portal/fee-approvals', show: isEnabled('fee_approvals') },
                 { name: 'Fee Analytics', icon: '📊', path: '/school-portal/fee-analytics', show: features?.fee_approvals?.show_reports !== false },
-                { name: 'Fee Gateway Setup', icon: '⚙️', path: '/school-portal/payment-setup', show: isEnabled('payment_gateway') }
+                { name: 'Fee Gateway Setup', icon: '⚙️', path: '/school-portal/payment-setup', show: isEnabled('payment_gateway') },
+				{ name: 'CFAC Ledger Statement', icon: '📜', path: '/school-portal/financial-statement', show: isEnabled('financial_statement') }
             ] 
         },
         { title: "Examinations & Docs", showSection: isEnabled('results') || isEnabled('id_cards') || isEnabled('admit_cards') || isEnabled('certificates'),

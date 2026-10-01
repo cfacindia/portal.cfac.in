@@ -10,13 +10,12 @@ export default function SchoolFeatures() {
 
   // Advanced Deep-Nested Feature Configuration Schema
   const defaultFeatures = { 
-      // MODIFIED: Added mark_examee: true
       student_registry: { enabled: true, download_report: true, edit_profile: true, mark_fees_cash: true, suspend_students: true, student_timeline: true, update_photo: true, mark_examee: false },
       syllabus: { enabled: true },
       fee_master: { enabled: true },
       fee_approvals: { enabled: true, show_reports: true },
       student_portal_fees: { enabled: true, allow_online_payments: false },
-	  hall_of_fame: { enabled: true },
+      hall_of_fame: { enabled: true },
       notice_board: { enabled: true },
       download_hub: { enabled: true },
       news_events: { enabled: true },
@@ -24,9 +23,10 @@ export default function SchoolFeatures() {
       id_cards: { enabled: true },
       admit_cards: { enabled: true },
       certificates: { enabled: true },
-	  payment_gateway: { enabled: true },
-	  academic_syllabus: { enabled: false },
-	  national_art_olympiad: { 
+      payment_gateway: { enabled: true },
+      academic_syllabus: { enabled: false },
+      financial_statement: { enabled: false }, // ADDED: Disabled by default for all schools
+      national_art_olympiad: { 
         enabled: false, 
         school_portal: false, 
         student_portal: false 
@@ -205,13 +205,13 @@ export default function SchoolFeatures() {
                                       <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex-1">
                                           <p className="text-[10px] text-slate-400 font-bold uppercase mb-1">Portal Password</p>
                                           <input 
-    type="text" 
-    name="password" 
-    value={formData.password || ''} 
-    onChange={handleInputChange} 
-    className="font-mono font-black text-blue-600 text-lg bg-transparent outline-none w-full placeholder:text-xl placeholder:tracking-widest placeholder:text-slate-400" 
-    placeholder="••••••••" 
-/>
+                                                type="text" 
+                                                name="password" 
+                                                value={formData.password || ''} 
+                                                onChange={handleInputChange} 
+                                                className="font-mono font-black text-blue-600 text-lg bg-transparent outline-none w-full placeholder:text-xl placeholder:tracking-widest placeholder:text-slate-400" 
+                                                placeholder="••••••••" 
+                                            />
                                       </div>
                                   </div>
                               </div>
@@ -253,7 +253,6 @@ export default function SchoolFeatures() {
                                           <input type="checkbox" disabled={!formData.features_config?.student_registry?.enabled} checked={formData.features_config?.student_registry?.suspend_students !== false} onChange={() => handleSubToggle('student_registry', 'suspend_students')} className="w-4 h-4 accent-blue-500 disabled:opacity-50" />
                                           <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">Suspend/Reactivate Students</span>
                                       </label>
-                                      {/* NEW: TIMELINE TOGGLE */}
                                       <label className="flex items-center gap-3 cursor-pointer group">
                                           <input type="checkbox" disabled={!formData.features_config?.student_registry?.enabled} checked={formData.features_config?.student_registry?.student_timeline !== false} onChange={() => handleSubToggle('student_registry', 'student_timeline')} className="w-4 h-4 accent-blue-500 disabled:opacity-50" />
                                           <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">Enable Student Timeline (Logbook)</span>
@@ -280,51 +279,48 @@ export default function SchoolFeatures() {
                                       </label>
                                   </div>
                               </div>
-							  
-							  <div className={`border-2 rounded-2xl p-5 transition-all ${formData.features_config?.national_art_olympiad?.enabled ? 'border-emerald-500 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
-    <div className="flex justify-between items-center mb-4">
-        <div className="flex items-center gap-3">
-            <span className="text-2xl">🏆</span>
-            <p className="font-black text-slate-900">National Art Olympiad</p>
-        </div>
-        {/* The Master Toggle */}
-        <input 
-            type="checkbox" 
-            checked={formData.features_config?.national_art_olympiad?.enabled || false} 
-            onChange={() => handleMainToggle('national_art_olympiad')} 
-            className="w-5 h-5 accent-emerald-500 cursor-pointer" 
-        />
-    </div>
-    
-    {/* The Sub-Toggles */}
-    <div className="space-y-3 pl-11 border-l-2 border-slate-100 ml-4">
-        <label className="flex items-center gap-3 cursor-pointer group">
-            <input 
-                type="checkbox" 
-                disabled={!formData.features_config?.national_art_olympiad?.enabled} 
-                checked={formData.features_config?.national_art_olympiad?.school_portal || false} 
-                onChange={() => handleSubToggle('national_art_olympiad', 'school_portal')} 
-                className="w-4 h-4 accent-blue-500 disabled:opacity-50" 
-            />
-            <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">
-                Show in School Admin Portal
-            </span>
-        </label>
-        
-        <label className="flex items-center gap-3 cursor-pointer group">
-            <input 
-                type="checkbox" 
-                disabled={!formData.features_config?.national_art_olympiad?.enabled} 
-                checked={formData.features_config?.national_art_olympiad?.student_portal || false} 
-                onChange={() => handleSubToggle('national_art_olympiad', 'student_portal')} 
-                className="w-4 h-4 accent-blue-500 disabled:opacity-50" 
-            />
-            <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">
-                Show in Student App
-            </span>
-        </label>
-    </div>
-</div>
+                              
+                              <div className={`border-2 rounded-2xl p-5 transition-all ${formData.features_config?.national_art_olympiad?.enabled ? 'border-emerald-500 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
+                                <div className="flex justify-between items-center mb-4">
+                                    <div className="flex items-center gap-3">
+                                        <span className="text-2xl">🏆</span>
+                                        <p className="font-black text-slate-900">National Art Olympiad</p>
+                                    </div>
+                                    <input 
+                                        type="checkbox" 
+                                        checked={formData.features_config?.national_art_olympiad?.enabled || false} 
+                                        onChange={() => handleMainToggle('national_art_olympiad')} 
+                                        className="w-5 h-5 accent-emerald-500 cursor-pointer" 
+                                    />
+                                </div>
+                                <div className="space-y-3 pl-11 border-l-2 border-slate-100 ml-4">
+                                    <label className="flex items-center gap-3 cursor-pointer group">
+                                        <input 
+                                            type="checkbox" 
+                                            disabled={!formData.features_config?.national_art_olympiad?.enabled} 
+                                            checked={formData.features_config?.national_art_olympiad?.school_portal || false} 
+                                            onChange={() => handleSubToggle('national_art_olympiad', 'school_portal')} 
+                                            className="w-4 h-4 accent-blue-500 disabled:opacity-50" 
+                                        />
+                                        <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">
+                                            Show in School Admin Portal
+                                        </span>
+                                    </label>
+                                    
+                                    <label className="flex items-center gap-3 cursor-pointer group">
+                                        <input 
+                                            type="checkbox" 
+                                            disabled={!formData.features_config?.national_art_olympiad?.enabled} 
+                                            checked={formData.features_config?.national_art_olympiad?.student_portal || false} 
+                                            onChange={() => handleSubToggle('national_art_olympiad', 'student_portal')} 
+                                            className="w-4 h-4 accent-blue-500 disabled:opacity-50" 
+                                        />
+                                        <span className="text-xs font-bold text-slate-600 group-hover:text-blue-600">
+                                            Show in Student App
+                                        </span>
+                                    </label>
+                                </div>
+                            </div>
 
                               <div className={`border-2 rounded-2xl p-5 transition-all ${formData.features_config?.results?.enabled ? 'border-emerald-500 bg-white' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
                                   <div className="flex justify-between items-center mb-4">
@@ -375,11 +371,12 @@ export default function SchoolFeatures() {
                               </div>
 
                               {[
+                                  { key: 'financial_statement', label: 'CFAC Ledger Statement', desc: 'Official Head Office Accounts', icon: '📜' }, // ADDED WITH CLEAR DESCRIPTION
                                   { key: 'payment_gateway', label: 'Fee Gateway Setup', icon: '⚙️' },
-								  { key: 'enroll_students', label: 'Enroll Students', icon: '📝' },
-								  { key: 'hall_of_fame', label: 'Hall of Fame', icon: '🖼️' },
+                                  { key: 'enroll_students', label: 'Enroll Students', icon: '📝' },
+                                  { key: 'hall_of_fame', label: 'Hall of Fame', icon: '🖼️' },
                                   { key: 'syllabus', label: 'Lesson Plan', icon: '📚' },
-								  { key: 'academic_syllabus', label: 'Syllabus', icon: '📖' },
+                                  { key: 'academic_syllabus', label: 'Syllabus', icon: '📖' },
                                   { key: 'fee_master', label: 'Fee Master Builder', icon: '💰' },
                                   { key: 'notice_board', label: 'Notice Board', icon: '📌' },
                                   { key: 'download_hub', label: 'Download Hub', icon: '📥' },
@@ -389,12 +386,16 @@ export default function SchoolFeatures() {
                                   { key: 'certificates', label: 'Certificate Generator', icon: '🎓' },
 
                               ].map(mod => (
+                                  // MODIFIED: Allows for the 'desc' attribute to render properly alongside the simple toggles
                                   <div key={mod.key} className={`border-[1.5px] rounded-2xl p-4 flex justify-between items-center transition-all ${formData.features_config?.[mod.key]?.enabled ? 'border-emerald-200 bg-emerald-50/30 shadow-sm' : 'border-slate-200 bg-slate-50 opacity-60'}`}>
                                       <div className="flex items-center gap-3">
                                           <span className="text-xl">{mod.icon}</span>
-                                          <p className={`font-bold text-sm ${formData.features_config?.[mod.key]?.enabled ? 'text-slate-900' : 'text-slate-500'}`}>{mod.label}</p>
+                                          <div>
+                                              <p className={`font-bold text-sm ${formData.features_config?.[mod.key]?.enabled ? 'text-slate-900' : 'text-slate-500'}`}>{mod.label}</p>
+                                              {mod.desc && <p className="text-[10px] font-bold text-slate-400 mt-0.5">{mod.desc}</p>}
+                                          </div>
                                       </div>
-                                      <input type="checkbox" checked={formData.features_config?.[mod.key]?.enabled} onChange={() => handleMainToggle(mod.key)} className="w-5 h-5 accent-emerald-500 cursor-pointer" />
+                                      <input type="checkbox" checked={formData.features_config?.[mod.key]?.enabled || false} onChange={() => handleMainToggle(mod.key)} className="w-5 h-5 accent-emerald-500 cursor-pointer" />
                                   </div>
                               ))}
 
