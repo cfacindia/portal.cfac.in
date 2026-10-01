@@ -52,7 +52,7 @@ export default function PaymentSetupPage() {
         setProcessing(true);
         
         try {
-            // 1. Send the agreement API call (Logs timestamp & Sends PDF Email from billing@cfac.in)
+            // 1. Send the agreement API call
             await fetch(`https://cfac.in/api/schools/${school.id}/gateway-agreement`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -65,13 +65,11 @@ export default function PaymentSetupPage() {
                 })
             });
 
-            // 2. Route to the correct flow
-            if (connectionIntent === 'existing') {
-                const authUrl = `https://auth.razorpay.com/authorize?client_id=${RAZORPAY_CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}&response_type=code&scope=read_write&state=${school.code}`;
-                window.location.href = authUrl;
-            } else if (connectionIntent === 'new') {
-                window.location.href = REFERRAL_LINK;
-            }
+            // 2. Route ALL users through OAuth (Guarantees Commission & API Tokens)
+            const authUrl = `https://auth.razorpay.com/authorize?client_id=${RAZORPAY_CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}&response_type=code&scope=read_write&state=${school.code}`;
+            
+            // Redirects both new and existing users to Razorpay
+            window.location.href = authUrl;
 
         } catch (error) {
             alert("Failed to process agreement. Please check your connection.");

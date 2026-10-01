@@ -73,12 +73,14 @@ export default function SchoolResultsTerminal() {
           if (stuRes.ok) {
               const allStudents = await stuRes.json();
               const filtered = allStudents.filter(s => 
-                  s.school_code === school.code && 
-                  s.stream === selectedStream && 
-                  s.class_grade === selectedCourse &&
-                  s.enrollment_status === 'Active'
-              );
-              setStudents(filtered);
+    s.school_code === school.code && 
+    s.stream === selectedStream && 
+    s.class_grade === selectedCourse &&
+    (s.is_examee === 1 || s.is_examee === true) && // Strictly ensure they are marked as an examee
+    s.enrollment_status !== 'Disabled' &&          // Remove if disabled
+    s.enrollment_status !== 'Suspended'            // Remove if suspended
+);
+setStudents(filtered);
           }
 
           const subRes = await fetch(`https://cfac.in/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
@@ -179,7 +181,12 @@ export default function SchoolResultsTerminal() {
           const allSub = await subRes.json();
           const allMarks = await marksRes.json();
 
-          let myStudents = allStu.filter(s => s.school_code === school.code && s.enrollment_status === 'Active');
+          let myStudents = allStu.filter(s => 
+    s.school_code === school.code && 
+    (s.is_examee === 1 || s.is_examee === true) &&
+    s.enrollment_status !== 'Disabled' &&
+    s.enrollment_status !== 'Suspended'
+);
           
           if (mode === 'course') {
               myStudents = myStudents.filter(s => s.stream === selectedStream && s.class_grade === selectedCourse);
