@@ -56,9 +56,8 @@ export default function SchoolFeeBuilder() {
             }
         }
 
-        const res = await fetch(`https://cfac.in/api/fee-structures?t=${new Date().getTime()}`, {
-            headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
-        });
+        // ✅ Replace with this:
+         const res = await fetch(`https://cfac.in/api/fee-structures?t=${new Date().getTime()}`);
         
         if (res.ok) {
             const allFees = await res.json();
@@ -367,7 +366,7 @@ export default function SchoolFeeBuilder() {
                                         {isEnabled && (
                                             <div className="grid grid-cols-2 gap-3 animate-fade-in pt-2 border-t border-emerald-100/50">
                                                 <div><label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Amount (₹)</label><input required type="number" min="0" step="0.01" value={feeSetup[category].amount} onChange={(e) => updateDefaultFee(category, 'amount', e.target.value)} className="w-full p-2 border border-emerald-200 rounded-lg font-black text-emerald-700 mt-1 bg-white outline-none focus:ring-2 focus:ring-emerald-500" placeholder="0.00" /></div>
-                                                <div><label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Due Date</label><input type="date" required value={feeSetup[category].due_date} onChange={(e) => updateDefaultFee(category, 'due_date', e.target.value)} className="w-full p-2 border border-emerald-200 rounded-lg text-xs font-bold text-slate-700 mt-1 bg-white outline-none focus:ring-2 focus:ring-emerald-500" /></div>
+                                                <div><label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Due Date</label><input type="date" value={feeSetup[category].due_date} onChange={(e) => updateDefaultFee(category, 'due_date', e.target.value)} className="w-full p-2 border border-emerald-200 rounded-lg text-xs font-bold text-slate-700 mt-1 bg-white outline-none focus:ring-2 focus:ring-emerald-500" /></div>
                                             </div>
                                         )}
                                     </div>
@@ -394,7 +393,7 @@ export default function SchoolFeeBuilder() {
                                     
                                     <div className="w-full lg:w-40"><label className="text-[9px] font-black text-amber-600 uppercase tracking-widest">Amount (₹)</label><input required type="number" min="0" step="0.01" value={fee.amount} onChange={(e) => updateCustomFee(fee.id, 'amount', e.target.value)} className="w-full p-3 border border-slate-200 rounded-lg font-black text-emerald-700 mt-1 outline-none focus:ring-2 focus:ring-amber-500" /></div>
                                     
-                                    <div className="w-full lg:w-48"><label className="text-[9px] font-black text-amber-600 uppercase tracking-widest">Due Date</label><input type="date" required value={fee.due_date} onChange={(e) => updateCustomFee(fee.id, 'due_date', e.target.value)} className="w-full p-3 border border-slate-200 rounded-lg text-sm font-bold text-slate-700 mt-1 outline-none focus:ring-2 focus:ring-amber-500" /></div>
+                                    <div className="w-full lg:w-48"><label className="text-[9px] font-black text-amber-600 uppercase tracking-widest">Due Date</label><input type="date" value={fee.due_date} onChange={(e) => updateCustomFee(fee.id, 'due_date', e.target.value)} className="w-full p-3 border border-slate-200 rounded-lg text-sm font-bold text-slate-700 mt-1 outline-none focus:ring-2 focus:ring-amber-500" /></div>
                                 </div>
                             ))}
                         </div>

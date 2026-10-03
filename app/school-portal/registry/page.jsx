@@ -56,6 +56,13 @@ export default function SchoolStudentRegistry() {
     const [lifetimeModal, setLifetimeModal] = useState({ isOpen: false, percent: '', reason: '' });
 	const [manualFeeModal, setManualFeeModal] = useState({ isOpen: false, student: null, availableFees: [], selectedFeeId: '', loading: false });
     const [isAssigningFee, setIsAssigningFee] = useState(false);
+	
+	// --- NEW: FEE MASTER ASSIGNMENT STATE ---
+    const [masterAssignModal, setMasterAssignModal] = useState({ isOpen: false, student: null, availableMasters: [], selectedBatch: '', loading: false });
+    const [isAssigningMaster, setIsAssigningMaster] = useState(false);
+	
+	const [bulkConcessionModal, setBulkConcessionModal] = useState({ isOpen: false, new_amount: '', remarks: '' });
+    const [isBulkAdjusting, setIsBulkAdjusting] = useState(false);
 
     useEffect(() => {
         setMounted(true);
@@ -366,14 +373,26 @@ export default function SchoolStudentRegistry() {
             const existingInvoices = await invRes.json();
             const existingCategories = existingInvoices.map(inv => inv.fee_category);
 
-            const studentFees = allFees.filter(f => 
-                f.school_code === student.school_code && 
-                f.stream_name === student.stream && 
-                f.course_name === student.class_grade &&
-                !existingCategories.includes(f.fee_category) 
-            );
+            // --- THE FIX: STRICT BATCH MATCHING ---
+            const studentBatch = student.batch_name || null;
+
+            const studentFees = allFees.filter(f => {
+                const feeBatch = f.batch_name || null;
+                return (
+                    f.school_code === student.school_code && 
+                    f.stream_name === student.stream && 
+                    f.course_name === student.class_grade &&
+                    feeBatch === studentBatch && // ONLY show fees meant for their specific batch (or global if null)
+                    !existingCategories.includes(f.fee_category) 
+                );
+            });
             
-            setManualFeeModal({ isOpen: true, student, availableFees: studentFees, selectedFeeId: '', loading: false });
+            // Remove any accidental duplicates sent by the database
+            const uniqueFeesMap = {};
+            studentFees.forEach(fee => uniqueFeesMap[fee.fee_category] = fee);
+            const deduplicatedStudentFees = Object.values(uniqueFeesMap);
+            
+            setManualFeeModal({ isOpen: true, student, availableFees: deduplicatedStudentFees, selectedFeeId: '', loading: false });
         } catch (e) {
             setManualFeeModal(prev => ({ ...prev, loading: false }));
         }
@@ -405,6 +424,94 @@ export default function SchoolStudentRegistry() {
             alert("Network error");
         } finally {
             setIsAssigningFee(false);
+        }
+    };
+	
+	// ==========================================
+    // NEW: MASTER FEE / BATCH ASSIGNMENT LOGIC
+    // ==========================================
+    const handleOpenMasterAssign = async (student) => {
+        if (student.enrollment_status === 'Pending' || student.enrollment_status === 'Disabled') {
+            alert(`Cannot assign Fee Master to a ${student.enrollment_status} student.`);
+            return;
+        }
+        setMasterAssignModal({ isOpen: true, student, availableMasters: [], selectedBatch: student.batch_name || 'GLOBAL', loading: true });
+        
+        try {
+            const res = await fetch(`https://cfac.in/api/fee-structures?t=${Date.now()}`);
+            if (res.ok) {
+                const allFees = await res.json();
+                
+                // Filter fees meant ONLY for this student's specific course
+                const studentFees = allFees.filter(f => f.school_code === student.school_code && f.course_name === student.class_grade);
+                
+                // Extract unique Master names (Global vs specific Batches)
+                const uniqueBatches = new Set();
+                studentFees.forEach(f => {
+                    uniqueBatches.add(f.batch_name ? f.batch_name : 'GLOBAL');
+                });
+                
+                setMasterAssignModal(prev => ({ ...prev, availableMasters: Array.from(uniqueBatches), loading: false }));
+            }
+        } catch(e) {
+            setMasterAssignModal(prev => ({ ...prev, loading: false }));
+        }
+    };
+	
+	const handleApplyBulkConcession = async (e) => {
+    e.preventDefault();
+    setIsBulkAdjusting(true);
+    try {
+        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/invoices/student/${cashStudent.id}/bulk-concession`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+                new_amount: bulkConcessionModal.new_amount, 
+                remarks: bulkConcessionModal.remarks 
+            })
+        });
+        if (res.ok) {
+            setBulkConcessionModal({ isOpen: false, new_amount: '', remarks: '' });
+            openCashModal(cashStudent); // Refresh ledger
+        } else {
+            alert("Failed to bulk adjust fees.");
+        }
+    } catch(err) {
+        alert("Network error.");
+    } finally {
+        setIsBulkAdjusting(false);
+    }
+};
+
+    const handleAssignMasterSubmit = async (e) => {
+        e.preventDefault();
+        setIsAssigningMaster(true);
+        
+        // If 'GLOBAL' is selected, send a blank batch name to the backend
+        const finalBatch = masterAssignModal.selectedBatch === 'GLOBAL' ? '' : masterAssignModal.selectedBatch;
+
+        try {
+            const res = await fetch(`https://cfac.in/api/students/${masterAssignModal.student.id}/assign-batch`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 
+                    batch_name: finalBatch, 
+                    school_code: masterAssignModal.student.school_code, 
+                    stream: masterAssignModal.student.stream, 
+                    class_grade: masterAssignModal.student.class_grade 
+                })
+            });
+            if (res.ok) {
+                alert("Student successfully transitioned to the new Fee Master!");
+                setMasterAssignModal({ isOpen: false, student: null, availableMasters: [], selectedBatch: '', loading: false });
+                fetchMyStudents(school.code); // Silently refresh registry
+            } else {
+                alert("Failed to assign Fee Master.");
+            }
+        } catch(e) {
+            alert("Network error.");
+        } finally {
+            setIsAssigningMaster(false);
         }
     };
 
@@ -483,7 +590,7 @@ export default function SchoolStudentRegistry() {
                             <td>${s.class_grade}</td>
                             <td style="color: ${s.is_examee ? '#1d4ed8' : '#64748b'}; font-weight: bold;">${s.is_examee ? 'Examee' : 'Non-Examee'}</td>
                             <td style="color: ${s.enrollment_status === 'Active' ? '#166534' : '#b45309'}; font-weight: bold;">${s.enrollment_status}</td>
-                            <td>${s.dob ? new Date(s.dob).toLocaleDateString() : 'N/A'}</td>
+                            <td>${s.dob && !isNaN(new Date(s.dob).getTime()) ? new Date(s.dob).toLocaleDateString() : 'N/A'}</td>
                             <td>${s.gender || 'N/A'}</td>
                             <td>${s.father_name || 'N/A'}</td>
                             <td>${s.mother_name || 'N/A'}</td>
@@ -605,6 +712,56 @@ export default function SchoolStudentRegistry() {
         } catch (e) {} finally { setInvoiceLoading(false); }
     };
 
+// --- LIVE OVERDUE & LATE FEE CALCULATOR ---
+    const getLateFeeStatus = (inv) => {
+        if (inv.status !== 'Pending' || !inv.due_date) return null;
+
+        const dueDate = new Date(inv.due_date);
+        dueDate.setHours(0, 0, 0, 0);
+        
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        // Calculate exact days overdue
+        const overdueDays = Math.floor((today - dueDate) / (1000 * 60 * 60 * 24));
+        const hasPenaltyConfigured = parseFloat(inv.late_fee_amount) > 0;
+        const isApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true;
+
+        // 1. Penalty is already attached to the total
+        if (isApplied) {
+            return { type: 'applied', amount: inv.late_fee_amount, text: `Overdue by ${overdueDays} days` };
+        }
+
+        // 2. Invoice is past the due date
+        if (overdueDays > 0) {
+            if (!hasPenaltyConfigured) {
+                return { type: 'overdue_no_fine', text: `Overdue by ${overdueDays} days` };
+            }
+            
+            // Calculate buffer days remaining
+            const deadlineDate = new Date(dueDate);
+            deadlineDate.setDate(deadlineDate.getDate() + parseInt(inv.grace_days || 0));
+            const diffDays = Math.ceil((deadlineDate - today) / (1000 * 60 * 60 * 24));
+
+            let modeText = "fine";
+if (inv.late_fee_type === 'Daily') {
+    modeText = "daily fine";
+} else if (inv.late_fee_type === 'Recurring') {
+    modeText = "recurring fine";
+}
+
+if (diffDays < 0) {
+    return { type: 'danger', text: `Overdue by ${overdueDays} days (₹${inv.late_fee_amount} ${modeText} applies tonight)` };
+} else if (diffDays === 0) {
+    return { type: 'warning', text: `Overdue by ${overdueDays} days (₹${inv.late_fee_amount} ${modeText} applies tomorrow)` };
+} else {
+    return { type: 'warning', text: `Overdue by ${overdueDays} days (Buffer: ${diffDays} days left)` };
+}
+        }
+        
+        return null;
+    };
+
     const markAsCashPaid = async (invoiceId) => {
         const invoiceToPay = studentInvoices.find(i => i.id === invoiceId);
         
@@ -722,7 +879,12 @@ export default function SchoolStudentRegistry() {
             const res = await fetch(`https://cfac.in/api/invoices/${concessionModal.invoice.id}/concession`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ new_amount: concessionModal.new_amount, remarks: concessionModal.remarks })
+                body: JSON.stringify({ 
+                    new_amount: concessionModal.new_amount, 
+                    remarks: concessionModal.remarks,
+                    // Smart trigger: If the remark contains our exact waive text, tell backend to clear the flags
+                    clear_late_fee: concessionModal.remarks === "Late Fee Waived by Administration" 
+                })
             });
             if (res.ok) {
                 setConcessionModal({ isOpen: false, invoice: null, new_amount: '', remarks: '' });
@@ -956,6 +1118,11 @@ export default function SchoolStudentRegistry() {
                                                         <FaPlay />
                                                     </button>
                                                 )}
+												{permissions.mark_fees_cash && (
+        <button onClick={() => handleOpenMasterAssign(student)} className={`p-2 rounded-lg transition-all duration-300 hover:scale-105 active:scale-95 text-sm shadow-sm ${student.enrollment_status === 'Pending' || student.enrollment_status === 'Disabled' ? 'bg-slate-50 text-slate-400 cursor-not-allowed' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-200'}`} title="Assign Fee Master / Batch">
+            <FaLayerGroup className={student.enrollment_status === 'Pending' || student.enrollment_status === 'Disabled' ? 'text-slate-400' : 'text-indigo-600 text-lg'} />
+        </button>
+    )}
                                                 {permissions.mark_fees_cash && (
                                                    <button onClick={() => handleOpenManualFee(student)} className={`p-2 rounded-lg transition-all duration-300 hover:scale-105 active:scale-95 text-sm shadow-sm ${student.enrollment_status === 'Pending' || student.enrollment_status === 'Disabled' ? 'bg-slate-50 text-slate-400 cursor-not-allowed' : 'bg-purple-50 hover:bg-purple-100 text-purple-600 border border-purple-200'}`} title="Assign Manual Fee">
                                                          <FaFileInvoiceDollar className={student.enrollment_status === 'Pending' || student.enrollment_status === 'Disabled' ? 'text-slate-400' : 'text-purple-600 text-lg'} />
@@ -1304,13 +1471,21 @@ export default function SchoolStudentRegistry() {
                                 <p className="text-sm font-medium text-slate-500 mt-1">Managing fees for <span className="font-bold text-blue-600">{cashStudent.name}</span></p>
                             </div>
                             <div className="flex items-center gap-3">
-                                <button onClick={() => handleWaivePending(cashStudent.id)} className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-[10px] font-black uppercase tracking-widest px-3 py-1.5 rounded-lg transition-all duration-300 hover:shadow-sm active:scale-95 shadow-sm hidden sm:block">
-                                    Waive All Pending
-                                </button>
-                                <button onClick={() => setCashStudent(null)} className="w-8 h-8 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 rounded-full font-bold transition-all duration-300 hover:scale-110 active:scale-95 flex items-center justify-center text-lg">
-                                    <FaTimes />
-                                </button>
-                            </div>
+    {/* NEW BULK ADJUST BUTTON */}
+    <button 
+    onClick={() => setBulkConcessionModal({ isOpen: true, new_amount: '', remarks: '' })}
+    className="bg-amber-50 hover:bg-amber-100 text-amber-600 border border-amber-200 text-[10px] font-black uppercase tracking-widest px-3 py-1.5 rounded-lg transition-all duration-300 hover:shadow-sm active:scale-95 shadow-sm hidden sm:block"
+>
+    Bulk Adjust
+</button>
+
+    <button onClick={() => handleWaivePending(cashStudent.id)} className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-[10px] font-black uppercase tracking-widest px-3 py-1.5 rounded-lg transition-all duration-300 hover:shadow-sm active:scale-95 shadow-sm hidden sm:block">
+        Waive All Pending
+    </button>
+    <button onClick={() => setCashStudent(null)} className="w-8 h-8 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 rounded-full font-bold transition-all duration-300 hover:scale-110 active:scale-95 flex items-center justify-center text-lg">
+        <FaTimes />
+    </button>
+</div>
                         </div>
 
                         <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between shrink-0 flex-wrap shadow-inner transition-all duration-300">
@@ -1357,20 +1532,37 @@ export default function SchoolStudentRegistry() {
                                             const dateA = a.due_date ? new Date(a.due_date).getTime() : 0;
                                             const dateB = b.due_date ? new Date(b.due_date).getTime() : 0;
                                             return dateA - dateB;
-                                        }).map(inv => (
+                                        }).map(inv => {
+                                            const lateStatus = getLateFeeStatus(inv);
+                                            
+                                            return (
                                             <div key={inv.id} className={`bg-white border rounded-2xl p-5 shadow-sm transition-all duration-300 hover:shadow-md hover:-translate-y-0.5 ${inv.status === 'Pending' ? 'border-red-200 bg-red-50/10' : inv.status === 'Processing' ? 'border-amber-200 bg-amber-50/30' : 'border-emerald-200 opacity-90'}`}>
                                                 <div className="flex justify-between items-start mb-4">
                                                     <div>
-                                                        <div className="flex items-center gap-2 mb-1.5">
+                                                        <div className="flex flex-wrap items-center gap-2 mb-1.5">
                                                             <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md border ${inv.status === 'Pending' ? 'bg-red-50 text-red-600 border-red-200' : inv.status === 'Processing' ? 'bg-amber-50 text-amber-600 border-amber-200' : 'bg-emerald-50 text-emerald-600 border-emerald-200'}`}>
                                                                 {inv.status}
                                                             </span>
                                                             {inv.payment_method && <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest bg-slate-100 px-2 py-0.5 rounded-md">{inv.payment_method}</span>}
+                                                            
+                                                            {/* LATE FEE BADGE */}
+                                                            {lateStatus?.type === 'applied' && (
+                                                                <span className="text-[9px] font-black text-red-600 uppercase tracking-widest bg-red-100 px-2 py-0.5 rounded-md border border-red-200 flex items-center gap-1 shadow-sm">
+                                                                    <FaExclamationCircle /> Penalty Included
+                                                                </span>
+                                                            )}
                                                         </div>
                                                         <p className="font-bold text-slate-900">{inv.fee_category}</p>
-                                                        <p className="text-[10px] font-black text-slate-400 mt-1 uppercase tracking-widest">
-                                                            Due: {inv.due_date ? new Date(inv.due_date).toLocaleDateString() : 'Immediate'}
+                                                        <p className="text-[10px] font-black text-slate-500 mt-1 uppercase tracking-widest">
+                                                            Due: {inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'}) : 'Immediate'}
                                                         </p>
+                                                        
+                                                        {/* REAL-TIME OVERDUE & LATE FEE COUNTDOWN */}
+                                                        {lateStatus?.type === 'applied' && <p className="text-[10px] font-bold text-red-600 mt-1 flex items-center gap-1"><FaExclamationTriangle /> {lateStatus.text}</p>}
+                                                        {lateStatus?.type === 'danger' && <p className="text-[10px] font-bold text-red-600 mt-1 flex items-center gap-1 animate-pulse"><FaExclamationTriangle /> {lateStatus.text}</p>}
+                                                        {lateStatus?.type === 'warning' && <p className="text-[10px] font-bold text-amber-600 mt-1 flex items-center gap-1"><FaHourglassHalf /> {lateStatus.text}</p>}
+                                                        {lateStatus?.type === 'overdue_no_fine' && <p className="text-[10px] font-bold text-orange-500 mt-1 flex items-center gap-1"><FaExclamationCircle /> {lateStatus.text}</p>}
+
                                                         {inv.transaction_id && <p className="text-[10px] font-mono text-slate-500 mt-1">Ref: {inv.transaction_id}</p>}
                                                     </div>
                                                     
@@ -1416,9 +1608,10 @@ export default function SchoolStudentRegistry() {
                                                     </div>
                                                 )}
                                             </div>
-                                        ))
-                                    )}
-                                </div>
+                                        );
+                                    })
+                                )}
+                            </div>
                             )}
                         </div>
                     </div>
@@ -1526,7 +1719,29 @@ export default function SchoolStudentRegistry() {
                             <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl text-center transition-all duration-300 hover:shadow-sm">
                                 <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">{concessionModal.invoice?.fee_category}</p>
                                 <p className="text-2xl font-black text-slate-900 mt-1">₹{parseFloat(concessionModal.invoice?.amount).toLocaleString('en-IN')}</p>
+                                
+                                {/* LATE FEE BREAKDOWN */}
+                                {(concessionModal.invoice?.is_late_fee_applied === 1 || concessionModal.invoice?.is_late_fee_applied === true) && (
+                                    <div className="mt-2 text-[10px] font-bold text-red-600 bg-red-50 inline-block px-2.5 py-1 rounded border border-red-100">
+                                        Includes ₹{concessionModal.invoice?.late_fee_amount} Auto-Penalty
+                                    </div>
+                                )}
                             </div>
+
+                            {/* SMART WAIVE BUTTON */}
+                            {(concessionModal.invoice?.is_late_fee_applied === 1 || concessionModal.invoice?.is_late_fee_applied === true) && (
+                                <button 
+                                    type="button" 
+                                    onClick={() => setConcessionModal({
+                                        ...concessionModal, 
+                                        new_amount: (parseFloat(concessionModal.invoice.amount) - parseFloat(concessionModal.invoice.late_fee_amount)).toFixed(2),
+                                        remarks: "Late Fee Waived by Administration"
+                                    })}
+                                    className="w-full flex items-center justify-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs py-2.5 rounded-xl transition-all shadow-sm active:scale-95"
+                                >
+                                    ✨ Quick Waive Late Fee
+                                </button>
+                            )}
                             
                             <div>
                                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">New Adjusted Amount (₹)</label>
@@ -1548,8 +1763,8 @@ export default function SchoolStudentRegistry() {
             , document.body)}
 
             {/* LIFETIME SCHOLARSHIP SETUP MODAL */}
-            {mounted && lifetimeModal.isOpen && typeof document !== 'undefined' && createPortal(
-                <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in transition-all duration-300">
+{mounted && lifetimeModal.isOpen && typeof document !== 'undefined' && createPortal(
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in transition-all duration-300">
                     <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden transform scale-95 sm:scale-100 transition-transform duration-300 ease-out border border-slate-200">
                         <div className="bg-slate-900 p-5 flex justify-between items-center text-white">
                             <div>
@@ -1568,13 +1783,16 @@ export default function SchoolStudentRegistry() {
                             <div>
                                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Scholarship / Concession Percentage (%)</label>
                                 <select required value={lifetimeModal.percent} onChange={e => setLifetimeModal({...lifetimeModal, percent: e.target.value})} className="w-full p-4 bg-white border-2 border-slate-200 rounded-xl font-black text-slate-800 text-lg focus:border-blue-500 outline-none transition-all duration-300 cursor-pointer">
-                                    <option value="0">0% - No Concession (Standard Fee)</option>
-                                    <option value="10">10% Scholarship</option>
-                                    <option value="25">25% Scholarship</option>
-                                    <option value="50">50% Scholarship (Half Free)</option>
-                                    <option value="75">75% Scholarship</option>
-                                    <option value="100">100% Scholarship (Fully Free)</option>
-                                </select>
+    <option value="0">0% - No Concession (Standard Fee)</option>
+    <option value="10">10% Scholarship</option>
+    <option value="15">15% Scholarship</option>
+    <option value="20">20% Scholarship</option>
+    <option value="25">25% Scholarship</option>
+    <option value="30">30% Scholarship</option>
+    <option value="50">50% Scholarship (Half Free)</option>
+    <option value="75">75% Scholarship</option>
+    <option value="100">100% Scholarship (Fully Free)</option>
+</select>
                             </div>
 
                             <div>
@@ -1631,6 +1849,135 @@ export default function SchoolStudentRegistry() {
                     </div>
                 </div>
             , document.body)}
+			
+			{/* ======================================================================================= */}
+    {/* ASSIGN FEE MASTER MODAL (MOBILE OPTIMIZED)                                              */}
+    {/* ======================================================================================= */}
+    {mounted && masterAssignModal.isOpen && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[200] flex items-end md:items-center justify-center bg-slate-900/60 backdrop-blur-sm animate-fade-in transition-all duration-300 p-0 md:p-4">
+            <div className="bg-white rounded-t-3xl md:rounded-3xl shadow-2xl w-full max-w-md overflow-hidden transform transition-transform duration-300 ease-out border border-slate-200 flex flex-col max-h-[90vh]">
+                
+                {/* Header */}
+                <div className="bg-indigo-600 p-5 flex justify-between items-center text-white shrink-0">
+                    <div>
+                        <h3 className="font-black text-lg flex items-center gap-2"><FaLayerGroup /> Assign Fee Master</h3>
+                        <p className="text-[10px] text-indigo-200 uppercase tracking-widest mt-0.5">{masterAssignModal.student?.name} • {masterAssignModal.student?.class_grade}</p>
+                    </div>
+                    <button onClick={() => setMasterAssignModal({isOpen: false, student: null, availableMasters: [], selectedBatch: '', loading: false})} className="w-8 h-8 bg-white/10 hover:bg-white/20 rounded-full font-bold transition-all duration-300 hover:scale-110 active:scale-95 flex items-center justify-center"><FaTimes /></button>
+                </div>
+
+                <form onSubmit={handleAssignMasterSubmit} className="flex-1 overflow-y-auto p-6 space-y-5 bg-slate-50 custom-scrollbar">
+                    
+                    {/* Warning Box */}
+                    <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl transition-all duration-300 shadow-sm flex items-start gap-3">
+                        <FaExclamationTriangle className="text-amber-500 text-lg shrink-0 mt-0.5" />
+                        <p className="text-[11px] font-bold text-amber-800 leading-relaxed">
+                           Assigning a new Master will instantly <b>wipe all current unpaid academic fees</b> and generate a fresh billing cycle for this student based on the new rates. Custom fines, manual charges, and paid fees are permanently protected.
+                        </p>
+                    </div>
+                    
+                    <div>
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Available Fee Masters for {masterAssignModal.student?.class_grade}</label>
+                        
+                        {masterAssignModal.loading ? (
+                            <div className="w-full p-6 bg-white border border-slate-200 rounded-xl text-center text-slate-400 font-bold animate-pulse text-sm">Scanning Master Configurations...</div>
+                        ) : masterAssignModal.availableMasters.length === 0 ? (
+                            <div className="w-full p-6 bg-red-50 border border-red-200 rounded-xl text-center text-red-600 font-bold text-sm shadow-inner">
+                                No fee structures have been built for this course yet.<br/>
+                                <span className="text-[10px] text-red-400 font-medium block mt-2">Go to "Fee Master Builder" to create one.</span>
+                            </div>
+                        ) : (
+                            <div className="space-y-3">
+                                {masterAssignModal.availableMasters.map((masterTag, idx) => {
+                                    const isSelected = masterAssignModal.selectedBatch === masterTag;
+                                    const isGlobal = masterTag === 'GLOBAL';
+                                    
+                                    return (
+                                        <label key={idx} className={`flex items-center gap-3 p-4 rounded-xl border cursor-pointer transition-all duration-300 shadow-sm ${isSelected ? 'bg-indigo-50 border-indigo-500 ring-1 ring-indigo-500/50' : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-slate-50'}`}>
+                                            <div className="shrink-0">
+                                                <input 
+                                                    type="radio" 
+                                                    name="fee_master_selection"
+                                                    checked={isSelected}
+                                                    onChange={() => setMasterAssignModal(prev => ({...prev, selectedBatch: masterTag}))}
+                                                    className="w-5 h-5 accent-indigo-600 cursor-pointer" 
+                                                />
+                                            </div>
+                                            <div className="flex-1">
+                                                <p className={`font-black text-sm ${isSelected ? 'text-indigo-900' : 'text-slate-800'}`}>
+                                                    {isGlobal ? '🌐 Global Course Fee' : `🏷️ Batch: ${masterTag}`}
+                                                </p>
+                                                <p className="text-[10px] font-bold text-slate-400 mt-0.5 uppercase tracking-widest">
+                                                    {isGlobal ? 'Standard Rates' : 'Custom Cohort Rates'}
+                                                </p>
+                                            </div>
+                                            {masterAssignModal.student?.batch_name === (isGlobal ? null : masterTag) && (
+                                                <span className="shrink-0 bg-emerald-100 text-emerald-700 text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded">Current</span>
+                                            )}
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                </form>
+
+                {/* Sticky Footer for Mobile */}
+                <div className="p-4 bg-white border-t border-slate-200 shrink-0 pb-safe">
+                    <button 
+                        type="button"
+                        onClick={handleAssignMasterSubmit}
+                        disabled={isAssigningMaster || masterAssignModal.availableMasters.length === 0} 
+                        className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-black py-4 rounded-xl shadow-lg transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl active:scale-95"
+                    >
+                        {isAssigningMaster ? (
+                            <><span className="animate-spin text-lg">⏳</span> Processing Restructure...</>
+                        ) : (
+                            <><FaSave className="text-lg" /> Apply New Fee Master</>
+                        )}
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    , document.body)}
+	
+	{/* BULK FEE ADJUSTMENT MODAL */}
+{mounted && bulkConcessionModal.isOpen && typeof document !== 'undefined' && createPortal(
+    <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in transition-all duration-300">
+        <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden transform scale-95 sm:scale-100 transition-transform duration-300 ease-out border border-slate-200">
+            
+            <div className="bg-amber-500 p-5 flex justify-between items-center text-white">
+                <h3 className="font-black text-lg flex items-center gap-2"><FaEdit /> Bulk Adjust Fees</h3>
+                <button onClick={() => setBulkConcessionModal({isOpen: false, new_amount: '', remarks: ''})} className="w-8 h-8 bg-black/10 hover:bg-black/20 rounded-full font-bold transition-all duration-300 hover:scale-110 active:scale-95 flex items-center justify-center"><FaTimes /></button>
+            </div>
+            
+            <form onSubmit={handleApplyBulkConcession} className="p-6 md:p-8 space-y-6">
+                <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl transition-all duration-300 shadow-sm">
+                    <p className="text-xs font-bold text-amber-800 leading-relaxed text-center">
+                        This will apply the new flat amount to <b>ALL</b> currently pending academic fees for {cashStudent?.name}.
+                    </p>
+                </div>
+
+                <div>
+                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">New Flat Amount (₹) Per Month</label>
+                    <input required type="number" step="0.01" value={bulkConcessionModal.new_amount} onChange={e => setBulkConcessionModal({...bulkConcessionModal, new_amount: e.target.value})} className="w-full p-4 bg-white border-2 border-amber-200 rounded-xl font-black text-amber-900 text-xl focus:border-amber-500 focus:ring-4 focus:ring-amber-500/20 outline-none transition-all duration-300" placeholder="e.g. 310" />
+                </div>
+
+                <div>
+                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Official Remarks / Reason</label>
+                    <input required type="text" value={bulkConcessionModal.remarks} onChange={e => setBulkConcessionModal({...bulkConcessionModal, remarks: e.target.value})} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition-all duration-300 focus:bg-white" placeholder="e.g. Special Flat Discount" />
+                    <p className="text-[10px] text-slate-400 font-bold mt-2">These remarks will be visible to the student on their final receipts.</p>
+                </div>
+
+                <button type="submit" disabled={isBulkAdjusting} className="w-full flex items-center justify-center gap-2 bg-slate-900 hover:bg-black disabled:bg-slate-400 disabled:cursor-not-allowed text-white font-black py-4 rounded-xl shadow-lg transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl active:scale-95">
+                    <FaSave /> {isBulkAdjusting ? 'Processing...' : 'Save Bulk Adjustment'}
+                </button>
+            </form>
+
+        </div>
+    </div>
+, document.body)}
 
         </div>
     );
