@@ -2,7 +2,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
     MdTrendingUp, MdAccountBalanceWallet, MdChevronLeft, MdChevronRight,
-    MdWarningAmber, MdCalculate, MdArrowBack, MdDomain, MdAssignmentInd, MdMoneyOff, MdPeople
+    MdWarningAmber, MdCalculate, MdArrowBack, MdDomain, MdMoneyOff, MdPeople,
+    MdAccessTime, MdReceiptLong
 } from 'react-icons/md';
 import { 
     PieChart, Pie, Cell, ComposedChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer 
@@ -24,10 +25,8 @@ export default function RevenueIntelligence() {
     const [manualBaseFee, setManualBaseFee] = useState(''); 
     
     const [selectedDate, setSelectedDate] = useState(new Date());
-    
     const [projectionMode, setProjectionMode] = useState('YTD'); 
     const [chartView, setChartView] = useState('CashFlow'); 
-
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -107,7 +106,6 @@ export default function RevenueIntelligence() {
                     );
                     
                     let targetFees = recurringFees.length > 0 ? recurringFees : schoolFees;
-                    
                     let modeFee = 350;
                     if (targetFees.length > 0) {
                         const feeCounts = {};
@@ -123,7 +121,6 @@ export default function RevenueIntelligence() {
                             }
                         });
                     }
-                    
                     setExtractedBaseFee(modeFee);
                     setManualBaseFee(''); 
                 }
@@ -146,8 +143,13 @@ export default function RevenueIntelligence() {
         let badDebt = 0;            
         let recoverableDues = 0;    
         
+        let totalLateFines = 0;
+        let realizedLateFines = 0;
+        let pendingLateFines = 0;
+
         const dropoutsList = [];
         const concessionsList = [];
+        const penaltiesList = [];
         
         const monthlyTrendMap = {}; 
         const cashFlowMap = {};     
@@ -195,8 +197,18 @@ export default function RevenueIntelligence() {
 
             const paidAmt = parseFloat(inv.amount) || 0;
             const origAmt = parseFloat(inv.original_amount) || paidAmt;
-            const discount = origAmt > paidAmt ? (origAmt - paidAmt) : 0;
             const isSuspended = ['Disabled', 'Dropped', 'Graduated'].includes(inv.enrollment_status);
+            const isLateFeeApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true;
+
+            let penaltyAmount = 0;
+            if (isLateFeeApplied) {
+                const unit = parseFloat(inv.late_fee_amount) || 0;
+                const cycles = parseInt(inv.penalty_count) || 1;
+                penaltyAmount = unit > 0 ? (unit * cycles) : Math.max(0, paidAmt - origAmt);
+            }
+
+            const baseAfterConcession = paidAmt - penaltyAmount;
+            const discount = Math.max(0, origAmt - baseAfterConcession);
 
             if (inv.status === 'Paid' && inv.paid_on) {
                 const pd = new Date(inv.paid_on);
@@ -220,7 +232,6 @@ export default function RevenueIntelligence() {
                     if (!isWaived) {
                         if (isDigital) cashFlowMap[pdMonthKey].Online += paidAmt;
                         else cashFlowMap[pdMonthKey].Cash += paidAmt;
-                        
                         cashFlowMap[pdMonthKey].Total += paidAmt;
                     }
                 }
@@ -228,17 +239,26 @@ export default function RevenueIntelligence() {
 
             const dateStr = inv.due_date || inv.created_at;
             if (!dateStr) return;
-
             const d = new Date(dateStr);
 
             if (d.getFullYear() === currentYear) {
-                if (projectionMode === 'YTD' && d.getMonth() > currentMonthIndex) {
-                    return; 
-                }
+                if (projectionMode === 'YTD' && d.getMonth() > currentMonthIndex) return; 
                 
                 totalBilled += origAmt;
                 totalConcessions += discount;
                 
+                if (isLateFeeApplied && penaltyAmount > 0) {
+                    totalLateFines += penaltyAmount;
+                    if (inv.status === 'Paid') realizedLateFines += penaltyAmount;
+                    else pendingLateFines += penaltyAmount;
+
+                    penaltiesList.push({
+                        name: inv.student_name, reg: inv.registration_no, course: inv.course_name,
+                        fee_category: inv.fee_category, penalty: penaltyAmount,
+                        penalty_count: inv.penalty_count || 1, late_fee_type: inv.late_fee_type || 'Flat', status: inv.status
+                    });
+                }
+
                 if (discount > 0 && inv.status === 'Paid') {
                     concessionsList.push({ name: inv.student_name, reg: inv.registration_no, course: inv.course_name, discount, remark: inv.concession_remarks || 'Manual Discount' });
                 }
@@ -255,7 +275,6 @@ export default function RevenueIntelligence() {
                 }
 
                 const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                
                 if (!monthlyTrendMap[monthKey]) {
                     const monthLabel = d.toLocaleString('default', { month: 'short' });
                     monthlyTrendMap[monthKey] = { sortKey: monthKey, name: monthLabel, Realized: 0, Pending: 0, Lost: 0 };
@@ -283,14 +302,15 @@ export default function RevenueIntelligence() {
         }, {})).sort((a, b) => b.totalLoss - a.totalLoss);
 
         const uniqueConcessionStudents = new Set(concessionsList.map(c => c.reg)).size;
-        const totalShortfall = totalBilled - totalRealized - totalConcessions;
+        const totalShortfall = Math.max(0, (totalBilled + totalLateFines) - totalRealized - totalConcessions);
         const yieldPercent = totalBilled > 0 ? ((totalRealized / (totalBilled - totalConcessions)) * 100).toFixed(1) : 0;
 
         const avgMonthlyRealized = Math.round(totalRealized / monthsPassed);
         const effectiveHeadcount = activeBaseFee > 0 ? Math.round(avgMonthlyRealized / activeBaseFee) : 0;
 
         const pieData = [
-            { name: 'Realized Revenue', value: totalRealized, color: '#10b981' },
+            { name: 'Tuition Realized', value: Math.max(0, totalRealized - realizedLateFines), color: '#10b981' },
+            { name: 'Late Fines Realized', value: realizedLateFines, color: '#06b6d4' },
             { name: 'Recoverable Dues', value: recoverableDues, color: '#f59e0b' },
             { name: 'Bad Debt (Dropouts)', value: badDebt, color: '#ef4444' },
             { name: 'Scholarships/Concessions', value: totalConcessions, color: '#8b5cf6' }
@@ -298,6 +318,7 @@ export default function RevenueIntelligence() {
 
         return {
             totalBilled, totalRealized, totalConcessions, badDebt, recoverableDues, totalShortfall,
+            totalLateFines, realizedLateFines, pendingLateFines, penaltiesList,
             lateJoinerCount, totalLateJoinerMonths, unbilledOpportunityLoss,
             uniqueConcessionStudents, yieldPercent, trendData, cashFlowData, groupedDropouts, concessionsList, pieData,
             avgMonthlyRealized, effectiveHeadcount, monthsPassed
@@ -315,6 +336,7 @@ export default function RevenueIntelligence() {
         let cmReceivedAmt = 0;
         let cmPendingAmt = 0;
         let cmLostAmt = 0;
+        let cmLateFinesAmt = 0;
 
         invoices.forEach(inv => {
             if (!inv) return;
@@ -326,6 +348,13 @@ export default function RevenueIntelligence() {
             if (d.getMonth() === targetMonth && d.getFullYear() === targetYear) {
                 const isSuspended = ['Disabled', 'Dropped', 'Graduated'].includes(inv.enrollment_status);
                 const paidAmt = parseFloat(inv.amount) || 0; 
+                const isLateFeeApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true;
+
+                if (isLateFeeApplied) {
+                    const unit = parseFloat(inv.late_fee_amount) || 0;
+                    const cycles = parseInt(inv.penalty_count) || 1;
+                    cmLateFinesAmt += unit > 0 ? (unit * cycles) : 0;
+                }
 
                 cmBilledCount.add(inv.student_id);
                 cmExpectedAmt += paidAmt; 
@@ -342,31 +371,13 @@ export default function RevenueIntelligence() {
         });
 
         return {
-            displayMonthName,
-            cmBilledCount: cmBilledCount.size,
-            cmPaidCount: cmPaidCount.size,
-            cmExpectedAmt,
-            cmReceivedAmt,
-            cmPendingAmt,
-            cmLostAmt
+            displayMonthName, cmBilledCount: cmBilledCount.size, cmPaidCount: cmPaidCount.size,
+            cmExpectedAmt, cmReceivedAmt, cmPendingAmt, cmLostAmt, cmLateFinesAmt
         };
     }, [invoices, selectedDate]);
 
-    const handlePrevMonth = () => {
-        setSelectedDate(prev => {
-            const d = new Date(prev);
-            d.setMonth(d.getMonth() - 1);
-            return d;
-        });
-    };
-
-    const handleNextMonth = () => {
-        setSelectedDate(prev => {
-            const d = new Date(prev);
-            d.setMonth(d.getMonth() + 1);
-            return d;
-        });
-    };
+    const handlePrevMonth = () => setSelectedDate(prev => { const d = new Date(prev); d.setMonth(d.getMonth() - 1); return d; });
+    const handleNextMonth = () => setSelectedDate(prev => { const d = new Date(prev); d.setMonth(d.getMonth() + 1); return d; });
 
     const CustomTooltip = ({ active, payload, label }) => {
         if (active && payload && payload.length) {
@@ -410,7 +421,7 @@ export default function RevenueIntelligence() {
                     </button>
                     <div>
                         <h1 className="text-2xl font-black text-slate-800 tracking-tight leading-none">Revenue Intelligence</h1>
-                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">Financial Yield & Leakage Analysis</p>
+                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">Financial Yield, Late Penalties & Leakage</p>
                     </div>
                 </div>
                 
@@ -431,7 +442,7 @@ export default function RevenueIntelligence() {
                         </div>
                     )}
 
-                    <div className="bg-white border border-slate-200 px-4 py-2 rounded-lg text-right shrink-0 shadow-sm">
+                    <div className="bg-white border border-slate-200 px-4 py-2 rounded-xl text-right shrink-0 shadow-sm">
                         <p className="text-[9px] font-black text-indigo-500 uppercase tracking-widest mb-0.5">Yield Score</p>
                         <p className="text-xl font-black text-indigo-700 leading-none">{globalMetrics.yieldPercent}%</p>
                     </div>
@@ -447,65 +458,83 @@ export default function RevenueIntelligence() {
                 
                 <div className="w-full flex flex-col gap-4">
 
-                    <div className="flex flex-col sm:flex-row justify-between items-end mb-2 pt-2 border-t border-slate-200">
+                    <div className="flex flex-col sm:flex-row justify-between items-center mb-2 pt-2">
                         <h2 className="text-sm font-black text-slate-800 uppercase tracking-widest hidden sm:block">Financial Overview</h2>
-                        <div className="flex bg-slate-200/50 p-1 rounded-lg border border-slate-200 shadow-inner w-full sm:w-auto">
-                            <button 
-                                onClick={() => setProjectionMode('YTD')} 
-                                className={`flex-1 sm:flex-none px-4 py-1.5 rounded-md text-[10px] font-bold uppercase transition-all duration-200 ${projectionMode === 'YTD' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
-                                Up to Present
-                            </button>
-                            <button 
-                                onClick={() => setProjectionMode('FullYear')} 
-                                className={`flex-1 sm:flex-none px-4 py-1.5 rounded-md text-[10px] font-bold uppercase transition-all duration-200 ${projectionMode === 'FullYear' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
-                                Full Year Projection
-                            </button>
+                        <div className="flex bg-slate-200/50 p-1.5 rounded-xl border border-slate-200 shadow-inner w-full sm:w-auto">
+                            <button onClick={() => setProjectionMode('YTD')} className={`flex-1 sm:flex-none px-5 py-2 rounded-lg text-[10px] font-black uppercase transition-all duration-200 ${projectionMode === 'YTD' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>Up to Present</button>
+                            <button onClick={() => setProjectionMode('FullYear')} className={`flex-1 sm:flex-none px-5 py-2 rounded-lg text-[10px] font-black uppercase transition-all duration-200 ${projectionMode === 'FullYear' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>Full Year Projection</button>
                         </div>
                     </div>
 
-                    {/* TOP KPI ROW */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                        <div className="bg-white p-4 rounded-xl border border-slate-200 border-b-4 border-b-emerald-500 shadow-sm flex flex-col justify-center">
-                            <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1 flex items-center gap-1"><MdAccountBalanceWallet className="text-emerald-500"/> Realized Revenue</p>
-                            <h3 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight">₹{globalMetrics.totalRealized.toLocaleString('en-IN')}</h3>
+                    {/* REFINED KPI ROW (NO TITLE WRAPPING) */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 border-b-4 border-b-emerald-500 shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
+                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><MdAccountBalanceWallet className="text-emerald-500 text-sm"/> Realized Revenue</p>
+                            <div>
+                                <h3 className="text-2xl font-black text-slate-900 tracking-tight leading-none mb-1.5">₹{globalMetrics.totalRealized.toLocaleString('en-IN')}</h3>
+                                <p className="text-[10px] font-bold text-slate-400">Total Collected</p>
+                            </div>
                         </div>
-                        <div className="bg-white p-4 rounded-xl border border-slate-200 border-b-4 border-b-amber-500 shadow-sm flex flex-col justify-center">
-                            <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1 flex items-center gap-1"><MdTrendingUp className="text-amber-500"/> Recoverable Dues</p>
-                            <h3 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight">₹{globalMetrics.recoverableDues.toLocaleString('en-IN')}</h3>
+
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 border-b-4 border-b-amber-500 shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
+                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><MdTrendingUp className="text-amber-500 text-sm"/> Recoverable Dues</p>
+                            <div>
+                                <h3 className="text-2xl font-black text-slate-900 tracking-tight leading-none mb-1.5">₹{globalMetrics.recoverableDues.toLocaleString('en-IN')}</h3>
+                                <p className="text-[10px] font-bold text-slate-400">Active Pending</p>
+                            </div>
                         </div>
-                        <div className="bg-white p-4 rounded-xl border border-slate-200 border-b-4 border-b-red-500 shadow-sm flex flex-col justify-center">
-                            <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1 flex items-center gap-1"><MdWarningAmber className="text-red-500"/> Bad Debt (Total Lost)</p>
-                            <h3 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight">₹{globalMetrics.badDebt.toLocaleString('en-IN')}</h3>
+
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 border-b-4 border-b-cyan-500 shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
+                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><MdAccessTime className="text-cyan-500 text-sm"/> Late Penalties</p>
+                            <div>
+                                <div className="flex items-center gap-2 mb-1.5">
+                                    <h3 className="text-2xl font-black text-cyan-600 tracking-tight leading-none">₹{globalMetrics.totalLateFines.toLocaleString('en-IN')}</h3>
+                                    <span className="text-[9px] bg-cyan-50 text-cyan-700 border border-cyan-200 px-1.5 py-0.5 rounded font-black">{globalMetrics.penaltiesList.length} Invs</span>
+                                </div>
+                                <p className="text-[9px] font-bold text-slate-400">₹{globalMetrics.realizedLateFines.toLocaleString('en-IN')} Paid • ₹{globalMetrics.pendingLateFines.toLocaleString('en-IN')} Due</p>
+                            </div>
                         </div>
-                        <div className="bg-white p-4 rounded-xl border border-slate-200 border-b-4 border-b-slate-800 shadow-sm flex flex-col justify-center">
-                            <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1 flex items-center gap-1"><MdMoneyOff className="text-slate-800"/> Total Shortfall</p>
-                            <h3 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight">₹{globalMetrics.totalShortfall.toLocaleString('en-IN')}</h3>
+
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 border-b-4 border-b-red-500 shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
+                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><MdWarningAmber className="text-red-500 text-sm"/> Bad Debt (Lost)</p>
+                            <div>
+                                <h3 className="text-2xl font-black text-slate-900 tracking-tight leading-none mb-1.5">₹{globalMetrics.badDebt.toLocaleString('en-IN')}</h3>
+                                <p className="text-[10px] font-bold text-slate-400">From Dropouts</p>
+                            </div>
+                        </div>
+
+                        <div className="bg-white p-5 rounded-2xl border border-slate-200 border-b-4 border-b-slate-800 shadow-sm flex flex-col justify-between hover:shadow-md transition-all col-span-2 sm:col-span-1">
+                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5"><MdMoneyOff className="text-slate-800 text-sm"/> Total Shortfall</p>
+                            <div>
+                                <h3 className="text-2xl font-black text-slate-900 tracking-tight leading-none mb-1.5">₹{globalMetrics.totalShortfall.toLocaleString('en-IN')}</h3>
+                                <p className="text-[10px] font-bold text-slate-400">Total Unrealized</p>
+                            </div>
                         </div>
                     </div>
 
-                    {/* NEW HORIZONTAL STRIP: EFFECTIVE HEADCOUNT */}
-                    <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-4 md:p-5 flex flex-col md:flex-row items-center justify-between gap-4">
-                        <div className="flex items-center gap-4">
-                            <div className="bg-indigo-50 p-3 rounded-xl border border-indigo-100 text-indigo-600">
+                    {/* HORIZONTAL STRIP: EFFECTIVE HEADCOUNT */}
+                    <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5 md:p-6 flex flex-col md:flex-row items-center justify-between gap-6 hover:shadow-md transition-all">
+                        <div className="flex items-start gap-4 w-full md:w-auto">
+                            <div className="bg-indigo-50 p-3 rounded-2xl border border-indigo-100 text-indigo-600 shrink-0">
                                 <MdPeople className="text-2xl"/>
                             </div>
                             <div>
                                 <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Effective Paying Headcount</h3>
-                                <p className="text-xs font-medium text-slate-500 mt-1 max-w-lg leading-relaxed">
+                                <p className="text-xs font-medium text-slate-500 mt-1 max-w-2xl leading-relaxed">
                                     Based on <strong>{globalMetrics.monthsPassed} months</strong> of data, out of {activeStudentCount} active students, only <strong>{globalMetrics.effectiveHeadcount}</strong> are performing as full-fee payers due to concessions, late joins, and defaults.
                                 </p>
                             </div>
                         </div>
                         
-                        <div className="flex items-center gap-3 sm:gap-6 shrink-0 w-full md:w-auto">
-                            <div className="flex-1 md:flex-none bg-slate-50 border border-slate-100 p-3 rounded-xl text-center">
-                                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">Avg. Monthly Realized</p>
-                                <p className="text-lg sm:text-xl font-black text-emerald-600">₹{globalMetrics.avgMonthlyRealized.toLocaleString('en-IN')}</p>
+                        <div className="flex items-center gap-4 shrink-0 w-full md:w-auto">
+                            <div className="flex-1 md:flex-none bg-slate-50 border border-slate-100 px-5 py-4 rounded-2xl text-center">
+                                <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">Avg. Monthly Realized</p>
+                                <p className="text-xl font-black text-emerald-600">₹{globalMetrics.avgMonthlyRealized.toLocaleString('en-IN')}</p>
                             </div>
-                            <div className="flex-1 md:flex-none bg-slate-50 border border-slate-100 p-3 rounded-xl text-center">
-                                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">Effective Ratio</p>
-                                <p className="text-lg sm:text-xl font-black text-slate-800 leading-none">
-                                    {globalMetrics.effectiveHeadcount} <span className="text-xs sm:text-sm text-slate-400">/ {activeStudentCount}</span>
+                            <div className="flex-1 md:flex-none bg-slate-50 border border-slate-100 px-5 py-4 rounded-2xl text-center">
+                                <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">Effective Ratio</p>
+                                <p className="text-xl font-black text-slate-800 leading-none">
+                                    {globalMetrics.effectiveHeadcount} <span className="text-sm text-slate-400">/ {activeStudentCount}</span>
                                 </p>
                             </div>
                         </div>
@@ -515,55 +544,65 @@ export default function RevenueIntelligence() {
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         
                         {/* Left: Strict Current Month Breakdown */}
-                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
-                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
-                                <div className="flex items-center gap-1 bg-indigo-50 border border-indigo-100 rounded-lg p-1">
-                                    <button onClick={handlePrevMonth} className="p-1 hover:bg-white rounded text-indigo-600 transition-colors shadow-sm"><MdChevronLeft className="text-lg" /></button>
-                                    <h3 className="text-xs font-black text-indigo-700 uppercase tracking-widest px-2 min-w-[120px] text-center">
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 md:p-6 flex flex-col justify-between">
+                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6">
+                                <div className="flex items-center gap-1 bg-indigo-50 border border-indigo-100 rounded-xl p-1.5">
+                                    <button onClick={handlePrevMonth} className="p-1 hover:bg-white rounded-lg text-indigo-600 transition-colors shadow-sm"><MdChevronLeft className="text-lg" /></button>
+                                    <h3 className="text-xs font-black text-indigo-700 uppercase tracking-widest px-3 min-w-[120px] text-center">
                                         {monthlyMetrics.displayMonthName}
                                     </h3>
-                                    <button onClick={handleNextMonth} className="p-1 hover:bg-white rounded text-indigo-600 transition-colors shadow-sm"><MdChevronRight className="text-lg" /></button>
+                                    <button onClick={handleNextMonth} className="p-1 hover:bg-white rounded-lg text-indigo-600 transition-colors shadow-sm"><MdChevronRight className="text-lg" /></button>
                                 </div>
-                                <span className="bg-slate-100 text-slate-600 text-[10px] font-bold px-2 py-1 rounded">Active Roster: {activeStudentCount}</span>
+                                <span className="bg-slate-100 text-slate-600 text-[10px] font-bold px-3 py-1.5 rounded-lg border border-slate-200">Active Roster: {activeStudentCount}</span>
                             </div>
                             
-                            <div className="space-y-3">
-                                <div className="flex justify-between items-center p-3 bg-slate-50 border border-slate-100 rounded-lg">
+                            <div className="space-y-3 flex-1">
+                                <div className="flex justify-between items-center p-4 bg-slate-50 border border-slate-100 rounded-2xl">
                                     <div>
                                         <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Total Invoiced</p>
                                         <p className="text-xs font-semibold text-slate-600">{monthlyMetrics.cmBilledCount} Students</p>
                                     </div>
-                                    <p className="text-lg font-black text-slate-800">₹{monthlyMetrics.cmExpectedAmt.toLocaleString('en-IN')}</p>
+                                    <p className="text-xl font-black text-slate-800">₹{monthlyMetrics.cmExpectedAmt.toLocaleString('en-IN')}</p>
                                 </div>
                                 
-                                <div className="flex justify-between items-center p-3 bg-emerald-50 border border-emerald-100 rounded-lg">
+                                <div className="flex justify-between items-center p-4 bg-emerald-50 border border-emerald-100 rounded-2xl">
                                     <div>
                                         <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest">Total Received</p>
                                         <p className="text-xs font-semibold text-emerald-700">{monthlyMetrics.cmPaidCount} Students Paid</p>
                                     </div>
-                                    <p className="text-lg font-black text-emerald-700">₹{monthlyMetrics.cmReceivedAmt.toLocaleString('en-IN')}</p>
+                                    <p className="text-xl font-black text-emerald-700">₹{monthlyMetrics.cmReceivedAmt.toLocaleString('en-IN')}</p>
                                 </div>
 
-                                <div className="flex justify-between items-center p-3 bg-amber-50 border border-amber-100 rounded-lg">
+                                <div className="flex justify-between items-center p-4 bg-amber-50 border border-amber-100 rounded-2xl">
                                     <div>
                                         <p className="text-[10px] font-bold text-amber-600 uppercase tracking-widest">Recoverable Dues</p>
                                         <p className="text-xs font-semibold text-amber-700">Active Pending</p>
                                     </div>
-                                    <p className="text-lg font-black text-amber-700">₹{monthlyMetrics.cmPendingAmt.toLocaleString('en-IN')}</p>
+                                    <p className="text-xl font-black text-amber-700">₹{monthlyMetrics.cmPendingAmt.toLocaleString('en-IN')}</p>
                                 </div>
 
+                                {monthlyMetrics.cmLateFinesAmt > 0 && (
+                                    <div className="flex justify-between items-center p-4 bg-cyan-50 border border-cyan-100 rounded-2xl">
+                                        <div>
+                                            <p className="text-[10px] font-bold text-cyan-600 uppercase tracking-widest">Late Penalties Included</p>
+                                            <p className="text-xs font-semibold text-cyan-700">Accrued In Month</p>
+                                        </div>
+                                        <p className="text-xl font-black text-cyan-700">₹{monthlyMetrics.cmLateFinesAmt.toLocaleString('en-IN')}</p>
+                                    </div>
+                                )}
+
                                 {monthlyMetrics.cmLostAmt > 0 && (
-                                    <div className="flex justify-between items-center p-3 bg-red-50 border border-red-100 rounded-lg">
+                                    <div className="flex justify-between items-center p-4 bg-red-50 border border-red-100 rounded-2xl">
                                         <div>
                                             <p className="text-[10px] font-bold text-red-600 uppercase tracking-widest">Bad Debt</p>
                                             <p className="text-xs font-semibold text-red-700">Lost to Dropouts</p>
                                         </div>
-                                        <p className="text-lg font-black text-red-700">₹{monthlyMetrics.cmLostAmt.toLocaleString('en-IN')}</p>
+                                        <p className="text-xl font-black text-red-700">₹{monthlyMetrics.cmLostAmt.toLocaleString('en-IN')}</p>
                                     </div>
                                 )}
                             </div>
                             
-                            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
+                            <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-5">
                                 <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Derived Base Fee</p>
                                 <div className="flex items-center gap-2">
                                     <input 
@@ -571,7 +610,7 @@ export default function RevenueIntelligence() {
                                         value={manualBaseFee !== '' ? manualBaseFee : extractedBaseFee}
                                         onChange={e => setManualBaseFee(e.target.value)}
                                         placeholder={extractedBaseFee}
-                                        className="w-24 font-black text-sm px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-800 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 shadow-sm"
+                                        className="w-24 font-black text-sm px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 shadow-sm transition-all"
                                     />
                                     <span className="text-[10px] font-bold text-slate-500">/ month</span>
                                 </div>
@@ -579,30 +618,40 @@ export default function RevenueIntelligence() {
                         </div>
 
                         {/* Right: Comprehensive Reconciliation */}
-                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
-                            <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest mb-4 flex items-center gap-2">
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 md:p-6 flex flex-col justify-between">
+                            <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest mb-6 flex items-center gap-2">
                                 <MdCalculate className="text-lg"/> Comprehensive Reconciliation
                             </h3>
                             
-                            <div className="flex-1 flex flex-col justify-center space-y-4">
-                                <div className="text-center">
-                                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">Total Expected ({projectionMode === 'YTD' ? 'Up to Present' : 'Full Year'})</p>
-                                    <p className="text-3xl font-black text-slate-800 tracking-tight">₹{globalMetrics.totalBilled.toLocaleString('en-IN')}</p>
+                            <div className="flex-1 flex flex-col justify-center space-y-5">
+                                <div className="text-center mb-2">
+                                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Total Expected ({projectionMode === 'YTD' ? 'Up to Present' : 'Full Year'})</p>
+                                    <p className="text-4xl font-black text-slate-800 tracking-tight">₹{globalMetrics.totalBilled.toLocaleString('en-IN')}</p>
                                 </div>
                                 
                                 <div className="grid grid-cols-2 gap-4">
-                                    <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 text-center flex flex-col justify-center">
-                                        <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest mb-1">Actually Received</p>
-                                        <p className="text-xl font-black text-emerald-700 tracking-tight">₹{globalMetrics.totalRealized.toLocaleString('en-IN')}</p>
+                                    <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100 text-center flex flex-col justify-center">
+                                        <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest mb-1.5">Actually Received</p>
+                                        <p className="text-2xl font-black text-emerald-700 tracking-tight">₹{globalMetrics.totalRealized.toLocaleString('en-IN')}</p>
                                     </div>
-                                    <div className="bg-rose-50 p-4 rounded-xl border border-rose-100 text-center flex flex-col justify-center relative overflow-hidden">
-                                        <p className="text-[10px] font-bold text-rose-600 uppercase tracking-widest mb-1">Total Shortfall</p>
-                                        <p className="text-xl font-black text-rose-700 tracking-tight">₹{globalMetrics.totalShortfall.toLocaleString('en-IN')}</p>
-                                        <div className="absolute top-0 left-0 w-1 h-full bg-rose-500"></div>
+                                    <div className="bg-rose-50 p-5 rounded-2xl border border-rose-100 text-center flex flex-col justify-center relative overflow-hidden">
+                                        <p className="text-[10px] font-bold text-rose-600 uppercase tracking-widest mb-1.5">Total Shortfall</p>
+                                        <p className="text-2xl font-black text-rose-700 tracking-tight">₹{globalMetrics.totalShortfall.toLocaleString('en-IN')}</p>
+                                        <div className="absolute top-0 left-0 w-1.5 h-full bg-rose-500"></div>
                                     </div>
                                 </div>
 
-                                <div className="bg-amber-50 p-3 rounded-lg border border-amber-100 mt-2">
+                                <div className="bg-cyan-50 p-4 rounded-xl border border-cyan-100 flex items-center justify-between">
+                                    <div>
+                                        <p className="text-[10px] font-black text-cyan-800 uppercase tracking-wider">Late Penalty Impact</p>
+                                        <p className="text-xs font-bold text-cyan-900 mt-1">₹{globalMetrics.totalLateFines.toLocaleString('en-IN')} accrued across {globalMetrics.penaltiesList.length} fees</p>
+                                    </div>
+                                    <span className="text-xs font-black text-cyan-700 bg-white border border-cyan-200 px-2 py-1 rounded-lg">
+                                        + {globalMetrics.totalBilled > 0 ? ((globalMetrics.totalLateFines / globalMetrics.totalBilled) * 100).toFixed(1) : 0}% Levied
+                                    </span>
+                                </div>
+
+                                <div className="bg-amber-50 p-4 rounded-xl border border-amber-100 mt-2">
                                     <p className="text-[11px] font-semibold text-amber-900 leading-relaxed">
                                         <strong>Unbilled Opportunity (Late Joins):</strong> {globalMetrics.lateJoinerCount} active students joined mid-year, 
                                         causing a cumulative loss of <strong>{globalMetrics.totalLateJoinerMonths}</strong> unbilled months. 
@@ -615,15 +664,15 @@ export default function RevenueIntelligence() {
 
                     {/* CHARTS ROW */}
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                        <div className="lg:col-span-1 bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col">
-                            <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest mb-2">Revenue Composition</h3>
-                            <div className="flex-1 min-h-[220px]">
+                        <div className="lg:col-span-1 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col">
+                            <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest mb-4 border-b border-slate-100 pb-2">Revenue Composition</h3>
+                            <div className="flex-1 min-h-[250px]">
                                 <ResponsiveContainer width="100%" height="100%">
                                     <PieChart>
                                         <Pie
                                             data={globalMetrics.pieData}
                                             cx="50%" cy="50%"
-                                            innerRadius={60} outerRadius={90}
+                                            innerRadius={70} outerRadius={100}
                                             paddingAngle={5}
                                             dataKey="value"
                                             stroke="none"
@@ -645,21 +694,20 @@ export default function RevenueIntelligence() {
                         </div>
 
                         {/* TOGGLEABLE DYNAMIC CHART */}
-                        <div className="lg:col-span-2 bg-white rounded-xl p-4 border border-slate-200 shadow-sm h-[320px] flex flex-col">
-                            
-                            <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-2">
+                        <div className="lg:col-span-2 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm h-[350px] flex flex-col">
+                            <div className="flex justify-between items-center mb-6 border-b border-slate-100 pb-3">
                                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest">
                                     {chartView === 'CashFlow' ? 'Actual Cash Flow (By Payment Date)' : 'Billing Ledger Trend (By Due Date)'}
                                 </h3>
                                 <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200 shadow-inner">
                                     <button 
                                         onClick={() => setChartView('CashFlow')} 
-                                        className={`px-3 py-1 rounded text-[9px] font-bold uppercase transition-all ${chartView === 'CashFlow' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
+                                        className={`px-4 py-1.5 rounded text-[9px] font-bold uppercase transition-all ${chartView === 'CashFlow' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
                                         Cash Flow
                                     </button>
                                     <button 
                                         onClick={() => setChartView('RevenueTrend')} 
-                                        className={`px-3 py-1 rounded text-[9px] font-bold uppercase transition-all ${chartView === 'RevenueTrend' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
+                                        className={`px-4 py-1.5 rounded text-[9px] font-bold uppercase transition-all ${chartView === 'RevenueTrend' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
                                         Detailed Ledger
                                     </button>
                                 </div>
@@ -701,34 +749,35 @@ export default function RevenueIntelligence() {
                         </div>
                     </div>
 
-                    {/* BREAKDOWN TABLES */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        <div className="bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden h-[400px]">
-                            <div className="p-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center shrink-0">
-                                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest flex items-center gap-1.5"><MdMoneyOff className="text-purple-500 text-base"/> Concessions & Scholarships</h3>
-                                <span className="bg-purple-100 text-purple-700 text-[9px] font-bold px-2 py-0.5 rounded border border-purple-200">{globalMetrics.uniqueConcessionStudents} Students Affected</span>
+                    {/* BREAKDOWN TABLES (NOW 3-COLUMN WITH LATE PENALTIES TABLE) */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                        
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden h-[450px]">
+                            <div className="p-4 md:p-5 bg-slate-50 border-b border-slate-200 flex justify-between items-center shrink-0">
+                                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest flex items-center gap-1.5"><MdMoneyOff className="text-purple-500 text-base"/> Concessions</h3>
+                                <span className="bg-purple-100 text-purple-700 text-[9px] font-bold px-2.5 py-1 rounded-lg border border-purple-200">{globalMetrics.uniqueConcessionStudents} Students</span>
                             </div>
                             <div className="overflow-y-auto custom-scrollbar p-0 flex-1">
-                                <table className="w-full text-left border-collapse">
+                                <table className="w-full text-left border-collapse table-fixed">
                                     <thead className="bg-white sticky top-0 shadow-sm z-10">
                                         <tr>
-                                            <th className="p-2.5 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b">Student</th>
-                                            <th className="p-2.5 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b hidden sm:table-cell">Remark</th>
-                                            <th className="p-2.5 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b text-right">Discount</th>
+                                            <th className="p-3 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b w-[45%]">Student</th>
+                                            <th className="p-3 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b w-[30%] hidden sm:table-cell">Remark</th>
+                                            <th className="p-3 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b text-right w-[25%]">Discount</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
                                         {globalMetrics.concessionsList.length === 0 ? (
-                                            <tr><td colSpan="3" className="p-6 text-center text-slate-400 font-medium text-xs">No concessions recorded.</td></tr>
+                                            <tr><td colSpan="3" className="p-8 text-center text-slate-400 font-medium text-xs">No concessions recorded.</td></tr>
                                         ) : (
                                             globalMetrics.concessionsList.map((conc, idx) => (
                                                 <tr key={idx} className="hover:bg-slate-50">
-                                                    <td className="p-2.5">
-                                                        <p className="text-[11px] font-bold text-slate-800">{conc.name}</p>
-                                                        <p className="text-[9px] font-mono text-slate-500 mt-0.5">{conc.reg}</p>
+                                                    <td className="p-3 overflow-hidden">
+                                                        <p className="text-[11px] font-bold text-slate-800 truncate" title={conc.name}>{conc.name}</p>
+                                                        <p className="text-[9px] font-mono text-slate-500 mt-0.5 truncate">{conc.reg}</p>
                                                     </td>
-                                                    <td className="p-2.5 text-[9px] font-semibold text-slate-500 hidden sm:table-cell max-w-[100px] truncate" title={conc.remark}>{conc.remark}</td>
-                                                    <td className="p-2.5 text-right text-xs font-black text-purple-600">-₹{conc.discount.toLocaleString('en-IN')}</td>
+                                                    <td className="p-3 text-[9px] font-semibold text-slate-500 hidden sm:table-cell truncate" title={conc.remark}>{conc.remark}</td>
+                                                    <td className="p-3 text-right text-xs font-black text-purple-600 truncate">-₹{conc.discount.toLocaleString('en-IN')}</td>
                                                 </tr>
                                             ))
                                         )}
@@ -737,32 +786,76 @@ export default function RevenueIntelligence() {
                             </div>
                         </div>
 
-                        <div className="bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden h-[400px]">
-                            <div className="p-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center shrink-0">
-                                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest flex items-center gap-1.5"><MdWarningAmber className="text-red-500 text-base"/> Bad Debt (Dropouts)</h3>
-                                <span className="bg-red-100 text-red-700 text-[9px] font-bold px-2 py-0.5 rounded border border-red-200">{globalMetrics.groupedDropouts.length} Dropouts</span>
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden h-[450px]">
+                            <div className="p-4 md:p-5 bg-slate-50 border-b border-slate-200 flex justify-between items-center shrink-0">
+                                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest flex items-center gap-1.5"><MdAccessTime className="text-cyan-500 text-base"/> Late Fines</h3>
+                                <span className="bg-cyan-100 text-cyan-700 text-[10px] font-black px-2.5 py-1 rounded-lg border border-cyan-200">₹{globalMetrics.totalLateFines.toLocaleString('en-IN')} Total</span>
                             </div>
                             <div className="overflow-y-auto custom-scrollbar p-0 flex-1">
-                                <table className="w-full text-left border-collapse">
+                                <table className="w-full text-left border-collapse table-fixed">
                                     <thead className="bg-white sticky top-0 shadow-sm z-10">
                                         <tr>
-                                            <th className="p-2.5 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b">Student</th>
-                                            <th className="p-2.5 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b text-center">Unpaid Items</th>
-                                            <th className="p-2.5 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b text-right">Lost Value</th>
+                                            <th className="p-3 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b w-[45%]">Student</th>
+                                            <th className="p-3 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b w-[35%]">Fee / Mode</th>
+                                            <th className="p-3 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b text-right w-[20%]">Penalty</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {globalMetrics.penaltiesList.length === 0 ? (
+                                            <tr><td colSpan="3" className="p-8 text-center text-slate-400 font-medium text-xs">No late penalties levied.</td></tr>
+                                        ) : (
+                                            globalMetrics.penaltiesList.map((pen, idx) => (
+                                                <tr key={idx} className="hover:bg-slate-50">
+                                                    <td className="p-3 overflow-hidden">
+                                                        <p className="text-[11px] font-bold text-slate-800 truncate" title={pen.name}>{pen.name}</p>
+                                                        <p className="text-[9px] font-mono text-slate-500 mt-0.5 truncate" title={pen.reg}>{pen.reg}</p>
+                                                    </td>
+                                                    <td className="p-3 overflow-hidden">
+                                                        <p className="text-[10px] font-bold text-slate-700 truncate" title={pen.fee_category}>{pen.fee_category}</p>
+                                                        <span className="text-[8px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded uppercase font-semibold mt-0.5 inline-block truncate max-w-full">
+                                                            {pen.late_fee_type} ({pen.penalty_count}x)
+                                                        </span>
+                                                    </td>
+                                                    <td className="p-3 text-right overflow-hidden">
+                                                        <p className="text-xs font-black text-red-600 truncate">+₹{pen.penalty.toLocaleString('en-IN')}</p>
+                                                        <span className={`text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded mt-1 inline-block truncate max-w-full ${pen.status === 'Paid' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'}`}>
+                                                            {pen.status}
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden h-[450px] md:col-span-2 xl:col-span-1">
+                            <div className="p-4 md:p-5 bg-slate-50 border-b border-slate-200 flex justify-between items-center shrink-0">
+                                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest flex items-center gap-1.5"><MdWarningAmber className="text-red-500 text-base"/> Bad Debt</h3>
+                                <span className="bg-red-100 text-red-700 text-[10px] font-black px-2.5 py-1 rounded-lg border border-red-200">{globalMetrics.groupedDropouts.length} Dropouts</span>
+                            </div>
+                            <div className="overflow-y-auto custom-scrollbar p-0 flex-1">
+                                <table className="w-full text-left border-collapse table-fixed">
+                                    <thead className="bg-white sticky top-0 shadow-sm z-10">
+                                        <tr>
+                                            <th className="p-3 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b w-[55%]">Student</th>
+                                            <th className="p-3 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b text-center w-[20%]">Unpaid</th>
+                                            <th className="p-3 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b text-right w-[25%]">Lost Value</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
                                         {globalMetrics.groupedDropouts.length === 0 ? (
-                                            <tr><td colSpan="3" className="p-6 text-center text-slate-400 font-medium text-xs">No bad debt recorded.</td></tr>
+                                            <tr><td colSpan="3" className="p-8 text-center text-slate-400 font-medium text-xs">No bad debt recorded.</td></tr>
                                         ) : (
                                             globalMetrics.groupedDropouts.map((dropout, idx) => (
                                                 <tr key={idx} className="hover:bg-slate-50">
-                                                    <td className="p-2.5">
-                                                        <p className="text-[11px] font-bold text-slate-800">{dropout.name}</p>
-                                                        <p className="text-[9px] font-mono text-slate-500 mt-0.5">{dropout.reg} • {dropout.phone}</p>
+                                                    <td className="p-3 overflow-hidden">
+                                                        <p className="text-[11px] font-bold text-slate-800 truncate" title={dropout.name}>{dropout.name}</p>
+                                                        <p className="text-[9px] font-mono text-slate-500 mt-0.5 truncate" title={`${dropout.reg} • ${dropout.phone}`}>{dropout.reg} • {dropout.phone}</p>
                                                     </td>
-                                                    <td className="p-2.5 text-center text-[11px] font-bold text-slate-600">{dropout.items}</td>
-                                                    <td className="p-2.5 text-right text-xs font-black text-red-600">₹{dropout.totalLoss.toLocaleString('en-IN')}</td>
+                                                    <td className="p-3 text-center text-[11px] font-bold text-slate-600 truncate">{dropout.items}</td>
+                                                    <td className="p-3 text-right text-xs font-black text-red-600 truncate">₹{dropout.totalLoss.toLocaleString('en-IN')}</td>
                                                 </tr>
                                             ))
                                         )}

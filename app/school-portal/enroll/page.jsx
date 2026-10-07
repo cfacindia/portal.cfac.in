@@ -12,7 +12,7 @@ export default function SchoolStudentEnrollment() {
     const [photoFile, setPhotoFile] = useState(null);
     const [ageProofFile, setAgeProofFile] = useState(null);
 
-    // Generate a quick random password in the background, but don't show it to the admin
+    // Generate a quick random password in the background
     const generatePassword = () => Math.random().toString(36).slice(-8).toUpperCase();
 
     const [formData, setFormData] = useState({
@@ -30,18 +30,15 @@ export default function SchoolStudentEnrollment() {
         const parsedSchool = JSON.parse(stored);
         setSchool(parsedSchool);
         
-        // Fetch LIVE school data to get the authorized courses
         fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
             .then(res => res.json())
             .then(liveSchool => {
                 let courses = [];
                 if (liveSchool && liveSchool.courses_offered) {
                     let raw = liveSchool.courses_offered;
-                    // Smart Unwrapper
                     while (typeof raw === 'string') {
                         try { raw = JSON.parse(raw); } catch(e) { break; }
                     }
-                    // Auto-Healer for burst arrays
                     if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && item.length === 1)) {
                         try { raw = JSON.parse(raw.join('')); } catch(e) {}
                     }
@@ -70,6 +67,93 @@ export default function SchoolStudentEnrollment() {
         if (type === 'age_proof') setAgeProofFile(file);
     };
 
+    // --- NEW: SMART IMAGE COMPRESSION ---
+const compressImage = (file) => {
+    return new Promise((resolve) => {
+        if (!file || !file.type || !file.type.startsWith('image/')) {
+            return resolve(file);
+        }
+
+        // Ultimate safeguard: If compression takes longer than 5 seconds, use the original file.
+        const timeout = setTimeout(() => resolve(file), 5000);
+
+        try {
+            const reader = new FileReader();
+            reader.onerror = () => { clearTimeout(timeout); resolve(file); };
+            
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onerror = () => { clearTimeout(timeout); resolve(file); };
+                
+                img.onload = () => {
+                    try {
+                        const canvas = document.createElement('canvas');
+                        const MAX_WIDTH = 800; 
+                        let scaleSize = MAX_WIDTH / img.width;
+                        if (scaleSize > 1) scaleSize = 1; 
+                        
+                        canvas.width = img.width * scaleSize;
+                        canvas.height = img.height * scaleSize;
+                        
+                        const ctx = canvas.getContext('2d');
+                        if (!ctx) throw new Error("Canvas context failed");
+                        
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        
+                        canvas.toBlob((blob) => {
+                            clearTimeout(timeout);
+                            if (blob) {
+                                const safeName = (file.name || 'photo.jpg').replace(/\.[^/.]+$/, ".jpg");
+                                const newFile = new File([blob], safeName, {
+                                    type: 'image/jpeg',
+                                    lastModified: Date.now(),
+                                });
+                                resolve(newFile);
+                            } else {
+                                resolve(file);
+                            }
+                        }, 'image/jpeg', 0.8); 
+                    } catch (err) {
+                        clearTimeout(timeout);
+                        resolve(file);
+                    }
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        } catch (err) {
+            clearTimeout(timeout);
+            resolve(file);
+        }
+    });
+};
+
+// --- NEW: DIRECT PHP FILE UPLOADER (Bypasses Firewall) ---
+    const uploadFileViaPHP = async (file) => {
+        if (!file) return null;
+        
+        const formData = new FormData();
+        formData.append('file', file);
+        
+        try {
+            // Points to the PHP script you placed in public_html/portal.cfac.in/
+            const res = await fetch('https://portal.cfac.in/upload.php', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await res.json();
+            if (data.success) {
+                return data.url; // Returns the saved path
+            } else {
+                console.error("PHP Upload Error:", data.error);
+                return null;
+            }
+        } catch (err) {
+            console.error("Network error during PHP upload:", err);
+            return null;
+        }
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (!formData.selected_course) {
@@ -80,45 +164,58 @@ export default function SchoolStudentEnrollment() {
         setLoading(true);
         setMessage({ text: '', type: '' });
 
-        // Extract Stream and Class Grade from the selected course string
-        let stream = 'General';
-        let class_grade = formData.selected_course;
-        if (formData.selected_course.includes(' - ')) {
-            const parts = formData.selected_course.split(' - ');
-            stream = parts[0].trim();
-            class_grade = parts[1].trim();
-        }
-
-        const submitData = new FormData();
-        submitData.append('school_code', school.code); // Locked to logged-in school
-        
-        submitData.append('enrollment_status', 'Pending'); 
-        
-        submitData.append('stream', stream);
-        submitData.append('class_grade', class_grade);
-        
-        // Append all text fields
-        Object.keys(formData).forEach(key => {
-            if (key !== 'selected_course') {
-                submitData.append(key, formData[key]);
-            }
-        });
-
-        // Append files
-        if (photoFile) submitData.append('photo', photoFile);
-        if (ageProofFile) submitData.append('age_proof', ageProofFile);
-
         try {
-            const res = await fetch('https://cfac.in/api/students', {
+            let stream = 'General';
+            let class_grade = formData.selected_course;
+            if (formData.selected_course.includes(' - ')) {
+                const parts = formData.selected_course.split(' - ');
+                stream = parts[0].trim();
+                class_grade = parts[1].trim();
+            }
+
+            // 1. Upload files first using the lightweight PHP handler
+            let uploadedPhotoUrl = null;
+            let uploadedProofUrl = null;
+
+            if (photoFile) {
+                const compressedPhoto = await compressImage(photoFile);
+                uploadedPhotoUrl = await uploadFileViaPHP(compressedPhoto);
+            }
+            
+            if (ageProofFile) {
+                const compressedProof = await compressImage(ageProofFile);
+                uploadedProofUrl = await uploadFileViaPHP(compressedProof);
+            }
+
+            // 2. Build lightweight JSON payload with the returned URLs
+            const payload = {
+                ...formData,
+                school_code: school.code,
+                enrollment_status: 'Pending',
+                stream: stream,
+                class_grade: class_grade,
+                photo_url: uploadedPhotoUrl,
+                age_proof_url: uploadedProofUrl
+            };
+            delete payload.selected_course;
+
+            // 3. SAFEGUARD: Add a strict timeout to prevent infinite hangs
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 20000);
+
+            // 4. Submit the lightweight text data to the Node API
+            const res = await fetch('https://cfac.in/api/students/json', {
                 method: 'POST',
-                body: submitData 
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+                signal: controller.signal // Attach the timeout controller
             });
             
+            clearTimeout(timeoutId); // Clear timeout if request succeeds early
             const data = await res.json();
             
             if (res.ok) {
                 setMessage({ text: `Success! Application submitted for CFAC Verification. [Ref: ${data.reference_no}]`, type: 'success' });
-                // Reset form and regenerate a new background password for the next entry
                 setFormData({
                     name: '', email: '', contact_phone: '', gender: '', dob: '', 
                     father_name: '', mother_name: '', father_occupation: '', mother_occupation: '', 
@@ -133,9 +230,14 @@ export default function SchoolStudentEnrollment() {
                 setMessage({ text: data.error || 'Failed to register student.', type: 'error' });
             }
         } catch (error) {
-            setMessage({ text: 'Network Error. Please try again.', type: 'error' });
+            // Handle the specific AbortController timeout error cleanly
+            if (error.name === 'AbortError') {
+                setMessage({ text: 'Server connection timed out. Please check your internet and try again.', type: 'error' });
+            } else {
+                setMessage({ text: 'Network Error. Could not connect to the server.', type: 'error' });
+            }
         } finally {
-            setLoading(false);
+            setLoading(false); // This is now guaranteed to execute
         }
     };
 
@@ -243,7 +345,7 @@ export default function SchoolStudentEnrollment() {
                     </div>
                 </div>
 
-                {/* Section 4: Documents (Security section removed) */}
+                {/* Section 4: Documents */}
                 <div className="p-6 md:p-8">
                     <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-6">Required Documents</h3>
                     

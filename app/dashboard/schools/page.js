@@ -5,7 +5,7 @@ import {
   MdContentCopy, MdLocationOn, MdHistory, MdSchool, 
   MdOutlinePayment, MdSecurity, MdWarningAmber, MdCheckCircle, MdInfoOutline,
   MdPalette, MdAccountBalance, MdPerson, MdGroup, MdMessage, MdSend,
-  MdVisibility, MdFilterList, MdPhone, MdEmail
+  MdVisibility, MdFilterList, MdPhone, MdEmail, MdPushPin, MdBlock, MdRestore
 } from 'react-icons/md';
 import { FaWhatsapp } from 'react-icons/fa';
 
@@ -27,6 +27,7 @@ export default function ManageSchools() {
   // Search & Filter State
   const [searchTerm, setSearchTerm] = useState('');
   const [filterRM, setFilterRM] = useState('');
+  const [activeTab, setActiveTab] = useState('Active'); // NEW: Active or Disabled Tabs
 
   // Form & View State
   const [isEditing, setIsEditing] = useState(false);
@@ -38,7 +39,7 @@ export default function ManageSchools() {
     id: null, name: '', code: '', city: '', state: '', 
     principal_name: '', contact_email: '', contact_phone: '',
     postal_address: '', 
-    features_config: { primary_rm: '', followers: [] }, 
+    features_config: { primary_rm: '', followers: [], custom_fields: [] }, // NEW: Added custom_fields array
     streams_offered: [], 
     courses_offered: [], 
     payment_mode: 'UPI', upi_id: '', bank_account_no: '', bank_ifsc: '', razorpay_key: '',
@@ -53,15 +54,14 @@ export default function ManageSchools() {
   const [activeTimelineSchool, setActiveTimelineSchool] = useState(null);
   const [schoolTimeline, setSchoolTimeline] = useState([]);
   const [timelineLoading, setTimelineLoading] = useState(false);
-  const [timelineFilter, setTimelineFilter] = useState('All'); // <--- ADD THIS LINE
+  const [timelineFilter, setTimelineFilter] = useState('All'); 
 
   // New CRM Remark State
   const [remarkForm, setRemarkForm] = useState({ category: 'Conversation', text: '', conversedWith: '', otherCategory: '' });
   const [isSubmittingRemark, setIsSubmittingRemark] = useState(false);
 
   useEffect(() => {
-    // Attempt to load current user for RBAC
-    const userStr = localStorage.getItem('cfac_user'); // MUST BE 'cfac_user'
+    const userStr = localStorage.getItem('cfac_user'); 
     if (userStr) {
         try { setCurrentUser(JSON.parse(userStr)); } catch(e){}
     }
@@ -71,13 +71,9 @@ export default function ManageSchools() {
     fetchAdmins();
   }, []);
 
-  // Determine if logged-in user is Chief Admin (ID: 1)
   const isChiefAdmin = Number(currentUser?.id) === 1;
-  
-  // --- NEW: Bulletproof Admin Name Lookup ---
   const currentAdminName = currentUser?.name || currentUser?.full_name || 
-        admins.find(a => String(a.id) === String(currentUser?.id))?.full_name || 
-        'Admin';
+        admins.find(a => String(a.id) === String(currentUser?.id))?.full_name || 'Admin';
 
   const fetchSchools = async () => {
     setLoading(true);
@@ -125,21 +121,49 @@ export default function ManageSchools() {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  // SMART COURSE SELECTION LOGIC
+  // --- NEW: Custom Fields Handlers ---
+  const handleAddCustomField = () => {
+      setFormData(prev => ({
+          ...prev,
+          features_config: {
+              ...prev.features_config,
+              custom_fields: [...(prev.features_config.custom_fields || []), { key: '', value: '' }]
+          }
+      }));
+  };
+
+  const handleCustomFieldChange = (index, field, value) => {
+      setFormData(prev => {
+          const newFields = [...(prev.features_config.custom_fields || [])];
+          newFields[index][field] = value;
+          return {
+              ...prev,
+              features_config: { ...prev.features_config, custom_fields: newFields }
+          };
+      });
+  };
+
+  const handleRemoveCustomField = (index) => {
+      setFormData(prev => {
+          const newFields = [...(prev.features_config.custom_fields || [])];
+          newFields.splice(index, 1);
+          return {
+              ...prev,
+              features_config: { ...prev.features_config, custom_fields: newFields }
+          };
+      });
+  };
+
   const handleStreamToggle = (stream) => {
       const currentStreams = [...(formData.streams_offered || [])];
       let newStreams;
       let newCourses = [...(formData.courses_offered || [])];
       
       if (currentStreams.includes(stream)) {
-          // REMOVE STREAM
           newStreams = currentStreams.filter(s => s !== stream);
-          // Remove associated courses
           newCourses = newCourses.filter(course => !(course.startsWith(`${stream} - `) || course === stream));
       } else {
-          // ADD STREAM
           newStreams = [...currentStreams, stream];
-          // Auto-select all courses matching this stream
           const associatedCourses = rawStreamsData
                 .filter(s => s.category === stream)
                 .map(s => s.category ? `${s.category} - ${s.name}` : s.name);
@@ -180,15 +204,13 @@ export default function ManageSchools() {
               setMessage("Image uploaded successfully!");
               setTimeout(() => setMessage(''), 3000);
           } else {
-              setMessage("Upload failed. Check backend API configuration.");
+              setMessage("Upload failed. Check backend configuration.");
           }
       } catch (err) {
-          console.error(err);
           setMessage("Network error during upload.");
       }
   };
 
-  // RM & Followers Handlers
   const handlePrimaryRmChange = (e) => {
       setFormData(prev => ({
           ...prev,
@@ -212,7 +234,7 @@ export default function ManageSchools() {
   const openNewForm = () => {
     setFormData({ 
         id: null, name: '', code: '', city: '', state: '', principal_name: '', contact_email: '', contact_phone: '', 
-        postal_address: '', features_config: { primary_rm: '', followers: [] }, 
+        postal_address: '', features_config: { primary_rm: '', followers: [], custom_fields: [] }, 
         streams_offered: [], 
         courses_offered: [], payment_mode: 'UPI', upi_id: '', bank_account_no: '', bank_ifsc: '', razorpay_key: '',
         logo_url: '', signature_url: '' 
@@ -246,7 +268,8 @@ export default function ManageSchools() {
       features_config: {
           ...parsedFeatures,
           primary_rm: parsedFeatures.primary_rm || '',
-          followers: parsedFeatures.followers || []
+          followers: parsedFeatures.followers || [],
+          custom_fields: parsedFeatures.custom_fields || []
       },
       streams_offered: parsedStreams, 
       courses_offered: parsedCourses || [],
@@ -263,19 +286,14 @@ export default function ManageSchools() {
       const url = isEditing ? `https://cfac.in/api/schools/${formData.id}` : 'https://cfac.in/api/schools';
       const method = isEditing ? 'PUT' : 'POST';
 
-      // Create a clean copy of formData
       const payloadToSave = { ...formData };
-
-      // Ensure features_config exists and merge the postal address safely
       const currentFeatures = payloadToSave.features_config || {};
       
-      // Only merge the address if it exists, otherwise keep what's already in the config
       payloadToSave.features_config = {
           ...currentFeatures,
           postal_address: formData.postal_address ? formData.postal_address : (currentFeatures.postal_address || '')
       };
 
-      // Remove the top-level postal_address to avoid confusing the backend
       delete payloadToSave.postal_address;
 
       try {
@@ -421,6 +439,34 @@ export default function ManageSchools() {
     } catch(e) { console.error(e); }
   };
 
+  // --- NEW: Toggle School Suspend/Activate ---
+  const toggleSchoolStatus = async (id, currentStatus) => {
+      if (!isChiefAdmin) return alert("Security Block: Only the Chief Admin can change institution status.");
+      
+      const endpoint = currentStatus === 'Active' ? 'disable' : 'enable';
+      const actionText = currentStatus === 'Active' ? 'suspend/disable' : 'reactivate';
+      
+      if (!confirm(`Are you sure you want to ${actionText} this institution? Student and school logins will be ${currentStatus === 'Active' ? 'blocked' : 'restored'}.`)) return;
+      
+      setLoading(true);
+      try {
+          const res = await fetch(`https://cfac.in/api/schools/${id}/${endpoint}`, { method: 'PUT' });
+          if (res.ok) {
+              setMessage(`Institution ${currentStatus === 'Active' ? 'Suspended' : 'Reactivated'} successfully.`);
+              fetchSchools();
+              setTimeout(() => setMessage(''), 3000);
+          } else {
+              const err = await res.json();
+              alert(err.error);
+          }
+      } catch (err) {
+          console.error(err);
+          alert("Network error toggling status.");
+      } finally {
+          setLoading(false);
+      }
+  };
+
   const handleCopyLink = (schoolCode) => {
       const registrationLink = `${window.location.origin}/apply/${schoolCode}`;
       const textArea = document.createElement("textarea");
@@ -468,7 +514,7 @@ export default function ManageSchools() {
       setActiveTimelineSchool(school);
       setIsTimelineOpen(true);
       setTimelineLoading(true);
-      setTimelineFilter('All'); // <--- ADD THIS TO RESET FILTER
+      setTimelineFilter('All'); 
       setRemarkForm({ category: 'Conversation', text: '', conversedWith: '', otherCategory: '' });
       
       try {
@@ -486,20 +532,32 @@ export default function ManageSchools() {
       }
   };
 
+  // --- NEW: Toggle Pin Remark ---
+  const togglePinRemark = async (logId, isCurrentlyPinned) => {
+      try {
+          const res = await fetch(`https://cfac.in/api/schools/timeline/${logId}/pin`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ school_code: activeTimelineSchool.code, is_pinned: !isCurrentlyPinned })
+          });
+          
+          if (res.ok) {
+              setSchoolTimeline(prev => prev.map(note => 
+                  note.id === logId ? { ...note, is_pinned: !isCurrentlyPinned } : note
+              ));
+          } else {
+              const err = await res.json();
+              alert(err.error);
+          }
+      } catch (err) {
+          console.error("Failed to pin remark", err);
+      }
+  };
+
   const submitTimelineRemark = async (e) => {
       e.preventDefault();
       if (!remarkForm.text.trim()) return;
       setIsSubmittingRemark(true);
-
-      // --- BULLETPROOF LOCAL STORAGE READ ---
-      let realAdminName = 'Admin';
-      try {
-          const storedUser = localStorage.getItem('cfac_user');
-          if (storedUser) {
-              const parsed = JSON.parse(storedUser);
-              realAdminName = parsed.name || parsed.full_name || 'Admin';
-          }
-      } catch(err) {}
 
       const finalCategory = remarkForm.category === 'Others' ? remarkForm.otherCategory : remarkForm.category;
 
@@ -507,7 +565,7 @@ export default function ManageSchools() {
           category: finalCategory,
           conversed_with: remarkForm.category === 'Conversation' ? remarkForm.conversedWith : '',
           text: remarkForm.text,
-          added_by: realAdminName // <--- Guarantees the backend gets the real name
+          added_by: currentAdminName 
       };
 
       try {
@@ -526,11 +584,15 @@ export default function ManageSchools() {
               const newLog = {
                   date: new Date().toISOString(),
                   text: formattedText,
-                  addedBy: realAdminName, // <--- Fixes the UI instantly
-                  source: 'CRM Remark'
+                  addedBy: currentAdminName,
+                  source: 'CRM Remark',
+                  is_pinned: false // New remarks are unpinned by default
               };
 
-              setSchoolTimeline(prev => [newLog, ...prev]);
+              // Re-fetch timeline to ensure we get the correct newly inserted ID for pinning
+              const freshRes = await fetch(`https://cfac.in/api/schools/${activeTimelineSchool.code}/master-timeline`);
+              if (freshRes.ok) setSchoolTimeline(await freshRes.json());
+              
               setRemarkForm({ category: 'Conversation', text: '', conversedWith: '', otherCategory: '' });
           } else {
               alert("Failed to save remark. Check backend configuration.");
@@ -544,11 +606,14 @@ export default function ManageSchools() {
 
   const getImageUrl = (url) => url ? (url.startsWith('http') ? url : `https://cfac.in/api${url}`) : null;
 
-  // --- FILTERING LOGIC ---
+  // --- FILTERING LOGIC (UPDATED WITH TABS) ---
   const filteredSchools = schools.filter(school => {
       let config = {};
       try { config = typeof school.features_config === 'string' ? JSON.parse(school.features_config) : (school.features_config || {}); } catch(e){}
       
+      const currentStatus = school.status || 'Active';
+      if (currentStatus !== activeTab) return false;
+
       const searchLower = searchTerm.toLowerCase();
       const matchesSearch = 
         (school.name || '').toLowerCase().includes(searchLower) ||
@@ -676,6 +741,32 @@ export default function ManageSchools() {
                           </div>
                       </div>
 
+                      {/* --- NEW: CUSTOM INFORMATION FIELDS VIEW --- */}
+                      {(() => {
+                          let customFields = [];
+                          try {
+                              const cfg = typeof viewDetailsSchool.features_config === 'string' ? JSON.parse(viewDetailsSchool.features_config) : (viewDetailsSchool.features_config || {});
+                              customFields = cfg.custom_fields || [];
+                          } catch(e) {}
+                          
+                          if (customFields.length > 0) {
+                              return (
+                                  <div>
+                                      <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest border-b border-slate-100 pb-2 mb-4">Custom Information</h4>
+                                      <div className="grid grid-cols-2 gap-y-4 gap-x-6 text-sm bg-blue-50/50 p-4 rounded-xl border border-blue-100">
+                                          {customFields.map((field, idx) => (
+                                              <div key={idx} className={field.value.length > 50 ? "col-span-2" : ""}>
+                                                  <span className="block text-[10px] uppercase font-bold text-blue-600 mb-1">{field.key}</span>
+                                                  <span className="font-semibold text-slate-800 whitespace-pre-wrap">{field.value}</span>
+                                              </div>
+                                          ))}
+                                      </div>
+                                  </div>
+                              );
+                          }
+                          return null;
+                      })()}
+
                       {/* Section: Payment & Gateway */}
                       <div>
                           <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest border-b border-slate-100 pb-2 mb-4">Payment Configuration</h4>
@@ -760,7 +851,7 @@ export default function ManageSchools() {
       </div>
 
       {message && (
-          <div className="mx-8 mt-6 px-6 py-3 rounded-full shadow-md font-bold text-sm animate-in slide-in-from-top-2 fade-in bg-slate-800 text-white flex justify-center border border-slate-700">
+          <div className="mx-8 mt-6 px-6 py-3 rounded-full shadow-md font-bold text-sm animate-in slide-in-from-top-2 fade-in bg-slate-800 text-white flex justify-center border border-slate-700 z-20 relative">
               {message}
           </div>
       )}
@@ -770,31 +861,49 @@ export default function ManageSchools() {
           <div className="max-w-[1400px] mx-auto space-y-6">
               
               {!showForm && (
-                  <div className="flex flex-col md:flex-row gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm animate-in fade-in slide-in-from-top-2">
-                      <div className="flex-1 relative">
-                          <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl"/>
-                          <input 
-                              type="text" 
-                              placeholder="Search by institution name, code, phone, principal, or address..."
-                              value={searchTerm}
-                              onChange={(e) => setSearchTerm(e.target.value)}
-                              className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-medium text-slate-700"
-                          />
-                      </div>
-                      <div className="relative">
-                          <MdFilterList className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg"/>
-                          <select 
-                              value={filterRM}
-                              onChange={(e) => setFilterRM(e.target.value)}
-                              className="w-full md:w-64 pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-bold text-slate-700 cursor-pointer"
+                  <>
+                      {/* --- NEW: TAB NAVIGATION --- */}
+                      <div className="flex gap-6 mb-2 border-b border-slate-200 px-2">
+                          <button 
+                              onClick={() => setActiveTab('Active')}
+                              className={`pb-3 font-bold text-sm transition-colors border-b-2 ${activeTab === 'Active' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
                           >
-                              <option value="">All Relationship Managers</option>
-                              {admins.map(admin => (
-                                  <option key={admin.id} value={String(admin.id)}>{admin.full_name}</option>
-                              ))}
-                          </select>
+                              Active Institutions
+                          </button>
+                          <button 
+    onClick={() => setActiveTab('Inactive')}
+    className={`pb-3 font-bold text-sm transition-colors border-b-2 ${activeTab === 'Inactive' ? 'border-red-600 text-red-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+>
+    Suspended / Inactive
+</button>
                       </div>
-                  </div>
+
+                      <div className="flex flex-col md:flex-row gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm animate-in fade-in slide-in-from-top-2">
+                          <div className="flex-1 relative">
+                              <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl"/>
+                              <input 
+                                  type="text" 
+                                  placeholder="Search by institution name, code, phone, principal, or address..."
+                                  value={searchTerm}
+                                  onChange={(e) => setSearchTerm(e.target.value)}
+                                  className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-medium text-slate-700"
+                              />
+                          </div>
+                          <div className="relative">
+                              <MdFilterList className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg"/>
+                              <select 
+                                  value={filterRM}
+                                  onChange={(e) => setFilterRM(e.target.value)}
+                                  className="w-full md:w-64 pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-bold text-slate-700 cursor-pointer"
+                              >
+                                  <option value="">All Relationship Managers</option>
+                                  {admins.map(admin => (
+                                      <option key={admin.id} value={String(admin.id)}>{admin.full_name}</option>
+                                  ))}
+                              </select>
+                          </div>
+                      </div>
+                  </>
               )}
 
               {showForm ? (
@@ -858,6 +967,54 @@ export default function ManageSchools() {
                                       <label className="text-xs font-semibold text-slate-600 mb-1.5 block">Full Postal Address</label>
                                       <textarea name="postal_address" value={formData.postal_address} onChange={handleInputChange} rows="2" className="w-full p-2.5 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm text-slate-800 transition-all resize-y" placeholder="Enter complete postal address with PIN code..."></textarea>
                                   </div>
+                              </div>
+                          </div>
+
+                          {/* --- NEW: CUSTOM INFORMATION FIELDS --- */}
+                          <div className="space-y-4">
+                              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                                  <h4 className="text-sm font-bold text-slate-800 uppercase tracking-wide flex items-center gap-2">
+                                      <MdOutlinePayment className="text-blue-600 text-lg hidden" /> Custom Information Fields
+                                  </h4>
+                              </div>
+                              <div className="space-y-3">
+                                  {(formData.features_config.custom_fields || []).map((field, idx) => (
+                                      <div key={idx} className="flex gap-3 items-start animate-in fade-in">
+                                          <div className="w-1/3">
+                                              <input 
+                                                  type="text" 
+                                                  placeholder="Field Name (e.g. Founder Name)" 
+                                                  value={field.key} 
+                                                  onChange={(e) => handleCustomFieldChange(idx, 'key', e.target.value)} 
+                                                  className="w-full p-2.5 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm text-slate-800" 
+                                              />
+                                          </div>
+                                          <div className="flex-1 flex gap-2">
+                                              <input 
+                                                  type="text" 
+                                                  placeholder="Value (e.g. John Doe)" 
+                                                  value={field.value} 
+                                                  onChange={(e) => handleCustomFieldChange(idx, 'value', e.target.value)} 
+                                                  className="w-full p-2.5 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm text-slate-800" 
+                                              />
+                                              <button 
+                                                  type="button" 
+                                                  onClick={() => handleRemoveCustomField(idx)} 
+                                                  className="p-2.5 bg-red-50 text-red-600 border border-red-200 rounded-lg hover:bg-red-100 transition-colors"
+                                                  title="Remove Field"
+                                              >
+                                                  <MdDeleteOutline className="text-lg" />
+                                              </button>
+                                          </div>
+                                      </div>
+                                  ))}
+                                  <button 
+                                      type="button" 
+                                      onClick={handleAddCustomField} 
+                                      className="text-sm font-bold text-blue-600 hover:text-blue-800 bg-blue-50 px-4 py-2 rounded-lg transition-colors border border-blue-100 border-dashed"
+                                  >
+                                      + Add Custom Field
+                                  </button>
                               </div>
                           </div>
 
@@ -1007,7 +1164,6 @@ export default function ManageSchools() {
                                   ) : (
                                       <div className="space-y-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
                                           {formData.streams_offered.map(selectedStream => {
-                                              // Get courses belonging only to this specific stream
                                               const streamCourses = rawStreamsData.filter(s => s.category === selectedStream);
                                               
                                               if (streamCourses.length === 0) return null;
@@ -1033,7 +1189,6 @@ export default function ManageSchools() {
                                                                           onChange={() => handleCourseToggle(fullCourseName)} 
                                                                           className="w-3.5 h-3.5 text-slate-800 rounded border-slate-300 focus:ring-slate-800 cursor-pointer"
                                                                       />
-                                                                      {/* Display only the sub-name (e.g. "Beginner I") since the Stream name is already in the header */}
                                                                       <span className={`text-xs ${isSelected ? 'font-bold text-slate-900' : 'font-medium text-slate-600'}`}>
                                                                           {s.name}
                                                                       </span>
@@ -1105,12 +1260,13 @@ export default function ManageSchools() {
                           const contactPhone = school.contact_phone || '';
                           const cleanPhone = contactPhone.replace(/\D/g, '');
                           const waLink = cleanPhone ? `https://wa.me/91${cleanPhone}` : null;
+                          const currentStatus = school.status || 'Active';
 
                           return (
                           <div key={school.id} className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all flex flex-col md:flex-row overflow-hidden relative group">
                               
                               {/* Left Column: Basic Info */}
-                              <div className="p-4 md:w-5/12 border-b md:border-b-0 md:border-r border-slate-100 flex flex-col relative bg-slate-50/40">
+                              <div className={`p-4 md:w-5/12 border-b md:border-b-0 md:border-r border-slate-100 flex flex-col relative ${currentStatus === 'Inactive' ? 'bg-red-50/40' : 'bg-slate-50/40'}`}>
                                   {school.logo_url && (
                                       <img src={getImageUrl(school.logo_url)} className="absolute top-4 right-4 w-10 h-10 object-contain opacity-20 mix-blend-multiply group-hover:opacity-60 transition-opacity" alt="Logo" />
                                   )}
@@ -1138,7 +1294,7 @@ export default function ManageSchools() {
                                       <p className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-1 rounded border border-slate-200 truncate">
                                           {contactPhone || 'No Number'}
                                       </p>
-                                      {waLink && (
+                                      {waLink && currentStatus === 'Active' && (
                                           <a href={waLink} target="_blank" rel="noopener noreferrer" title="Chat on WhatsApp" className="w-7 h-7 bg-[#25D366]/10 text-[#25D366] border border-[#25D366]/30 rounded-lg flex items-center justify-center hover:bg-[#25D366]/20 transition-colors shrink-0">
                                               <FaWhatsapp className="text-sm"/>
                                           </a>
@@ -1169,47 +1325,59 @@ export default function ManageSchools() {
                                   </div>
                                   
                                   <div className="flex gap-2 w-full">
-                                      <button 
-                                          onClick={() => openEditForm(school)} 
-                                          className="flex-1 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold py-1.5 rounded flex items-center justify-center shadow-sm transition-colors"
-                                          title="Edit Institution"
-                                      >
-                                          <MdEdit className="text-sm"/>
-                                      </button>
-                                      <button 
-                                          onClick={() => handleCopyLink(school.code)} 
-                                          className={`flex-1 bg-white border border-slate-200 hover:bg-slate-50 font-bold py-1.5 rounded flex items-center justify-center shadow-sm transition-colors ${copiedId === school.code ? 'text-emerald-600' : 'text-slate-600'}`}
-                                          title="Copy Registration Link"
-                                      >
-                                          {copiedId === school.code ? <MdCheckCircle className="text-sm"/> : <MdContentCopy className="text-sm"/>}
-                                      </button>
-                                      <button 
-                                          onClick={() => handleCopyAddress(school.id, school.features_config)} 
-                                          className={`flex-1 bg-white border border-slate-200 hover:bg-slate-50 font-bold py-1.5 rounded flex items-center justify-center shadow-sm transition-colors ${copiedAddressId === school.id ? 'text-amber-600' : 'text-slate-600'}`}
-                                          title="Copy Address"
-                                      >
-                                          {copiedAddressId === school.id ? <MdCheckCircle className="text-sm"/> : <MdLocationOn className="text-sm"/>}
-                                      </button>
-                                      <button 
-                                          disabled={!isChiefAdmin}
-                                          onClick={() => deleteSchool(school.id)} 
-                                          className="flex-1 bg-white border border-slate-200 text-slate-400 hover:bg-red-50 hover:text-red-600 hover:border-red-200 font-bold py-1.5 rounded flex items-center justify-center shadow-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                                          title="Delete Institution (Chief Admin Only)"
-                                      >
-                                          <MdDeleteOutline className="text-sm"/>
-                                      </button>
-                                  </div>
+    <button 
+        onClick={() => openEditForm(school)} 
+        className="flex-1 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold py-1.5 rounded flex items-center justify-center shadow-sm transition-colors"
+        title="Edit Institution"
+    >
+        <MdEdit className="text-sm"/>
+    </button>
+    <button 
+        onClick={() => handleCopyLink(school.code)} 
+        className={`flex-1 bg-white border border-slate-200 hover:bg-slate-50 font-bold py-1.5 rounded flex items-center justify-center shadow-sm transition-colors ${copiedId === school.code ? 'text-emerald-600' : 'text-slate-600'}`}
+        title="Copy Registration Link"
+    >
+        {copiedId === school.code ? <MdCheckCircle className="text-sm"/> : <MdContentCopy className="text-sm"/>}
+    </button>
+    
+    {/* RESTORED: Copy Address Button */}
+    <button 
+        onClick={() => handleCopyAddress(school.id, school.features_config)} 
+        className={`flex-1 bg-white border border-slate-200 hover:bg-slate-50 font-bold py-1.5 rounded flex items-center justify-center shadow-sm transition-colors ${copiedAddressId === school.id ? 'text-amber-600' : 'text-slate-600'}`}
+        title="Copy Postal Address"
+    >
+        {copiedAddressId === school.id ? <MdCheckCircle className="text-sm"/> : <MdLocationOn className="text-sm"/>}
+    </button>
+    
+    <button 
+        disabled={!isChiefAdmin}
+        onClick={() => toggleSchoolStatus(school.id, currentStatus)} 
+        className={`flex-1 font-bold py-1.5 rounded flex items-center justify-center shadow-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${currentStatus === 'Active' ? 'bg-white border border-slate-200 text-slate-500 hover:bg-amber-50 hover:text-amber-600 hover:border-amber-200' : 'bg-emerald-50 border border-emerald-200 text-emerald-600 hover:bg-emerald-100'}`}
+        title={currentStatus === 'Active' ? "Suspend Institution (Chief Admin Only)" : "Reactivate Institution"}
+    >
+        {currentStatus === 'Active' ? <MdBlock className="text-sm"/> : <MdRestore className="text-sm"/>}
+    </button>
+
+    <button 
+        disabled={!isChiefAdmin}
+        onClick={() => deleteSchool(school.id)} 
+        className="flex-1 bg-white border border-slate-200 text-slate-400 hover:bg-red-50 hover:text-red-600 hover:border-red-200 font-bold py-1.5 rounded flex items-center justify-center shadow-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+        title="Delete Institution (Chief Admin Only)"
+    >
+        <MdDeleteOutline className="text-sm"/>
+    </button>
+</div>
                               </div>
                           </div>
                           )
                       })}
                       
                       {!loading && filteredSchools.length === 0 && (
-                          <div className="col-span-full text-center py-12 bg-white rounded-xl border border-slate-200 border-dashed">
-                              <MdSchool className="text-4xl text-slate-300 mx-auto mb-2"/>
-                              <p className="text-sm font-semibold text-slate-500">No institutions match your search criteria.</p>
-                          </div>
-                      )}
+    <div className="col-span-full text-center py-12 bg-white rounded-xl border border-slate-200 border-dashed">
+        <MdSchool className="text-4xl text-slate-300 mx-auto mb-2"/>
+        <p className="text-sm font-semibold text-slate-500">No institutions match your search criteria in the {activeTab} tab.</p>
+    </div>
+)}
                   </div>
               )}
           </div>
@@ -1225,14 +1393,43 @@ export default function ManageSchools() {
               <div className="w-full max-w-lg bg-white h-full shadow-2xl relative z-10 flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300" style={{ fontFamily: "'Inter', sans-serif" }}>
                   
                   {/* Header */}
-                  <div className="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-start shrink-0">
-                      <div>
-                          <h3 className="text-lg font-black text-slate-900 mb-1 leading-snug flex items-center gap-2"><MdHistory className="text-blue-600"/> CRM Master Timeline</h3>
-                          <p className="text-xs font-bold text-slate-500 truncate w-64">{activeTimelineSchool.name}</p>
+                  <div className="p-6 border-b border-slate-200 bg-slate-50 flex flex-col shrink-0 relative z-30 shadow-sm">
+                      <div className="flex justify-between items-start">
+                          <div>
+                              <h3 className="text-lg font-black text-slate-900 mb-1 leading-snug flex items-center gap-2">
+                                  <MdHistory className="text-blue-600"/> CRM Master Timeline
+                              </h3>
+                              <p className="text-sm font-bold text-slate-700 truncate max-w-[250px]">{activeTimelineSchool.name}</p>
+                          </div>
+                          <button onClick={() => setIsTimelineOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500 transition-colors shrink-0">
+                              <MdClose className="text-xl"/>
+                          </button>
                       </div>
-                      <button onClick={() => setIsTimelineOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500 transition-colors shrink-0">
-                          <MdClose className="text-xl"/>
-                      </button>
+
+                      {/* --- FROZEN CUSTOM INFORMATION FIELDS --- */}
+                      {(() => {
+                          let customFields = [];
+                          try {
+                              const cfg = typeof activeTimelineSchool.features_config === 'string' 
+                                  ? JSON.parse(activeTimelineSchool.features_config) 
+                                  : (activeTimelineSchool.features_config || {});
+                              customFields = cfg.custom_fields || [];
+                          } catch(e) {}
+
+                          if (customFields.length > 0) {
+                              return (
+                                  <div className="mt-4 pt-3 border-t border-slate-200/60 flex flex-wrap gap-2">
+                                      {customFields.map((field, idx) => (
+                                          <div key={idx} className="bg-blue-50/70 border border-blue-100 rounded px-2.5 py-1 flex items-center gap-1.5">
+                                              <span className="text-[9px] font-black text-blue-600 uppercase tracking-widest">{field.key}:</span>
+                                              <span className="text-[11px] font-semibold text-slate-800">{field.value}</span>
+                                          </div>
+                                      ))}
+                                  </div>
+                              );
+                          }
+                          return null;
+                      })()}
                   </div>
 
                   {/* Remark Input Form */}
@@ -1283,7 +1480,7 @@ export default function ManageSchools() {
                                   className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 outline-none focus:border-blue-400 resize-none custom-scrollbar pb-10"
                               ></textarea>
                               <div className="absolute bottom-2 right-2 flex items-center gap-2">
-                                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">By {currentUser?.name || currentUser?.full_name || 'Admin'}</span>
+                                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">By {currentAdminName}</span>
                                   <button 
                                       type="submit" 
                                       disabled={isSubmittingRemark || !remarkForm.text.trim()}
@@ -1312,38 +1509,87 @@ export default function ManageSchools() {
                           ))}
                       </div>
 
-                      {/* --- FEED LIST --- */}
+                      {/* --- FEED LIST (WITH PINNED COMMENTS FIRST) --- */}
                       <div className="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar">
                           {timelineLoading ? (
                               <div className="text-center py-10">
                                   <div className="w-8 h-8 border-4 border-slate-200 border-t-blue-600 rounded-full animate-spin mx-auto mb-3"></div>
                                   <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Aggregating Records...</p>
                               </div>
-                          ) : schoolTimeline.filter(note => timelineFilter === 'All' || note.source === timelineFilter).length > 0 ? (
-                              schoolTimeline
-                                  .filter(note => timelineFilter === 'All' || note.source === timelineFilter)
-                                  .map((note, idx) => (
-                                  <div key={idx} className={`bg-white p-4 rounded-xl border shadow-sm ${note.source === 'CRM Remark' ? 'border-blue-200 border-l-4 border-l-blue-500' : 'border-slate-200'}`}>
-                                      <div className="flex justify-between items-start mb-3 gap-2">
-                                          <div className="flex items-center gap-2">
-                                              <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">{note.addedBy}</span>
-                                              <span className={`text-[9px] font-black px-1.5 py-0.5 rounded border uppercase tracking-widest ${note.source === 'Work Register' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : note.source === 'Exam Ops' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : note.source === 'CRM Remark' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
-                                                  {note.source || 'System'}
-                                              </span>
-                                          </div>
-                                          <span className="text-[10px] font-bold text-slate-400 shrink-0">
-                                              {new Date(note.date).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
-                                          </span>
+                          ) : (() => {
+                              const filteredNotes = schoolTimeline.filter(note => timelineFilter === 'All' || note.source === timelineFilter);
+                              const pinnedNotes = filteredNotes.filter(n => n.is_pinned);
+                              const unpinnedNotes = filteredNotes.filter(n => !n.is_pinned);
+
+                              if (filteredNotes.length === 0) {
+                                  return (
+                                      <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 border-dashed">
+                                          <MdHistory className="text-4xl text-slate-200 mx-auto mb-2"/>
+                                          <p className="text-sm font-semibold text-slate-400">No {timelineFilter !== 'All' ? timelineFilter : 'timeline'} events recorded.</p>
                                       </div>
-                                      <p className="text-sm font-medium text-slate-800 whitespace-pre-wrap leading-relaxed border-l-2 border-slate-100 pl-3 py-0.5">{note.text}</p>
-                                  </div>
-                              ))
-                          ) : (
-                              <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 border-dashed">
-                                  <MdHistory className="text-4xl text-slate-200 mx-auto mb-2"/>
-                                  <p className="text-sm font-semibold text-slate-400">No {timelineFilter !== 'All' ? timelineFilter : 'timeline'} events recorded.</p>
-                              </div>
-                          )}
+                                  );
+                              }
+
+                              return (
+                                  <>
+                                      {pinnedNotes.map((note, idx) => (
+                                          <div key={`pin-${idx}`} className="bg-amber-50 p-4 rounded-xl border border-amber-300 shadow-sm relative overflow-hidden">
+                                              <div className="absolute top-0 right-0 w-8 h-8 bg-amber-400 rotate-45 translate-x-4 -translate-y-4"></div>
+                                              <div className="flex justify-between items-start mb-3 gap-2">
+                                                  <div className="flex items-center gap-2">
+                                                      <MdPushPin className="text-amber-600 text-base" />
+                                                      <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">{note.addedBy}</span>
+                                                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded border uppercase tracking-widest bg-amber-100 text-amber-700 border-amber-200">
+                                                          Pinned Remark
+                                                      </span>
+                                                  </div>
+                                                  <div className="flex items-center gap-2 relative z-10">
+                                                      <span className="text-[10px] font-bold text-slate-400 shrink-0">
+                                                          {new Date(note.date).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                                                      </span>
+                                                      <button 
+                                                          onClick={() => togglePinRemark(note.id, note.is_pinned)}
+                                                          className="text-slate-400 hover:text-slate-700 transition-colors p-1"
+                                                          title="Unpin Remark"
+                                                      >
+                                                          <MdClose className="text-sm"/>
+                                                      </button>
+                                                  </div>
+                                              </div>
+                                              <p className="text-sm font-medium text-slate-800 whitespace-pre-wrap leading-relaxed">{note.text}</p>
+                                          </div>
+                                      ))}
+
+                                      {unpinnedNotes.map((note, idx) => (
+                                          <div key={`unpin-${idx}`} className={`bg-white p-4 rounded-xl border shadow-sm ${note.source === 'CRM Remark' ? 'border-blue-200 border-l-4 border-l-blue-500' : 'border-slate-200'}`}>
+                                              <div className="flex justify-between items-start mb-3 gap-2">
+                                                  <div className="flex items-center gap-2">
+                                                      <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">{note.addedBy}</span>
+                                                      <span className={`text-[9px] font-black px-1.5 py-0.5 rounded border uppercase tracking-widest ${note.source === 'Work Register' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : note.source === 'Exam Ops' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : note.source === 'CRM Remark' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
+                                                          {note.source || 'System'}
+                                                      </span>
+                                                  </div>
+                                                  <div className="flex items-center gap-2">
+                                                      <span className="text-[10px] font-bold text-slate-400 shrink-0">
+                                                          {new Date(note.date).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                                                      </span>
+                                                      {note.source === 'CRM Remark' && note.id && (
+                                                          <button 
+                                                              onClick={() => togglePinRemark(note.id, note.is_pinned)}
+                                                              className="text-slate-300 hover:text-amber-500 transition-colors p-1"
+                                                              title="Pin to Top"
+                                                          >
+                                                              <MdPushPin className="text-sm"/>
+                                                          </button>
+                                                      )}
+                                                  </div>
+                                              </div>
+                                              <p className="text-sm font-medium text-slate-800 whitespace-pre-wrap leading-relaxed border-l-2 border-slate-100 pl-3 py-0.5">{note.text}</p>
+                                          </div>
+                                      ))}
+                                  </>
+                              );
+                          })()}
                       </div>
                   </div>
               </div>

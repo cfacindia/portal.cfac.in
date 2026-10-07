@@ -186,28 +186,110 @@ export default function StudentsDashboard() {
       return allCourses.map(c => c.includes(" - ") ? c.split(" - ")[1] : c);
   };
 
+  // --- NEW: SMART IMAGE COMPRESSION ---
+  const compressImage = (file) => {
+      return new Promise((resolve) => {
+          if (!file || !file.type || !file.type.startsWith('image/')) return resolve(file);
+          const timeout = setTimeout(() => resolve(file), 5000);
+          try {
+              const reader = new FileReader();
+              reader.onerror = () => { clearTimeout(timeout); resolve(file); };
+              reader.onload = (event) => {
+                  const img = new Image();
+                  img.onerror = () => { clearTimeout(timeout); resolve(file); };
+                  img.onload = () => {
+                      try {
+                          const canvas = document.createElement('canvas');
+                          const MAX_WIDTH = 800; 
+                          let scaleSize = MAX_WIDTH / img.width;
+                          if (scaleSize > 1) scaleSize = 1; 
+                          canvas.width = img.width * scaleSize;
+                          canvas.height = img.height * scaleSize;
+                          const ctx = canvas.getContext('2d');
+                          if (!ctx) throw new Error("Canvas context failed");
+                          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                          canvas.toBlob((blob) => {
+                              clearTimeout(timeout);
+                              if (blob) {
+                                  const safeName = (file.name || 'photo.jpg').replace(/\.[^/.]+$/, ".jpg");
+                                  resolve(new File([blob], safeName, { type: 'image/jpeg', lastModified: Date.now() }));
+                              } else {
+                                  resolve(file);
+                              }
+                          }, 'image/jpeg', 0.8); 
+                      } catch (err) { clearTimeout(timeout); resolve(file); }
+                  };
+                  img.src = event.target.result;
+              };
+              reader.readAsDataURL(file);
+          } catch (err) { clearTimeout(timeout); resolve(file); }
+      });
+  };
+
+  // --- NEW: DIRECT PHP FILE UPLOADER (Bypasses Firewall) ---
+  const uploadFileViaPHP = async (file) => {
+      if (!file) return null;
+      const formData = new FormData();
+      formData.append('file', file);
+      try {
+          const res = await fetch('https://portal.cfac.in/upload.php', {
+              method: 'POST',
+              body: formData
+          });
+          const data = await res.json();
+          if (data.success) return data.url; 
+          console.error("PHP Upload Error:", data.error);
+          return null;
+      } catch (err) {
+          console.error("Network error during PHP upload:", err);
+          return null;
+      }
+  };
+
   const handleSubmit = async (e) => {
       e.preventDefault();
       
-      if (!formData.name || !formData.school_code || !formData.class_grade || !formData.contact_phone || !formData.email) {
-          alert("Please fill out all required fields including Email (marked with *).");
+      if (!formData.name || !formData.school_code || !formData.class_grade || !formData.contact_phone) {
+          alert("Please fill out all required fields (Name, School, Class, Phone).");
           return;
       }
 
-      const submitData = new FormData();
-      Object.keys(formData).forEach(key => {
-          if (formData[key] !== null) {
-              submitData.append(key, formData[key]);
-          }
-      });
-      
-      if (formMode === 'add') submitData.append('enrollment_status', 'Active'); 
-      
-      const url = formMode === 'add' ? 'https://cfac.in/api/students' : `https://cfac.in/api/students/${editId}`;
-      const method = formMode === 'add' ? 'POST' : 'PUT';
+      setLoading(true);
 
       try {
-          const res = await fetch(url, { method, body: submitData });
+          // 1. Upload files first using the lightweight PHP handler
+          let uploadedPhotoUrl = null;
+          let uploadedProofUrl = null;
+
+          if (formData.photo) {
+              const compressedPhoto = await compressImage(formData.photo);
+              uploadedPhotoUrl = await uploadFileViaPHP(compressedPhoto);
+          }
+          if (formData.age_proof) {
+              const compressedProof = await compressImage(formData.age_proof);
+              uploadedProofUrl = await uploadFileViaPHP(compressedProof);
+          }
+
+          // 2. Build lightweight JSON payload with the returned URLs
+          const payload = { ...formData };
+          delete payload.photo; // Remove raw files so they don't break JSON.stringify
+          delete payload.age_proof;
+
+          if (uploadedPhotoUrl) payload.photo_url = uploadedPhotoUrl;
+          if (uploadedProofUrl) payload.age_proof_url = uploadedProofUrl;
+          if (formMode === 'add') payload.enrollment_status = 'Active';
+
+          // 3. Point to the JSON Tunnel endpoints
+          const url = formMode === 'add' ? 'https://cfac.in/api/students/json' : `https://cfac.in/api/students/${editId}/json`;
+          const method = formMode === 'add' ? 'POST' : 'PUT';
+
+          // 4. Submit lightweight text data to the Node API
+          const res = await fetch(url, {
+              method,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+          });
+          
           if(res.ok) {
               alert(formMode === 'add' ? 'Student Registered Successfully!' : 'Student Updated Successfully!');
               setShowForm(false); 
@@ -217,8 +299,10 @@ export default function StudentsDashboard() {
               alert(`Failed to save: ${errData.error || 'Server error, please check connection.'}`);
           }
       } catch(err) { 
-          alert("Network Error. Could not connect to the backend server."); 
+          alert("System Error. Could not process files or connect to the server."); 
           console.error(err);
+      } finally {
+          setLoading(false);
       }
   };
 

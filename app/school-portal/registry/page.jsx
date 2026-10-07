@@ -1567,16 +1567,35 @@ if (diffDays < 0) {
                                                     </div>
                                                     
                                                     <div className="text-right">
-                                                        {inv.original_amount && parseFloat(inv.original_amount) !== parseFloat(inv.amount) ? (
-                                                            <>
-                                                                <p className="text-[11px] font-bold text-slate-400 line-through">₹{parseFloat(inv.original_amount).toLocaleString('en-IN')}</p>
-                                                                <p className="font-black text-slate-900 text-xl tracking-tight leading-none mt-0.5">₹{parseFloat(inv.amount).toLocaleString('en-IN')}</p>
-                                                                {inv.concession_remarks && <p className="text-[9px] font-black text-amber-600 uppercase tracking-widest mt-1 bg-amber-50 px-2 py-0.5 rounded text-right">{inv.concession_remarks}</p>}
-                                                            </>
-                                                        ) : (
-                                                            <p className="font-black text-slate-900 text-xl tracking-tight">₹{parseFloat(inv.amount).toLocaleString('en-IN')}</p>
-                                                        )}
-                                                    </div>
+    {inv.original_amount && parseFloat(inv.original_amount) !== parseFloat(inv.amount) ? (
+        <div className="flex flex-col items-end">
+            {/* NEW: Explicit breakdown for Late Fees */}
+            {inv.is_late_fee_applied ? (
+                <>
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold mb-1">
+                        <span className="text-slate-400">Base: ₹{parseFloat(inv.original_amount).toLocaleString('en-IN')}</span>
+                        <span className="text-red-500 bg-red-50 px-1 rounded">+ Fine: ₹{(parseFloat(inv.amount) - parseFloat(inv.original_amount)).toLocaleString('en-IN')}</span>
+                    </div>
+                    <p className="font-black text-slate-900 text-xl tracking-tight leading-none mt-0.5">
+                        ₹{parseFloat(inv.amount).toLocaleString('en-IN')}
+                    </p>
+                    <p className="text-[9px] font-black text-red-600 uppercase tracking-widest mt-1 bg-red-50 border border-red-100 px-2 py-0.5 rounded text-right">
+                        {inv.concession_remarks}
+                    </p>
+                </>
+            ) : (
+                /* Standard layout for normal discounts/scholarships */
+                <>
+                    <p className="text-[11px] font-bold text-slate-400 line-through">₹{parseFloat(inv.original_amount).toLocaleString('en-IN')}</p>
+                    <p className="font-black text-slate-900 text-xl tracking-tight leading-none mt-0.5">₹{parseFloat(inv.amount).toLocaleString('en-IN')}</p>
+                    {inv.concession_remarks && <p className="text-[9px] font-black text-amber-600 uppercase tracking-widest mt-1 bg-amber-50 px-2 py-0.5 rounded text-right">{inv.concession_remarks}</p>}
+                </>
+            )}
+        </div>
+    ) : (
+        <p className="font-black text-slate-900 text-xl tracking-tight">₹{parseFloat(inv.amount).toLocaleString('en-IN')}</p>
+    )}
+</div>
                                                 </div>
 
                                                 {inv.status === 'Pending' && (
@@ -1709,39 +1728,130 @@ if (diffDays < 0) {
 
             {/* SPECIFIC INVOICE ADJUSTMENT MODAL */}
             {mounted && concessionModal.isOpen && typeof document !== 'undefined' && createPortal(
-                <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in transition-all duration-300">
-                    <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden transform scale-95 sm:scale-100 transition-transform duration-300 ease-out border border-slate-200">
-                        <div className="bg-amber-500 p-5 flex justify-between items-center text-white">
+                <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm animate-fade-in transition-all duration-300">
+                    <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden transform scale-95 sm:scale-100 transition-transform duration-300 ease-out border border-slate-200 flex flex-col max-h-[90vh]">
+                        
+                        {/* Modal Header */}
+                        <div className="bg-amber-500 p-5 flex justify-between items-center text-white shrink-0">
                             <h3 className="font-black text-lg flex items-center gap-2"><FaEdit /> Adjust Fee (Discount / Penalty)</h3>
                             <button onClick={() => setConcessionModal({isOpen: false, invoice: null, new_amount: '', remarks: ''})} className="w-8 h-8 bg-black/10 hover:bg-black/20 rounded-full font-bold transition-all duration-300 hover:scale-110 active:scale-95 flex items-center justify-center"><FaTimes /></button>
                         </div>
-                        <form onSubmit={handleApplyConcession} className="p-6 md:p-8 space-y-6">
-                            <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl text-center transition-all duration-300 hover:shadow-sm">
-                                <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">{concessionModal.invoice?.fee_category}</p>
-                                <p className="text-2xl font-black text-slate-900 mt-1">₹{parseFloat(concessionModal.invoice?.amount).toLocaleString('en-IN')}</p>
+                        
+                        {/* Scrollable Form Body */}
+                        <form onSubmit={handleApplyConcession} className="p-6 md:p-8 space-y-6 overflow-y-auto custom-scrollbar">
+                            
+                            {/* --- NEW: PROPER BREAKDOWN CARD --- */}
+                            <div className="bg-slate-50 border border-slate-200 p-5 rounded-xl transition-all duration-300 hover:shadow-sm">
+                                <p className="text-xs font-black text-slate-500 uppercase tracking-widest text-center mb-4">{concessionModal.invoice?.fee_category}</p>
                                 
-                                {/* LATE FEE BREAKDOWN */}
-                                {(concessionModal.invoice?.is_late_fee_applied === 1 || concessionModal.invoice?.is_late_fee_applied === true) && (
-                                    <div className="mt-2 text-[10px] font-bold text-red-600 bg-red-50 inline-block px-2.5 py-1 rounded border border-red-100">
-                                        Includes ₹{concessionModal.invoice?.late_fee_amount} Auto-Penalty
-                                    </div>
-                                )}
+                                {(() => {
+                                    const inv = concessionModal.invoice || {};
+                                    // The true, unmodified base fee
+                                    const baseFee = parseFloat(inv.original_amount || inv.amount);
+                                    // The total amount currently due
+                                    const currentTotal = parseFloat(inv.amount);
+                                    
+                                    const isLateFeeApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true;
+                                    
+                                    // Calculate the true penalty mathematically accrued
+                                    const penaltyUnit = parseFloat(inv.late_fee_amount) || 0;
+                                    const penaltyCycles = parseInt(inv.penalty_count) || 1;
+                                    const totalPenalty = isLateFeeApplied ? (penaltyUnit * penaltyCycles) : 0;
+                                    
+                                    // Back-calculate the base fee after any manual scholarships/discounts but BEFORE penalties
+                                    const baseAfterConcession = currentTotal - totalPenalty;
+                                    
+                                    // Calculate if a discount was applied
+                                    const discountAmount = baseFee - baseAfterConcession;
+
+                                    return (
+                                        <div className="space-y-2">
+                                            <div className="flex justify-between items-center text-sm font-bold text-slate-600">
+                                                <span>Base Fee:</span>
+                                                <span>₹{baseFee.toLocaleString('en-IN')}</span>
+                                            </div>
+
+                                            {discountAmount > 0 && (
+                                                <div className="flex justify-between items-center text-sm font-bold text-emerald-600">
+                                                    <span>Concession / Discount:</span>
+                                                    <span>- ₹{discountAmount.toLocaleString('en-IN')}</span>
+                                                </div>
+                                            )}
+                                            
+                                            {isLateFeeApplied && (
+                                                <div className="flex justify-between items-center text-sm font-bold text-red-500">
+                                                    <span>Late Fine ({inv.late_fee_type || 'Flat'} - {penaltyCycles}x):</span>
+                                                    <span>+ ₹{totalPenalty.toLocaleString('en-IN')}</span>
+                                                </div>
+                                            )}
+
+                                            <div className="flex justify-between items-center text-lg font-black text-slate-900 mt-3 pt-3 border-t border-slate-200">
+                                                <span>Total Current:</span>
+                                                <span>₹{currentTotal.toLocaleString('en-IN')}</span>
+                                            </div>
+                                        </div>
+                                    );
+                                })()}
                             </div>
 
-                            {/* SMART WAIVE BUTTON */}
-                            {(concessionModal.invoice?.is_late_fee_applied === 1 || concessionModal.invoice?.is_late_fee_applied === true) && (
-                                <button 
-                                    type="button" 
-                                    onClick={() => setConcessionModal({
-                                        ...concessionModal, 
-                                        new_amount: (parseFloat(concessionModal.invoice.amount) - parseFloat(concessionModal.invoice.late_fee_amount)).toFixed(2),
-                                        remarks: "Late Fee Waived by Administration"
-                                    })}
-                                    className="w-full flex items-center justify-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs py-2.5 rounded-xl transition-all shadow-sm active:scale-95"
-                                >
-                                    ✨ Quick Waive Late Fee
-                                </button>
-                            )}
+                            {/* --- SMART WAIVE BUTTONS --- */}
+                            {(() => {
+                                const inv = concessionModal.invoice || {};
+                                const isLateFeeApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true;
+                                
+                                if (!isLateFeeApplied) return null;
+
+                                const penaltyUnit = parseFloat(inv.late_fee_amount) || 0;
+                                const penaltyCycles = parseInt(inv.penalty_count) || 1;
+                                const totalPenalty = penaltyUnit * penaltyCycles;
+                                const currentTotal = parseFloat(inv.amount);
+                                
+                                // This acts as our "floor". The user cannot waive past the discounted base fee.
+                                const baseAfterConcession = currentTotal - totalPenalty; 
+
+                                return (
+                                    <div className="flex gap-2">
+                                        {penaltyUnit > 0 && (
+                                            <button 
+                                                type="button" 
+                                                onClick={() => {
+                                                    const currentInput = parseFloat(concessionModal.new_amount) || currentTotal;
+                                                    
+                                                    // Ensure we don't accidentally subtract into their base/discounted fee
+                                                    if (currentInput - penaltyUnit >= baseAfterConcession) {
+                                                        setConcessionModal({
+                                                            ...concessionModal, 
+                                                            new_amount: (currentInput - penaltyUnit).toFixed(2),
+                                                            remarks: "Partial Late Fee Waived"
+                                                        });
+                                                    } else {
+                                                        setConcessionModal({
+                                                            ...concessionModal, 
+                                                            new_amount: baseAfterConcession.toFixed(2),
+                                                            remarks: "Late Fee Waived completely"
+                                                        });
+                                                    }
+                                                }}
+                                                className="flex-1 flex items-center justify-center gap-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 font-bold text-[10px] uppercase tracking-wider py-2.5 rounded-xl transition-all shadow-sm active:scale-95"
+                                                title="Subtract 1 cycle of penalty"
+                                            >
+                                                -1 Cycle (₹{penaltyUnit.toLocaleString('en-IN')})
+                                            </button>
+                                        )}
+                                        <button 
+                                            type="button" 
+                                            onClick={() => setConcessionModal({
+                                                ...concessionModal, 
+                                                new_amount: baseAfterConcession.toFixed(2),
+                                                remarks: "Late Fee Waived by Administration"
+                                            })}
+                                            className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-[10px] uppercase tracking-wider py-2.5 rounded-xl transition-all shadow-sm active:scale-95"
+                                        >
+                                            ✨ Waive All Fines
+                                        </button>
+                                    </div>
+                                );
+                            })()}
                             
                             <div>
                                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">New Adjusted Amount (₹)</label>
@@ -1754,7 +1864,8 @@ if (diffDays < 0) {
                                 <p className="text-[10px] text-slate-400 font-bold mt-2">These remarks will be visible to the student on their final receipt.</p>
                             </div>
 
-                            <button type="submit" className="w-full flex items-center justify-center gap-2 bg-slate-900 hover:bg-black text-white font-black py-4 rounded-xl shadow-lg transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl active:scale-95">
+                            {/* Modal Footer Button */}
+                            <button type="submit" className="w-full flex items-center justify-center gap-2 bg-slate-900 hover:bg-black text-white font-black py-4 rounded-xl shadow-lg transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl active:scale-95 shrink-0 mt-4">
                                 <FaSave /> Save Official Adjustment
                             </button>
                         </form>

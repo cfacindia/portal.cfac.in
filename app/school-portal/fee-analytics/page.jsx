@@ -103,12 +103,11 @@ export default function SchoolFeeAnalytics() {
           }));
           setInvoices(cleanInvoices);
           
-          // FIX: Wrap storage in a try-catch to prevent quota crashes
           try {
               sessionStorage.setItem('cfac_inv_cache', JSON.stringify(rawInvoices));
           } catch (cacheErr) {
               console.warn("Storage quota exceeded. Bypassing cache for this session.");
-              sessionStorage.removeItem('cfac_inv_cache'); // Free up space
+              sessionStorage.removeItem('cfac_inv_cache'); 
           }
       }
     } catch (err) {
@@ -136,11 +135,9 @@ export default function SchoolFeeAnalytics() {
   useEffect(() => {
       if (selectedStudentStatement) {
           document.body.style.overflow = 'hidden';
-          // ADD THIS LINE: Fetch timeline on open
           fetchTimeline(selectedStudentStatement.reg_no); 
       } else {
           document.body.style.overflow = '';
-          // ADD THESE LINES: Reset states on close
           setActiveModalTab('Ledger');
           setTimeline([]);
           setNewTimeline({ title: '', category: 'Info', message: '', is_visible_to_student: false, attachment: null });
@@ -253,6 +250,33 @@ export default function SchoolFeeAnalytics() {
       return 'Cash';
   };
 
+  // --- NEW: DYNAMIC BREAKDOWN RENDERER ---
+  const renderAmount = (inv) => {
+      const currentTotal = parseFloat(inv.amount);
+      const baseFee = parseFloat(inv.original_amount || inv.amount);
+      const isLateFeeApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true;
+      
+      if (isLateFeeApplied) {
+          const penalty = currentTotal - baseFee;
+          return (
+              <div className="flex flex-col items-end">
+                  <span className="text-[10px] text-red-500 bg-red-50 border border-red-100 px-1.5 py-0.5 rounded font-bold mb-1 shadow-sm">+ Fine: ₹{penalty.toLocaleString('en-IN')}</span>
+                  <span className="font-black text-slate-900 text-base leading-none">₹{currentTotal.toLocaleString('en-IN')}</span>
+                  {inv.concession_remarks && <span className="text-[8px] text-red-600 uppercase tracking-widest mt-1 text-right max-w-[150px] truncate" title={inv.concession_remarks}>{inv.concession_remarks}</span>}
+              </div>
+          );
+      } else if (baseFee !== currentTotal) {
+          return (
+              <div className="flex flex-col items-end">
+                  <span className="text-[10px] text-slate-400 font-bold line-through mb-0.5">₹{baseFee.toLocaleString('en-IN')}</span>
+                  <span className="font-black text-slate-900 text-base leading-none">₹{currentTotal.toLocaleString('en-IN')}</span>
+                  {inv.concession_remarks && <span className="text-[8px] text-amber-600 uppercase tracking-widest mt-1 bg-amber-50 px-1.5 py-0.5 rounded text-right max-w-[150px] truncate" title={inv.concession_remarks}>{inv.concession_remarks}</span>}
+              </div>
+          );
+      }
+      return <span className="font-black text-slate-900 text-base">₹{currentTotal.toLocaleString('en-IN')}</span>;
+  };
+
   const reportData = useMemo(() => {
       let data = [...invoices];
 
@@ -354,14 +378,13 @@ export default function SchoolFeeAnalytics() {
           totalUnpaid: unpaidData.reduce((sum, i) => sum + parseFloat(i.amount), 0), 
           totalOnline: onlineData.reduce((sum, i) => sum + parseFloat(i.amount), 0), 
           totalCash: cashData.reduce((sum, i) => sum + parseFloat(i.amount), 0), 
-          totalPaidCount: countUniqueTransactions(paidData), // Top card uses Unique Transactions
+          totalPaidCount: countUniqueTransactions(paidData), 
           totalUnpaidCount: unpaidData.length, 
-          totalCashCount: countUniqueTransactions(cashData), // Top card uses Unique Transactions
-          totalOnlineCount: countUniqueTransactions(onlineData) // Top card uses Unique Transactions
+          totalCashCount: countUniqueTransactions(cashData), 
+          totalOnlineCount: countUniqueTransactions(onlineData) 
       };
   }, [reportData]);
 
-  // Change "cconst" to "const" right here
   const studentSummaries = useMemo(() => {
       const map = {};
       reportData.forEach(inv => {
@@ -377,7 +400,7 @@ export default function SchoolFeeAnalytics() {
                   paidInvs: [], onlineInvs: [], cashInvs: [], pendingCount: 0
               };
           }
-// ... rest of your code stays exactly the same
+
           const amt = parseFloat(inv.amount);
           if (inv.status === 'Paid') {
               map[inv.registration_no].totalPaid += amt;
@@ -396,7 +419,6 @@ export default function SchoolFeeAnalytics() {
           }
       });
       
-      // FIXED: Student table uses total number of combined invoices/payments instead of unique transactions
       const arr = Object.values(map).map(st => ({
           ...st,
           paidCount: st.paidInvs.length,
@@ -431,20 +453,33 @@ export default function SchoolFeeAnalytics() {
       });
       return { 
           rawInvs, totalPaid, onlinePaid, cashPaid, totalPending, 
-          paidCount: paidInvs.length, // Uses total invoices/payments combined
-          onlineCount: onlineInvs.length, // Uses total invoices/payments combined
-          cashCount: cashInvs.length, // Uses total invoices/payments combined
+          paidCount: paidInvs.length, 
+          onlineCount: onlineInvs.length, 
+          cashCount: cashInvs.length, 
           pendingCount 
       };
   };
 
-  const generateHTMLHeader = (title) => `
-      <div style="text-align: center; border-bottom: 4px solid #059669; padding-bottom: 25px; margin-bottom: 30px;">
-          ${school?.logo_url ? `<img src="${getImageUrl(school.logo_url)}" style="max-height: 100px; margin-bottom: 15px; object-fit: contain;" alt="School Logo" />` : ''}
-          <h1 style="font-size: 28px; font-weight: 900; color: #064e3b; margin: 0; text-transform: uppercase;">${school?.name || 'School Name'}</h1>
-          <h2 style="font-size: 14px; color: #64748b; margin: 10px 0 0 0; letter-spacing: 2px; text-transform: uppercase;">${title}</h2>
-      </div>
-  `;
+  const generateHTMLHeader = (title) => {
+      let customFieldsHtml = '';
+      try {
+          const cfg = typeof school?.features_config === 'string' ? JSON.parse(school.features_config) : (school?.features_config || {});
+          if (cfg.custom_fields && cfg.custom_fields.length > 0) {
+              customFieldsHtml = `<div style="margin-top: 10px; font-size: 10px; color: #475569;">` + 
+                  cfg.custom_fields.map(f => `<strong>${f.key}:</strong> ${f.value}`).join(' | ') + 
+              `</div>`;
+          }
+      } catch(e) {}
+      
+      return `
+          <div style="text-align: center; border-bottom: 4px solid #059669; padding-bottom: 25px; margin-bottom: 30px;">
+              ${school?.logo_url ? `<img src="${getImageUrl(school.logo_url)}" style="max-height: 100px; margin-bottom: 15px; object-fit: contain;" alt="School Logo" />` : ''}
+              <h1 style="font-size: 28px; font-weight: 900; color: #064e3b; margin: 0; text-transform: uppercase;">${school?.name || 'School Name'}</h1>
+              <h2 style="font-size: 14px; color: #64748b; margin: 10px 0 0 0; letter-spacing: 2px; text-transform: uppercase;">${title}</h2>
+              ${customFieldsHtml}
+          </div>
+      `;
+  };
   
   const generateHTMLFooter = () => `
       <div style="margin-top: 50px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 25px;">
@@ -459,11 +494,21 @@ export default function SchoolFeeAnalytics() {
 
   const exportBulkCSV = () => {
       const headers = ['Registration No', 'Student Name', 'Father Name', 'Course', 'Fee Description', 'Amount (INR)', 'Status', 'Payment Mode', 'Transaction ID', 'Date'];
-      const rows = reportData.map(inv => [
-          inv.registration_no, `"${inv.student_name}"`, `"${inv.father_name}"`, `"${inv.course_name}"`, `"${inv.fee_category}"`,
-          inv.amount, inv.status, inv.status === 'Paid' ? getDisplayMethod(inv) : '-', inv.transaction_id || '-',
-          inv.status === 'Paid' ? new Date(inv.paid_on).toLocaleDateString('en-IN') : (inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN') : '-')
-      ]);
+      const rows = reportData.map(inv => {
+          const currentTotal = parseFloat(inv.amount);
+          const baseFee = parseFloat(inv.original_amount || inv.amount);
+          const isLateFeeApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true;
+          
+          let amountText = currentTotal;
+          if (isLateFeeApplied) amountText = `${currentTotal} (Base: ${baseFee} + Fine: ${currentTotal - baseFee})`;
+          else if (baseFee !== currentTotal) amountText = `${currentTotal} (Base: ${baseFee} - Discount: ${baseFee - currentTotal})`;
+
+          return [
+              inv.registration_no, `"${inv.student_name}"`, `"${inv.father_name}"`, `"${inv.course_name}"`, `"${inv.fee_category}"`,
+              `"${amountText}"`, inv.status, inv.status === 'Paid' ? getDisplayMethod(inv) : '-', inv.transaction_id || '-',
+              inv.status === 'Paid' ? new Date(inv.paid_on).toLocaleDateString('en-IN') : (inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN') : '-')
+          ];
+      });
       const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
@@ -504,14 +549,27 @@ export default function SchoolFeeAnalytics() {
               <table>
                   <thead><tr><th>Student Details</th><th>Course</th><th>Description</th><th>Status / Mode</th><th>Date</th><th class="amount">Amount</th></tr></thead>
                   <tbody>
-                      ${reportData.map(inv => `
+                      ${reportData.map(inv => {
+                          const currentTotal = parseFloat(inv.amount);
+                          const baseFee = parseFloat(inv.original_amount || inv.amount);
+                          const isLateFeeApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true;
+                          let amountHtml = `Rs. ${currentTotal.toLocaleString('en-IN')}`;
+                          
+                          if (isLateFeeApplied) {
+                              amountHtml = `<div style="font-size: 8px; color: #ef4444; font-weight: bold;">+ Fine: Rs. ${(currentTotal - baseFee).toLocaleString('en-IN')}</div><div>Rs. ${currentTotal.toLocaleString('en-IN')}</div>`;
+                          } else if (baseFee !== currentTotal) {
+                              amountHtml = `<div style="font-size: 8px; color: #64748b; text-decoration: line-through;">Rs. ${baseFee.toLocaleString('en-IN')}</div><div>Rs. ${currentTotal.toLocaleString('en-IN')}</div>`;
+                          }
+
+                          return `
                           <tr>
                               <td><strong>${inv.student_name}</strong><br/><span style="color:#64748b; font-size:9px;">${inv.registration_no}</span></td>
                               <td>${inv.course_name}</td><td>${inv.fee_category}</td>
                               <td>${inv.status}<br/><span style="color:#64748b; font-size:9px;">${inv.status === 'Paid' ? getDisplayMethod(inv) : '-'}</span></td>
                               <td>${inv.status === 'Paid' ? new Date(inv.paid_on).toLocaleDateString('en-IN') : (inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN') : '-')}</td>
-                              <td class="amount">Rs. ${parseFloat(inv.amount).toLocaleString('en-IN')}</td>
-                          </tr>`).join('')}
+                              <td class="amount">${amountHtml}</td>
+                          </tr>`
+                      }).join('')}
                   </tbody>
               </table>
               ${generateHTMLFooter()}
@@ -527,15 +585,29 @@ export default function SchoolFeeAnalytics() {
       const trueLedger = getTrueStudentLedger(student.reg_no);
       const paidInvoices = trueLedger.rawInvs.filter(i => i.status === 'Paid');
       const pendingInvoices = trueLedger.rawInvs.filter(i => i.status !== 'Paid');
-      const buildTableRows = (invs) => invs.map(inv => `
-          <tr>
-              <td>${inv.fee_category}</td>
-              <td>${inv.status === 'Paid' ? new Date(inv.paid_on).toLocaleDateString('en-IN') : (inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN') : '-')}</td>
-              <td>${inv.status === 'Paid' ? getDisplayMethod(inv) : 'N/A'}</td>
-              <td style="font-family: monospace; font-size: 9px; color: #64748b;">${inv.transaction_id || '-'}</td>
-              <td class="amount">Rs. ${parseFloat(inv.amount).toLocaleString('en-IN')}</td>
-          </tr>
-      `).join('');
+      
+      const buildTableRows = (invs) => invs.map(inv => {
+          const currentTotal = parseFloat(inv.amount);
+          const baseFee = parseFloat(inv.original_amount || inv.amount);
+          const isLateFeeApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true;
+          let amountHtml = `Rs. ${currentTotal.toLocaleString('en-IN')}`;
+          
+          if (isLateFeeApplied) {
+              amountHtml = `<div style="font-size: 8px; color: #ef4444; font-weight: bold;">+ Fine: Rs. ${(currentTotal - baseFee).toLocaleString('en-IN')}</div><div>Rs. ${currentTotal.toLocaleString('en-IN')}</div>`;
+          } else if (baseFee !== currentTotal) {
+              amountHtml = `<div style="font-size: 8px; color: #64748b; text-decoration: line-through;">Rs. ${baseFee.toLocaleString('en-IN')}</div><div>Rs. ${currentTotal.toLocaleString('en-IN')}</div>`;
+          }
+
+          return `
+              <tr>
+                  <td>${inv.fee_category}</td>
+                  <td>${inv.status === 'Paid' ? new Date(inv.paid_on).toLocaleDateString('en-IN') : (inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN') : '-')}</td>
+                  <td>${inv.status === 'Paid' ? getDisplayMethod(inv) : 'N/A'}</td>
+                  <td style="font-family: monospace; font-size: 9px; color: #64748b;">${inv.transaction_id || '-'}</td>
+                  <td class="amount">${amountHtml}</td>
+              </tr>
+          `;
+      }).join('');
 
       const html = `
           <html>
@@ -612,7 +684,6 @@ export default function SchoolFeeAnalytics() {
             </div>
           </div>
           
-          {/* NEW: Link to Revenue Analytics Page */}
           <div className="shrink-0 mt-2 sm:mt-0">
               <a 
                   href="/school-portal/revenue-analytics" 
@@ -629,13 +700,11 @@ export default function SchoolFeeAnalytics() {
             <div className="bg-white p-4 md:p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col gap-4 relative z-20">
                 
                 <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
-                    {/* Segmented Control Toggle */}
                     <div className="flex bg-slate-100 p-1 rounded-lg w-full lg:w-max border border-slate-200 shadow-inner shrink-0">
                         <button onClick={() => setReportViewMode('Transactions')} className={`flex-1 px-5 py-2 rounded-md text-sm transition-all ${reportViewMode === 'Transactions' ? 'bg-white text-indigo-700 font-bold shadow-sm' : 'text-slate-500 font-medium hover:text-slate-700'}`}>Bulk Ledger</button>
                         <button onClick={() => setReportViewMode('StudentWise')} className={`flex-1 px-5 py-2 rounded-md text-sm transition-all ${reportViewMode === 'StudentWise' ? 'bg-white text-indigo-700 font-bold shadow-sm' : 'text-slate-500 font-medium hover:text-slate-700'}`}>Student Statements</button>
                     </div>
                     
-                    {/* Search Bar - Professional Icon & Tighter Padding */}
                     <div className="w-full lg:flex-1 max-w-md relative">
                         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                             <FaSearch />
@@ -654,7 +723,6 @@ export default function SchoolFeeAnalytics() {
                         )}
                     </div>
   
-                    {/* Export Buttons - Professional Icons */}
                     <div className="flex gap-2 w-full lg:w-auto shrink-0">
                         <button onClick={exportBulkCSV} className="flex-1 lg:flex-none bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold px-4 py-2 rounded-lg border border-emerald-200 transition-colors flex items-center justify-center gap-2 text-sm shadow-sm">
                             <FaFileExcel /> Export Excel
@@ -665,7 +733,6 @@ export default function SchoolFeeAnalytics() {
                     </div>
                 </div>
   
-                {/* Filters - Tighter text and no emojis in dropdowns */}
                 <div className="flex flex-wrap gap-3 pt-4 border-t border-slate-100">
                     <div className="flex-1 min-w-[140px]">
                         <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Payment Mode</label>
@@ -730,7 +797,7 @@ export default function SchoolFeeAnalytics() {
                 </div>
             </div>
   
-            {/* 3. REFINED SUMMARY CARDS - Tighter Padding */}
+            {/* 3. REFINED SUMMARY CARDS */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white p-5 rounded-xl border border-slate-200 border-b-4 border-b-emerald-500 shadow-sm hover:shadow-md transition-shadow">
                     <div className="flex justify-between items-start mb-2">
@@ -762,7 +829,7 @@ export default function SchoolFeeAnalytics() {
                 </div>
             </div>
   
-            {/* 4. REFINED TABLES - Reduced Cell Padding & Replaced Emojis */}
+            {/* 4. TABLES WITH TRUE BREAKDOWN */}
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden relative z-10 w-full">
                 <div className="overflow-x-auto w-full custom-scrollbar">
                     
@@ -804,8 +871,8 @@ export default function SchoolFeeAnalytics() {
                                                 </span>
                                                 {inv.status === 'Paid' && <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-0.5">{getDisplayMethod(inv)}</p>}
                                             </td>
-                                            <td className="p-3 text-right font-bold text-slate-900 text-base align-top whitespace-nowrap">
-                                                ₹{parseFloat(inv.amount).toLocaleString('en-IN')}
+                                            <td className="p-3 text-right align-top whitespace-nowrap">
+                                                {renderAmount(inv)}
                                             </td>
                                         </tr>
                                     ))
@@ -853,24 +920,23 @@ export default function SchoolFeeAnalytics() {
                                                 {student.pendingCount > 0 && <p className="text-[10px] font-medium text-slate-400 mt-0.5">{student.pendingCount} Dues</p>}
                                             </td>
                                             <td className="p-3 text-right align-top whitespace-nowrap">
-    <div className="flex items-center justify-end gap-2">
-        {/* Notice 'mx-auto' has been removed from this button below */}
-        <button onClick={() => setSelectedStudentStatement(student)} className="bg-slate-900 hover:bg-black text-white px-3 py-2 rounded-lg text-xs font-black transition-all shadow-sm flex items-center justify-center gap-2 whitespace-nowrap">
-            <FaFileInvoice /> View Ledger
-        </button>
-        
-        {student.totalPending > 0 && (
-            <button 
-                onClick={() => handleSendReminder(student.reg_no)} 
-                disabled={sendingReminder === student.reg_no}
-                title="Send Payment Reminder Email" 
-                className="bg-amber-50 hover:bg-amber-100 text-amber-600 p-2 rounded-lg transition-colors border border-amber-200 shadow-sm disabled:opacity-50"
-            >
-                <FaEnvelope className="text-[15px]" />
-            </button>
-        )}
-    </div>
-</td>
+                                                <div className="flex items-center justify-end gap-2">
+                                                    <button onClick={() => setSelectedStudentStatement(student)} className="bg-slate-900 hover:bg-black text-white px-3 py-2 rounded-lg text-xs font-black transition-all shadow-sm flex items-center justify-center gap-2 whitespace-nowrap">
+                                                        <FaFileInvoice /> View Ledger
+                                                    </button>
+                                                    
+                                                    {student.totalPending > 0 && (
+                                                        <button 
+                                                            onClick={() => handleSendReminder(student.reg_no)} 
+                                                            disabled={sendingReminder === student.reg_no}
+                                                            title="Send Payment Reminder Email" 
+                                                            className="bg-amber-50 hover:bg-amber-100 text-amber-600 p-2 rounded-lg transition-colors border border-amber-200 shadow-sm disabled:opacity-50"
+                                                        >
+                                                            <FaEnvelope className="text-[15px]" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </td>
                                         </tr>
                                     ))
                                 )}
@@ -888,222 +954,222 @@ export default function SchoolFeeAnalytics() {
           const pendingInvoices = trueLedger.rawInvs.filter(i => i.status !== 'Paid');
 
           const modalContent = (
-<div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[9999] flex justify-center items-center p-4 sm:p-6 animate-fade-in">
-    <div className="bg-white rounded-3xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="flex justify-between items-center p-6 border-b border-slate-100 bg-slate-50 shrink-0">
-            <div>
-                <h3 className="text-xl font-black text-slate-900">Student Dossier</h3>
-                <p className="text-sm text-slate-500 font-medium">Financial & Administrative Records for {selectedStudentStatement.name}</p>
-            </div>
-            <div className="flex gap-3">
-                {activeModalTab === 'Ledger' && (
-                    <button onClick={() => exportStudentStatementPDF(selectedStudentStatement)} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-xl text-sm transition-colors shadow-sm flex items-center gap-2">
-                        <span>📄</span> Download PDF
-                    </button>
-                )}
-                <button onClick={() => setSelectedStudentStatement(null)} className="text-slate-400 hover:text-red-500 text-2xl font-black w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 transition-colors">✕</button>
-            </div>
-        </div>
-
-        {/* MODAL TABS */}
-        <div className="flex border-b border-slate-200 bg-white px-6 shrink-0">
-            <button onClick={() => setActiveModalTab('Ledger')} className={`py-4 px-6 font-black text-sm transition-all duration-300 ${activeModalTab === 'Ledger' ? 'border-b-4 border-indigo-600 text-indigo-700' : 'text-slate-400 hover:text-slate-700'}`}>
-                Fee Ledger
-            </button>
-            <button onClick={() => setActiveModalTab('Timeline')} className={`py-4 px-6 font-black text-sm transition-all duration-300 ${activeModalTab === 'Timeline' ? 'border-b-4 border-indigo-600 text-indigo-700' : 'text-slate-400 hover:text-slate-700'}`}>
-                Timeline & Remarks
-            </button>
-        </div>
-
-        <div className="p-6 md:p-8 overflow-y-auto bg-slate-50 custom-scrollbar flex-1">
-            {activeModalTab === 'Ledger' ? (
-                <>
-                    <div className="bg-white border border-slate-200 rounded-2xl p-6 mb-8 flex flex-col lg:flex-row justify-between gap-6 shadow-sm">
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[9999] flex justify-center items-center p-4 sm:p-6 animate-fade-in">
+                <div className="bg-white rounded-3xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+                    <div className="flex justify-between items-center p-6 border-b border-slate-100 bg-slate-50 shrink-0">
                         <div>
-                            <h2 className="text-2xl font-black text-slate-900 mb-1">{selectedStudentStatement.name}</h2>
-                            <p className="text-sm text-slate-600 mb-1"><strong>Father's Name:</strong> {selectedStudentStatement.father}</p>
-                            <p className="text-xs text-slate-500 font-medium mb-1">
-                            <strong>📞 Phone:</strong> {selectedStudentStatement.phone || 'N/A'} &nbsp;|&nbsp; <strong>✉️ Email:</strong> {selectedStudentStatement.email || 'N/A'}
-                            </p>
-							
-							<div className="flex flex-wrap gap-2 mt-3">
-                                <span className="bg-slate-100 border border-slate-200 text-slate-600 text-xs font-mono font-bold px-3 py-1 rounded-lg">{selectedStudentStatement.reg_no}</span>
-                                <span className="bg-indigo-50 text-indigo-700 text-xs font-black px-3 py-1 rounded-lg uppercase tracking-widest">🎯 {selectedStudentStatement.course}</span>
-                            </div>
+                            <h3 className="text-xl font-black text-slate-900">Student Dossier</h3>
+                            <p className="text-sm text-slate-500 font-medium">Financial & Administrative Records for {selectedStudentStatement.name}</p>
                         </div>
-                        
-                        <div className="flex flex-wrap gap-4">
-                            <div className="bg-white border-b-4 border-blue-500 rounded-xl p-4 min-w-[100px] text-center shadow-sm flex-1">
-                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Online Cleared</p>
-                                <h3 className="text-xl font-black text-blue-600">₹{trueLedger.onlinePaid.toLocaleString('en-IN')}</h3>
-                                <p className="text-[10px] font-bold text-slate-400 mt-1">{trueLedger.onlineCount} Payments</p>
-                            </div>
-                            <div className="bg-white border-b-4 border-amber-500 rounded-xl p-4 min-w-[100px] text-center shadow-sm flex-1">
-                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Cash Cleared</p>
-                                <h3 className="text-xl font-black text-amber-600">₹{trueLedger.cashPaid.toLocaleString('en-IN')}</h3>
-                                <p className="text-[10px] font-bold text-slate-400 mt-1">{trueLedger.cashCount} Payments</p>
-                            </div>
-                            <div className="bg-red-50 border-b-4 border-red-500 rounded-xl p-4 min-w-[100px] text-center shadow-sm flex-1">
-                                <p className="text-[9px] font-black text-red-400 uppercase tracking-widest mb-1">Pending Dues</p>
-                                <h3 className="text-xl font-black text-red-600">₹{trueLedger.totalPending.toLocaleString('en-IN')}</h3>
-                                <p className="text-[10px] font-bold text-slate-400 mt-1">{trueLedger.pendingCount} Invoices</p>
-                            </div>
+                        <div className="flex gap-3">
+                            {activeModalTab === 'Ledger' && (
+                                <button onClick={() => exportStudentStatementPDF(selectedStudentStatement)} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-xl text-sm transition-colors shadow-sm flex items-center gap-2">
+                                    <span>📄</span> Download PDF
+                                </button>
+                            )}
+                            <button onClick={() => setSelectedStudentStatement(null)} className="text-slate-400 hover:text-red-500 text-2xl font-black w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 transition-colors">✕</button>
                         </div>
                     </div>
 
-                    <div className="flex justify-between items-center border-b-2 border-slate-200 pb-2 mb-4">
-    <h4 className="font-black text-slate-800 text-sm uppercase tracking-widest">Pending & Unpaid Dues</h4>
-    {trueLedger.totalPending > 0 && (
-        <button 
-            onClick={() => handleSendReminder(selectedStudentStatement.reg_no)}
-            disabled={sendingReminder === selectedStudentStatement.reg_no}
-            className="bg-amber-50 hover:bg-amber-100 text-amber-700 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center gap-2 border border-amber-200 shadow-sm disabled:opacity-50"
-        >
-            <FaEnvelope /> {sendingReminder === selectedStudentStatement.reg_no ? 'Sending...' : 'Send Reminder'}
-        </button>
-    )}
-</div>
-                    <table className="w-full text-left mb-8 border-collapse bg-white rounded-xl shadow-sm overflow-hidden">
-                        <thead className="bg-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                            <tr><th className="p-4">Description</th><th className="p-4">Due Date</th><th className="p-4 text-right">Amount</th></tr>
-                        </thead>
-                        <tbody>
-                            {pendingInvoices.length === 0 ? (
-                                <tr><td colSpan="3" className="p-6 text-center text-emerald-600 font-bold bg-emerald-50">🎉 This student has fully cleared all pending dues!</td></tr>
-                            ) : (
-                                pendingInvoices.map((inv, idx) => (
-                                    <tr key={`stmt-pend-${inv.id}-${idx}`} className="border-t border-slate-100 hover:bg-slate-50">
-                                        <td className="p-4 font-bold text-slate-700 text-sm">{inv.fee_category}</td>
-                                        <td className="p-4 text-xs text-red-500 font-bold">{inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN') : 'N/A'}</td>
-                                        <td className="p-4 text-right font-black text-slate-900">₹{parseFloat(inv.amount).toLocaleString('en-IN')}</td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
+                    {/* MODAL TABS */}
+                    <div className="flex border-b border-slate-200 bg-white px-6 shrink-0">
+                        <button onClick={() => setActiveModalTab('Ledger')} className={`py-4 px-6 font-black text-sm transition-all duration-300 ${activeModalTab === 'Ledger' ? 'border-b-4 border-indigo-600 text-indigo-700' : 'text-slate-400 hover:text-slate-700'}`}>
+                            Fee Ledger
+                        </button>
+                        <button onClick={() => setActiveModalTab('Timeline')} className={`py-4 px-6 font-black text-sm transition-all duration-300 ${activeModalTab === 'Timeline' ? 'border-b-4 border-indigo-600 text-indigo-700' : 'text-slate-400 hover:text-slate-700'}`}>
+                            Timeline & Remarks
+                        </button>
+                    </div>
 
-                    <h4 className="font-black text-slate-800 text-sm uppercase tracking-widest border-b-2 border-slate-200 pb-2 mb-4">Verified Payment History</h4>
-                    <table className="w-full text-left border-collapse bg-white rounded-xl shadow-sm overflow-hidden">
-                        <thead className="bg-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                            <tr><th className="p-4">Description</th><th className="p-4">Date Paid</th><th className="p-4">Mode & Trace</th><th className="p-4 text-right">Amount</th></tr>
-                        </thead>
-                        <tbody>
-                            {paidInvoices.length === 0 ? (
-                                <tr><td colSpan="4" className="p-6 text-center text-slate-400 font-bold">No payment history found.</td></tr>
-                            ) : (
-                                paidInvoices.map((inv, idx) => (
-                                    <tr key={`stmt-paid-${inv.id}-${idx}`} className="border-t border-slate-100 hover:bg-slate-50">
-                                        <td className="p-4 font-bold text-slate-700 text-sm">{inv.fee_category}</td>
-                                        <td className="p-4 text-xs text-slate-500 font-bold">{new Date(inv.paid_on).toLocaleDateString('en-IN')}</td>
-                                        <td className="p-4"><span className="text-[10px] bg-slate-200 text-slate-700 px-2 py-1 rounded font-bold uppercase">{getDisplayMethod(inv)}</span> <span className="text-[10px] font-mono text-slate-400 block mt-1 truncate max-w-[150px]">{inv.transaction_id || '-'}</span></td>
-                                        <td className="p-4 text-right font-black text-emerald-600">₹{parseFloat(inv.amount).toLocaleString('en-IN')}</td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-                </>
-            ) : (
-                <div className="flex flex-col lg:flex-row gap-6">
-                    {/* TIMELINE FORM */}
-                    <div className="lg:w-[40%] shrink-0">
-                        <div className={`bg-white rounded-2xl border shadow-sm overflow-hidden transition-all duration-300 ${editTimelineId ? 'border-amber-400 shadow-amber-100' : 'border-indigo-100'}`}>
-                            <div className={`p-4 border-b flex justify-between items-center ${editTimelineId ? 'bg-amber-50 border-amber-200' : 'bg-indigo-50/50 border-indigo-100'}`}>
-                                <h4 className={`text-sm font-black uppercase tracking-widest flex items-center gap-2 ${editTimelineId ? 'text-amber-700' : 'text-indigo-900'}`}>
-                                    {editTimelineId ? <><FaEdit /> Edit Entry</> : <><FaClipboardList /> Add Entry</>}
-                                </h4>
-                                {editTimelineId && (
-                                    <button onClick={() => { setEditTimelineId(null); setNewTimeline({ title: '', category: 'Info', message: '', is_visible_to_student: false, attachment: null }); }} className="text-xs font-bold text-amber-800 hover:underline">
-                                        Cancel Edit
-                                    </button>
-                                )}
-                            </div>
-                            <form onSubmit={submitTimelineEntry} className="p-5 space-y-4">
-                                <input type="text" placeholder="Title (e.g., Warning Letter)" value={newTimeline.title} onChange={e => setNewTimeline({...newTimeline, title: e.target.value})} required className="w-full text-sm p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-indigo-500 font-bold" />
-                                
-                                <select value={newTimeline.category} onChange={e => setNewTimeline({...newTimeline, category: e.target.value})} className="w-full text-sm p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-indigo-500 font-bold text-slate-700 cursor-pointer">
-                                    <option value="Info">📘 Info</option>
-                                    <option value="Warning">🔴 Warning</option>
-                                    <option value="Appreciation">⭐ Appreciation</option>
-                                    <option value="Fee Reminder">💰 Fee Reminder</option>
-                                </select>
-                                
-                                <textarea placeholder="Write remarks here..." value={newTimeline.message} onChange={e => setNewTimeline({...newTimeline, message: e.target.value})} required className="w-full text-sm p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-indigo-500 font-medium" rows="3"></textarea>
-                                
-                                <div className="space-y-3">
-                                    <label className="flex items-center gap-2 cursor-pointer group bg-slate-50 border border-slate-200 px-4 py-3 rounded-lg shadow-sm">
-                                        <input type="checkbox" checked={newTimeline.is_visible_to_student} onChange={e => setNewTimeline({...newTimeline, is_visible_to_student: e.target.checked})} className="w-4 h-4 accent-indigo-600" />
-                                        <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-2 ${newTimeline.is_visible_to_student ? 'text-indigo-600' : 'text-slate-500'}`}>
-                                            {newTimeline.is_visible_to_student ? <><FaEye className="text-indigo-600"/> Visible to Student</> : <><FaLock className="text-slate-400"/> Hidden (Admin Only)</>}
-                                        </span>
-                                    </label>
-                                    
-                                    <div className="flex items-center gap-3 w-full overflow-hidden">
-                                        <label className="shrink-0 bg-white border border-slate-200 px-4 py-2 rounded-lg text-xs font-bold text-slate-600 cursor-pointer hover:bg-slate-100 flex items-center gap-2 shadow-sm">
-                                            <FaPaperclip /> {editTimelineId ? 'Replace File' : 'Attach File'}
-                                            <input type="file" className="hidden" onChange={e => setNewTimeline({...newTimeline, attachment: e.target.files[0]})} />
-                                        </label>
-                                        {newTimeline.attachment && <span className="text-[10px] text-emerald-600 font-bold truncate">{newTimeline.attachment.name}</span>}
+                    <div className="p-6 md:p-8 overflow-y-auto bg-slate-50 custom-scrollbar flex-1">
+                        {activeModalTab === 'Ledger' ? (
+                            <>
+                                <div className="bg-white border border-slate-200 rounded-2xl p-6 mb-8 flex flex-col lg:flex-row justify-between gap-6 shadow-sm">
+                                    <div>
+                                        <h2 className="text-2xl font-black text-slate-900 mb-1">{selectedStudentStatement.name}</h2>
+                                        <p className="text-sm text-slate-600 mb-1"><strong>Father's Name:</strong> {selectedStudentStatement.father}</p>
+                                        <p className="text-xs text-slate-500 font-medium mb-1">
+                                        <strong>📞 Phone:</strong> {selectedStudentStatement.phone || 'N/A'} &nbsp;|&nbsp; <strong>✉️ Email:</strong> {selectedStudentStatement.email || 'N/A'}
+                                        </p>
+                                        
+                                        <div className="flex flex-wrap gap-2 mt-3">
+                                            <span className="bg-slate-100 border border-slate-200 text-slate-600 text-xs font-mono font-bold px-3 py-1 rounded-lg">{selectedStudentStatement.reg_no}</span>
+                                            <span className="bg-indigo-50 text-indigo-700 text-xs font-black px-3 py-1 rounded-lg uppercase tracking-widest">🎯 {selectedStudentStatement.course}</span>
+                                        </div>
                                     </div>
                                     
-                                    <button type="submit" disabled={isSubmittingTimeline} className={`w-full text-white font-bold text-sm px-5 py-3 rounded-xl transition-all shadow-md flex items-center justify-center gap-2 ${editTimelineId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-slate-900 hover:bg-black'}`}>
-                                        <FaSave /> {isSubmittingTimeline ? 'Saving...' : (editTimelineId ? 'Update Entry' : 'Post Entry')}
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
-                    </div>
-
-                    {/* TIMELINE HISTORY */}
-                    <div className="lg:w-[60%] bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col min-h-[400px]">
-                        <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest border-b border-slate-100 pb-3 mb-5">Historical Records</h4>
-                        
-                        {timelineLoading ? (
-                            <div className="flex-1 flex items-center justify-center text-slate-400 font-bold animate-pulse text-sm">Loading records...</div>
-                        ) : timeline.length === 0 ? (
-                            <div className="flex-1 flex items-center justify-center text-slate-400 font-medium text-sm">No timeline entries found for this student.</div>
-                        ) : (
-                            <div className="space-y-5 overflow-y-auto pr-2 custom-scrollbar">
-                                {timeline.map(entry => (
-                                    <div key={entry.id} className="relative pl-10 pb-2 group">
-                                        <div className="absolute left-0 top-0 h-full w-px bg-slate-200 ml-4 group-last:bg-transparent"></div>
-                                        <div className="absolute left-0 top-0 border-[3px] border-white shadow-sm rounded-full bg-white z-10">
-                                            {getTimelineIcon(entry.category)}
+                                    <div className="flex flex-wrap gap-4">
+                                        <div className="bg-white border-b-4 border-blue-500 rounded-xl p-4 min-w-[100px] text-center shadow-sm flex-1">
+                                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Online Cleared</p>
+                                            <h3 className="text-xl font-black text-blue-600">₹{trueLedger.onlinePaid.toLocaleString('en-IN')}</h3>
+                                            <p className="text-[10px] font-bold text-slate-400 mt-1">{trueLedger.onlineCount} Payments</p>
                                         </div>
-                                        <div className={`bg-slate-50 border ${entry.id === editTimelineId ? 'border-amber-300 ring-2 ring-amber-100' : 'border-slate-200'} p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow`}>
-                                            <div className="flex flex-col sm:flex-row justify-between items-start gap-2 mb-3">
-                                                <div>
-                                                    <h5 className="font-bold text-slate-900 text-sm leading-tight">{entry.title}</h5>
-                                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">{new Date(entry.created_at).toLocaleString('en-IN', {day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'})}</p>
-                                                </div>
-                                                <div className="flex items-center gap-2 shrink-0">
-                                                    <button onClick={() => toggleTimelineVisibility(entry.id, entry.is_visible_to_student)} title="Toggle Student Visibility" className={`flex items-center gap-1.5 px-2 py-1 rounded text-[9px] font-black uppercase tracking-wider border transition-colors ${entry.is_visible_to_student ? 'bg-indigo-50 text-indigo-600 border-indigo-200' : 'bg-slate-200 text-slate-500 border-slate-300'}`}>
-                                                        {entry.is_visible_to_student ? <><FaEye /> Visible</> : <><FaLock /> Hidden</>}
-                                                    </button>
-                                                    <button onClick={() => handleEditTimelineClick(entry)} className="text-indigo-500 hover:text-indigo-700 bg-white border border-slate-200 rounded p-1.5 shadow-sm"><FaEdit /></button>
-                                                    <button onClick={() => deleteTimelineEntry(entry.id)} className="text-red-400 hover:text-red-600 bg-white border border-slate-200 rounded p-1.5 shadow-sm"><FaTrashAlt /></button>
-                                                </div>
-                                            </div>
-                                            <p className="text-slate-700 text-sm font-medium leading-relaxed bg-white p-3 rounded-xl border border-slate-100 whitespace-pre-wrap">{entry.message}</p>
-                                            {entry.attachment_url && (
-                                                <div className="mt-4">
-                                                    <a href={`https://cfac.in/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-lg hover:bg-indigo-100 transition-colors">
-                                                        <FaPaperclip /> View Attachment
-                                                    </a>
-                                                </div>
+                                        <div className="bg-white border-b-4 border-amber-500 rounded-xl p-4 min-w-[100px] text-center shadow-sm flex-1">
+                                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Cash Cleared</p>
+                                            <h3 className="text-xl font-black text-amber-600">₹{trueLedger.cashPaid.toLocaleString('en-IN')}</h3>
+                                            <p className="text-[10px] font-bold text-slate-400 mt-1">{trueLedger.cashCount} Payments</p>
+                                        </div>
+                                        <div className="bg-red-50 border-b-4 border-red-500 rounded-xl p-4 min-w-[100px] text-center shadow-sm flex-1">
+                                            <p className="text-[9px] font-black text-red-400 uppercase tracking-widest mb-1">Pending Dues</p>
+                                            <h3 className="text-xl font-black text-red-600">₹{trueLedger.totalPending.toLocaleString('en-IN')}</h3>
+                                            <p className="text-[10px] font-bold text-slate-400 mt-1">{trueLedger.pendingCount} Invoices</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="flex justify-between items-center border-b-2 border-slate-200 pb-2 mb-4">
+                                    <h4 className="font-black text-slate-800 text-sm uppercase tracking-widest">Pending & Unpaid Dues</h4>
+                                    {trueLedger.totalPending > 0 && (
+                                        <button 
+                                            onClick={() => handleSendReminder(selectedStudentStatement.reg_no)}
+                                            disabled={sendingReminder === selectedStudentStatement.reg_no}
+                                            className="bg-amber-50 hover:bg-amber-100 text-amber-700 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center gap-2 border border-amber-200 shadow-sm disabled:opacity-50"
+                                        >
+                                            <FaEnvelope /> {sendingReminder === selectedStudentStatement.reg_no ? 'Sending...' : 'Send Reminder'}
+                                        </button>
+                                    )}
+                                </div>
+                                <table className="w-full text-left mb-8 border-collapse bg-white rounded-xl shadow-sm overflow-hidden">
+                                    <thead className="bg-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                                        <tr><th className="p-4">Description</th><th className="p-4">Due Date</th><th className="p-4 text-right">Amount</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        {pendingInvoices.length === 0 ? (
+                                            <tr><td colSpan="3" className="p-6 text-center text-emerald-600 font-bold bg-emerald-50">🎉 This student has fully cleared all pending dues!</td></tr>
+                                        ) : (
+                                            pendingInvoices.map((inv, idx) => (
+                                                <tr key={`stmt-pend-${inv.id}-${idx}`} className="border-t border-slate-100 hover:bg-slate-50">
+                                                    <td className="p-4 font-bold text-slate-700 text-sm">{inv.fee_category}</td>
+                                                    <td className="p-4 text-xs text-red-500 font-bold">{inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN') : 'N/A'}</td>
+                                                    <td className="p-4 text-right align-top whitespace-nowrap">{renderAmount(inv)}</td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+
+                                <h4 className="font-black text-slate-800 text-sm uppercase tracking-widest border-b-2 border-slate-200 pb-2 mb-4">Verified Payment History</h4>
+                                <table className="w-full text-left border-collapse bg-white rounded-xl shadow-sm overflow-hidden">
+                                    <thead className="bg-slate-100 text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                                        <tr><th className="p-4">Description</th><th className="p-4">Date Paid</th><th className="p-4">Mode & Trace</th><th className="p-4 text-right">Amount</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        {paidInvoices.length === 0 ? (
+                                            <tr><td colSpan="4" className="p-6 text-center text-slate-400 font-bold">No payment history found.</td></tr>
+                                        ) : (
+                                            paidInvoices.map((inv, idx) => (
+                                                <tr key={`stmt-paid-${inv.id}-${idx}`} className="border-t border-slate-100 hover:bg-slate-50">
+                                                    <td className="p-4 font-bold text-slate-700 text-sm">{inv.fee_category}</td>
+                                                    <td className="p-4 text-xs text-slate-500 font-bold">{new Date(inv.paid_on).toLocaleDateString('en-IN')}</td>
+                                                    <td className="p-4"><span className="text-[10px] bg-slate-200 text-slate-700 px-2 py-1 rounded font-bold uppercase">{getDisplayMethod(inv)}</span> <span className="text-[10px] font-mono text-slate-400 block mt-1 truncate max-w-[150px]">{inv.transaction_id || '-'}</span></td>
+                                                    <td className="p-4 text-right align-top whitespace-nowrap">{renderAmount(inv)}</td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </>
+                        ) : (
+                            <div className="flex flex-col lg:flex-row gap-6">
+                                {/* TIMELINE FORM */}
+                                <div className="lg:w-[40%] shrink-0">
+                                    <div className={`bg-white rounded-2xl border shadow-sm overflow-hidden transition-all duration-300 ${editTimelineId ? 'border-amber-400 shadow-amber-100' : 'border-indigo-100'}`}>
+                                        <div className={`p-4 border-b flex justify-between items-center ${editTimelineId ? 'bg-amber-50 border-amber-200' : 'bg-indigo-50/50 border-indigo-100'}`}>
+                                            <h4 className={`text-sm font-black uppercase tracking-widest flex items-center gap-2 ${editTimelineId ? 'text-amber-700' : 'text-indigo-900'}`}>
+                                                {editTimelineId ? <><FaEdit /> Edit Entry</> : <><FaClipboardList /> Add Entry</>}
+                                            </h4>
+                                            {editTimelineId && (
+                                                <button onClick={() => { setEditTimelineId(null); setNewTimeline({ title: '', category: 'Info', message: '', is_visible_to_student: false, attachment: null }); }} className="text-xs font-bold text-amber-800 hover:underline">
+                                                    Cancel Edit
+                                                </button>
                                             )}
                                         </div>
+                                        <form onSubmit={submitTimelineEntry} className="p-5 space-y-4">
+                                            <input type="text" placeholder="Title (e.g., Warning Letter)" value={newTimeline.title} onChange={e => setNewTimeline({...newTimeline, title: e.target.value})} required className="w-full text-sm p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-indigo-500 font-bold" />
+                                            
+                                            <select value={newTimeline.category} onChange={e => setNewTimeline({...newTimeline, category: e.target.value})} className="w-full text-sm p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-indigo-500 font-bold text-slate-700 cursor-pointer">
+                                                <option value="Info">📘 Info</option>
+                                                <option value="Warning">🔴 Warning</option>
+                                                <option value="Appreciation">⭐ Appreciation</option>
+                                                <option value="Fee Reminder">💰 Fee Reminder</option>
+                                            </select>
+                                            
+                                            <textarea placeholder="Write remarks here..." value={newTimeline.message} onChange={e => setNewTimeline({...newTimeline, message: e.target.value})} required className="w-full text-sm p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-indigo-500 font-medium" rows="3"></textarea>
+                                            
+                                            <div className="space-y-3">
+                                                <label className="flex items-center gap-2 cursor-pointer group bg-slate-50 border border-slate-200 px-4 py-3 rounded-lg shadow-sm">
+                                                    <input type="checkbox" checked={newTimeline.is_visible_to_student} onChange={e => setNewTimeline({...newTimeline, is_visible_to_student: e.target.checked})} className="w-4 h-4 accent-indigo-600" />
+                                                    <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-2 ${newTimeline.is_visible_to_student ? 'text-indigo-600' : 'text-slate-500'}`}>
+                                                        {newTimeline.is_visible_to_student ? <><FaEye className="text-indigo-600"/> Visible to Student</> : <><FaLock className="text-slate-400"/> Hidden (Admin Only)</>}
+                                                    </span>
+                                                </label>
+                                                
+                                                <div className="flex items-center gap-3 w-full overflow-hidden">
+                                                    <label className="shrink-0 bg-white border border-slate-200 px-4 py-2 rounded-lg text-xs font-bold text-slate-600 cursor-pointer hover:bg-slate-100 flex items-center gap-2 shadow-sm">
+                                                        <FaPaperclip /> {editTimelineId ? 'Replace File' : 'Attach File'}
+                                                        <input type="file" className="hidden" onChange={e => setNewTimeline({...newTimeline, attachment: e.target.files[0]})} />
+                                                    </label>
+                                                    {newTimeline.attachment && <span className="text-[10px] text-emerald-600 font-bold truncate">{newTimeline.attachment.name}</span>}
+                                                </div>
+                                                
+                                                <button type="submit" disabled={isSubmittingTimeline} className={`w-full text-white font-bold text-sm px-5 py-3 rounded-xl transition-all shadow-md flex items-center justify-center gap-2 ${editTimelineId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-slate-900 hover:bg-black'}`}>
+                                                    <FaSave /> {isSubmittingTimeline ? 'Saving...' : (editTimelineId ? 'Update Entry' : 'Post Entry')}
+                                                </button>
+                                            </div>
+                                        </form>
                                     </div>
-                                ))}
+                                </div>
+
+                                {/* TIMELINE HISTORY */}
+                                <div className="lg:w-[60%] bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col min-h-[400px]">
+                                    <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest border-b border-slate-100 pb-3 mb-5">Historical Records</h4>
+                                    
+                                    {timelineLoading ? (
+                                        <div className="flex-1 flex items-center justify-center text-slate-400 font-bold animate-pulse text-sm">Loading records...</div>
+                                    ) : timeline.length === 0 ? (
+                                        <div className="flex-1 flex items-center justify-center text-slate-400 font-medium text-sm">No timeline entries found for this student.</div>
+                                    ) : (
+                                        <div className="space-y-5 overflow-y-auto pr-2 custom-scrollbar">
+                                            {timeline.map(entry => (
+                                                <div key={entry.id} className="relative pl-10 pb-2 group">
+                                                    <div className="absolute left-0 top-0 h-full w-px bg-slate-200 ml-4 group-last:bg-transparent"></div>
+                                                    <div className="absolute left-0 top-0 border-[3px] border-white shadow-sm rounded-full bg-white z-10">
+                                                        {getTimelineIcon(entry.category)}
+                                                    </div>
+                                                    <div className={`bg-slate-50 border ${entry.id === editTimelineId ? 'border-amber-300 ring-2 ring-amber-100' : 'border-slate-200'} p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow`}>
+                                                        <div className="flex flex-col sm:flex-row justify-between items-start gap-2 mb-3">
+                                                            <div>
+                                                                <h5 className="font-bold text-slate-900 text-sm leading-tight">{entry.title}</h5>
+                                                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">{new Date(entry.created_at).toLocaleString('en-IN', {day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'})}</p>
+                                                            </div>
+                                                            <div className="flex items-center gap-2 shrink-0">
+                                                                <button onClick={() => toggleTimelineVisibility(entry.id, entry.is_visible_to_student)} title="Toggle Student Visibility" className={`flex items-center gap-1.5 px-2 py-1 rounded text-[9px] font-black uppercase tracking-wider border transition-colors ${entry.is_visible_to_student ? 'bg-indigo-50 text-indigo-600 border-indigo-200' : 'bg-slate-200 text-slate-500 border-slate-300'}`}>
+                                                                    {entry.is_visible_to_student ? <><FaEye /> Visible</> : <><FaLock /> Hidden</>}
+                                                                </button>
+                                                                <button onClick={() => handleEditTimelineClick(entry)} className="text-indigo-500 hover:text-indigo-700 bg-white border border-slate-200 rounded p-1.5 shadow-sm"><FaEdit /></button>
+                                                                <button onClick={() => deleteTimelineEntry(entry.id)} className="text-red-400 hover:text-red-600 bg-white border border-slate-200 rounded p-1.5 shadow-sm"><FaTrashAlt /></button>
+                                                            </div>
+                                                        </div>
+                                                        <p className="text-slate-700 text-sm font-medium leading-relaxed bg-white p-3 rounded-xl border border-slate-100 whitespace-pre-wrap">{entry.message}</p>
+                                                        {entry.attachment_url && (
+                                                            <div className="mt-4">
+                                                                <a href={`https://cfac.in/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-lg hover:bg-indigo-100 transition-colors">
+                                                                    <FaPaperclip /> View Attachment
+                                                                </a>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
                             </div>
                         )}
                     </div>
                 </div>
-            )}
-        </div>
-    </div>
-</div>
-);
+            </div>
+          );
 
           if (typeof document !== 'undefined') {
               return createPortal(modalContent, document.body);

@@ -1,0 +1,1328 @@
+LOG: MAIN
+  cwd=/usr/local/cpanel/whostmgr/docroot 3 args: /usr/sbin/exim -qff -v
+LOG: queue_run MAIN
+  Start queue run: pid=1754260 -qff
+delivering 1xDHYg-00000004ZsG-1QWt (queue run pid 1754260)
+LOG: MAIN
+  Sender identification U=cfacijgr D=cfac.in S=alerts.cnaoec@cfac.in
+Connecting to gmail-smtp-in.l.google.com [192.178.211.27]:25 ...
+ TFO mode sendto, no data: EINPROGRESS
+connected
+TCP_FASTOPEN tcpi_unacked 2
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-8918a9b1dd4si3644669b3a.202 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25264
+  SMTP|> RCPT TO:<debavijit29.bd@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-8918a9b1dd4si3644669b3a.202 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918a9b1dd4si3644669b3a.202 - gsmtp
+LOG: MAIN
+  H=gmail-smtp-in.l.google.com [192.178.211.27] SMTP error from remote mail server after RCPT TO:<debavijit29.bd@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918a9b1dd4si3644669b3a.202 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-8918a9b1dd4si3644669b3a.202 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection d2e1a72fcca58-8918a9b1dd4si3644669b3a.202 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt1.gmail-smtp-in.l.google.com [173.194.41.27]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP 41be03b00d2f7-cd0acd2ea89si2790468a12.130 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25264
+  SMTP|> RCPT TO:<debavijit29.bd@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK 41be03b00d2f7-cd0acd2ea89si2790468a12.130 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0acd2ea89si2790468a12.130 - gsmtp
+LOG: MAIN
+  H=alt1.gmail-smtp-in.l.google.com [173.194.41.27] SMTP error from remote mail server after RCPT TO:<debavijit29.bd@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0acd2ea89si2790468a12.130 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. 41be03b00d2f7-cd0acd2ea89si2790468a12.130 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+Clearing TFO as not first host for message
+Connecting to alt2.gmail-smtp-in.l.google.com [172.253.158.27]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d9443c01a7336-2e60494b63bsi32174895ad.53 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25264
+  SMTP|> RCPT TO:<debavijit29.bd@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d9443c01a7336-2e60494b63bsi32174895ad.53 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e60494b63bsi32174895ad.53 - gsmtp
+LOG: MAIN
+  H=alt2.gmail-smtp-in.l.google.com [172.253.158.27] SMTP error from remote mail server after RCPT TO:<debavijit29.bd@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e60494b63bsi32174895ad.53 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d9443c01a7336-2e60494b63bsi32174895ad.53 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+Clearing TFO as not first host for message
+Connecting to alt3.gmail-smtp-in.l.google.com [108.177.125.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-8918ae9cbcesi3755049b3a.240 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25264
+  SMTP|> RCPT TO:<debavijit29.bd@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-8918ae9cbcesi3755049b3a.240 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918ae9cbcesi3755049b3a.240 - gsmtp
+LOG: MAIN
+  H=alt3.gmail-smtp-in.l.google.com [108.177.125.26] SMTP error from remote mail server after RCPT TO:<debavijit29.bd@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918ae9cbcesi3755049b3a.240 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-8918ae9cbcesi3755049b3a.240 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection d2e1a72fcca58-8918ae9cbcesi3755049b3a.240 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt4.gmail-smtp-in.l.google.com [192.178.230.27]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-8918a1cc85esi3745980b3a.151 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25264
+  SMTP|> RCPT TO:<debavijit29.bd@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-8918a1cc85esi3745980b3a.151 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918a1cc85esi3745980b3a.151 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-8918a1cc85esi3745980b3a.151 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+LOG: MAIN
+  == debavijit29.bd@gmail.com R=dkim_lookuphost T=dkim_remote_smtp defer (-44) H=alt4.gmail-smtp-in.l.google.com [192.178.230.27]: SMTP error from remote mail server after RCPT TO:<debavijit29.bd@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918a1cc85esi3745980b3a.151 - gsmtp
+delivering 1xDJFD-00000004dow-14Ng (queue run pid 1754260)
+LOG: MAIN
+  Sender identification U=cfacijgr D=cfac.in S=alerts.cnaoec@cfac.in
+Connecting to gmail-smtp-in.l.google.com [192.178.211.27]:25 ...
+ TFO mode sendto, no data: EINPROGRESS
+connected
+TCP_FASTOPEN tcpi_unacked 2
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-89189de13afsi4032062b3a.133 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25265
+  SMTP|> RCPT TO:<banisen2017@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-89189de13afsi4032062b3a.133 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-89189de13afsi4032062b3a.133 - gsmtp
+LOG: MAIN
+  H=gmail-smtp-in.l.google.com [192.178.211.27] SMTP error from remote mail server after RCPT TO:<banisen2017@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-89189de13afsi4032062b3a.133 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-89189de13afsi4032062b3a.133 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection d2e1a72fcca58-89189de13afsi4032062b3a.133 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt1.gmail-smtp-in.l.google.com [173.194.41.27]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-8918aca5a75si3708493b3a.233 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25265
+  SMTP|> RCPT TO:<banisen2017@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-8918aca5a75si3708493b3a.233 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918aca5a75si3708493b3a.233 - gsmtp
+LOG: MAIN
+  H=alt1.gmail-smtp-in.l.google.com [173.194.41.27] SMTP error from remote mail server after RCPT TO:<banisen2017@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918aca5a75si3708493b3a.233 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-8918aca5a75si3708493b3a.233 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection d2e1a72fcca58-8918aca5a75si3708493b3a.233 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt2.gmail-smtp-in.l.google.com [172.253.158.27]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-89189fdd9ddsi3133821b3a.142 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25265
+  SMTP|> RCPT TO:<banisen2017@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-89189fdd9ddsi3133821b3a.142 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-89189fdd9ddsi3133821b3a.142 - gsmtp
+LOG: MAIN
+  H=alt2.gmail-smtp-in.l.google.com [172.253.158.27] SMTP error from remote mail server after RCPT TO:<banisen2017@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-89189fdd9ddsi3133821b3a.142 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-89189fdd9ddsi3133821b3a.142 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+Clearing TFO as not first host for message
+Connecting to alt3.gmail-smtp-in.l.google.com [108.177.125.27]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-891860d1a63si3412318b3a.27 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25265
+  SMTP|> RCPT TO:<banisen2017@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-891860d1a63si3412318b3a.27 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-891860d1a63si3412318b3a.27 - gsmtp
+LOG: MAIN
+  H=alt3.gmail-smtp-in.l.google.com [108.177.125.27] SMTP error from remote mail server after RCPT TO:<banisen2017@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-891860d1a63si3412318b3a.27 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-891860d1a63si3412318b3a.27 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection d2e1a72fcca58-891860d1a63si3412318b3a.27 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt4.gmail-smtp-in.l.google.com [192.178.230.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d9443c01a7336-2e604f6986esi28265195ad.158 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25265
+  SMTP|> RCPT TO:<banisen2017@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d9443c01a7336-2e604f6986esi28265195ad.158 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e604f6986esi28265195ad.158 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d9443c01a7336-2e604f6986esi28265195ad.158 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+LOG: MAIN
+  == banisen2017@gmail.com R=dkim_lookuphost T=dkim_remote_smtp defer (-44) H=alt4.gmail-smtp-in.l.google.com [192.178.230.26]: SMTP error from remote mail server after RCPT TO:<banisen2017@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e604f6986esi28265195ad.158 - gsmtp
+LOG: MAIN
+  cwd=/var/spool/exim 8 args: /usr/sbin/exim -v -t -oem -oi -f <> -E1xDJFD-00000004dow-14Ng
+unspool_mbox(): unlinking '/var/spool/exim/scan/1xEOhV-00000007MPt-2QPG/1xEOhV-00000007MPt-2QPG.eml'
+LOG: MAIN
+  <= <> R=1xDJFD-00000004dow-14Ng U=mailnull P=local S=3123 T="Warning: message 1xDJFD-00000004dow-14Ng delayed 72 hours"
+LOG: MAIN
+  cwd=/var/spool/exim 4 args: /usr/sbin/exim -v -Mc 1xEOhV-00000007MPt-2QPG
+delivering 1xEOhV-00000007MPt-2QPG
+  LMTP<< 220 66-116-227-244.webhostbox.net Dovecot ready.
+  LMTP>> LHLO 66-116-227-244.webhostbox.net
+  LMTP<< 250-66-116-227-244.webhostbox.net
+  LMTP<< 250-8BITMIME
+  LMTP<< 250-CHUNKING
+  LMTP<< 250-ENHANCEDSTATUSCODES
+  LMTP<< 250-PIPELINING
+  LMTP<< 250 STARTTLS
+  LMTP>> MAIL FROM:<>
+  LMTP<< 250 2.1.0 OK
+  LMTP>> RCPT TO:<alerts.cnaoec@cfac.in>
+  LMTP<< 250 2.1.5 OK
+  LMTP>> DATA
+  LMTP<< 354 OK
+  LMTP>> writing message and terminating "."
+  SMTP>> .
+  LMTP<< 250 2.0.0 <alerts.cnaoec@cfac.in> yNBJJwkcxmrRxBoARhDoHA Saved
+  LMTP>> QUIT
+  LMTP<< 221 2.0.0 Bye
+LOG: MAIN
+  => alerts.cnaoec <alerts.cnaoec@cfac.in> R=virtual_user T=dovecot_virtual_delivery C="250 2.0.0 <alerts.cnaoec@cfac.in> yNBJJwkcxmrRxBoARhDoHA Saved"
+LOG: MAIN
+  Completed
+delivering 1xELuX-00000007CEW-1Wyd (queue run pid 1754260)
+LOG: MAIN
+  Unfrozen by forced delivery
+LOG: MAIN
+  ** root@66-116-227-244.webhostbox.net R=localuser_root : root cannot accept local mail deliveries
+LOG: MAIN
+  Frozen (delivery error message)
+delivering 1xE0Vk-00000006M8Y-1imZ (queue run pid 1754260)
+LOG: MAIN
+  Sender identification U=cfacijgr D=cfac.in S=billing@cfac.in
+Connecting to gmail-smtp-in.l.google.com [192.178.211.27]:25 ...
+ TFO mode sendto, no data: EINPROGRESS
+connected
+TCP_FASTOPEN tcpi_unacked 2
+  SMTP<< 220 mx.google.com ESMTP d9443c01a7336-2e604e506dasi26994065ad.101 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4724
+  SMTP|> RCPT TO:<sujata.sn964@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d9443c01a7336-2e604e506dasi26994065ad.101 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e604e506dasi26994065ad.101 - gsmtp
+LOG: MAIN
+  H=gmail-smtp-in.l.google.com [192.178.211.27] SMTP error from remote mail server after RCPT TO:<sujata.sn964@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e604e506dasi26994065ad.101 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d9443c01a7336-2e604e506dasi26994065ad.101 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+Clearing TFO as not first host for message
+Connecting to alt1.gmail-smtp-in.l.google.com [173.194.41.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-8918aca5a75si3709298b3a.233 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4724
+  SMTP|> RCPT TO:<sujata.sn964@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-8918aca5a75si3709298b3a.233 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918aca5a75si3709298b3a.233 - gsmtp
+LOG: MAIN
+  H=alt1.gmail-smtp-in.l.google.com [173.194.41.26] SMTP error from remote mail server after RCPT TO:<sujata.sn964@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918aca5a75si3709298b3a.233 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-8918aca5a75si3709298b3a.233 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection d2e1a72fcca58-8918aca5a75si3709298b3a.233 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt2.gmail-smtp-in.l.google.com [172.253.158.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-891893e813fsi3748273b3a.80 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4724
+  SMTP|> RCPT TO:<sujata.sn964@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-891893e813fsi3748273b3a.80 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-891893e813fsi3748273b3a.80 - gsmtp
+LOG: MAIN
+  H=alt2.gmail-smtp-in.l.google.com [172.253.158.26] SMTP error from remote mail server after RCPT TO:<sujata.sn964@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-891893e813fsi3748273b3a.80 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-891893e813fsi3748273b3a.80 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection d2e1a72fcca58-891893e813fsi3748273b3a.80 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt3.gmail-smtp-in.l.google.com [108.177.125.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP 41be03b00d2f7-cd0ac758260si3125502a12.97 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4724
+  SMTP|> RCPT TO:<sujata.sn964@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK 41be03b00d2f7-cd0ac758260si3125502a12.97 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0ac758260si3125502a12.97 - gsmtp
+LOG: MAIN
+  H=alt3.gmail-smtp-in.l.google.com [108.177.125.26] SMTP error from remote mail server after RCPT TO:<sujata.sn964@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0ac758260si3125502a12.97 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. 41be03b00d2f7-cd0ac758260si3125502a12.97 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection 41be03b00d2f7-cd0ac758260si3125502a12.97 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt4.gmail-smtp-in.l.google.com [192.178.230.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d9443c01a7336-2e604e50706si32213115ad.111 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4724
+  SMTP|> RCPT TO:<sujata.sn964@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d9443c01a7336-2e604e50706si32213115ad.111 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e604e50706si32213115ad.111 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d9443c01a7336-2e604e50706si32213115ad.111 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+LOG: MAIN
+  == sujata.sn964@gmail.com R=dkim_lookuphost T=dkim_remote_smtp defer (-44) H=alt4.gmail-smtp-in.l.google.com [192.178.230.26]: SMTP error from remote mail server after RCPT TO:<sujata.sn964@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e604e50706si32213115ad.111 - gsmtp
+delivering 1xDId8-00000004cSI-1XtH (queue run pid 1754260)
+LOG: MAIN
+  Sender identification U=cfacijgr D=cfac.in S=alerts.cnaoec@cfac.in
+Connecting to gmail-smtp-in.l.google.com [192.178.211.27]:25 ...
+ TFO mode sendto, no data: EINPROGRESS
+connected
+TCP_FASTOPEN tcpi_unacked 2
+  SMTP<< 220 mx.google.com ESMTP 41be03b00d2f7-cd0ac758227si2711547a12.54 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25264
+  SMTP|> RCPT TO:<debrupa199411@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK 41be03b00d2f7-cd0ac758227si2711547a12.54 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0ac758227si2711547a12.54 - gsmtp
+LOG: MAIN
+  H=gmail-smtp-in.l.google.com [192.178.211.27] SMTP error from remote mail server after RCPT TO:<debrupa199411@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0ac758227si2711547a12.54 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. 41be03b00d2f7-cd0ac758227si2711547a12.54 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection 41be03b00d2f7-cd0ac758227si2711547a12.54 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt1.gmail-smtp-in.l.google.com [173.194.41.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d9443c01a7336-2e604a5c15asi27455455ad.86 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25264
+  SMTP|> RCPT TO:<debrupa199411@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d9443c01a7336-2e604a5c15asi27455455ad.86 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e604a5c15asi27455455ad.86 - gsmtp
+LOG: MAIN
+  H=alt1.gmail-smtp-in.l.google.com [173.194.41.26] SMTP error from remote mail server after RCPT TO:<debrupa199411@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e604a5c15asi27455455ad.86 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d9443c01a7336-2e604a5c15asi27455455ad.86 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+Clearing TFO as not first host for message
+Connecting to alt2.gmail-smtp-in.l.google.com [172.253.158.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP 41be03b00d2f7-cd0adea82bdsi2674359a12.348 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25264
+  SMTP|> RCPT TO:<debrupa199411@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK 41be03b00d2f7-cd0adea82bdsi2674359a12.348 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0adea82bdsi2674359a12.348 - gsmtp
+LOG: MAIN
+  H=alt2.gmail-smtp-in.l.google.com [172.253.158.26] SMTP error from remote mail server after RCPT TO:<debrupa199411@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0adea82bdsi2674359a12.348 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. 41be03b00d2f7-cd0adea82bdsi2674359a12.348 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection 41be03b00d2f7-cd0adea82bdsi2674359a12.348 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt3.gmail-smtp-in.l.google.com [108.177.125.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP 41be03b00d2f7-cd0ad206a2esi2982816a12.203 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25264
+  SMTP|> RCPT TO:<debrupa199411@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK 41be03b00d2f7-cd0ad206a2esi2982816a12.203 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0ad206a2esi2982816a12.203 - gsmtp
+LOG: MAIN
+  H=alt3.gmail-smtp-in.l.google.com [108.177.125.26] SMTP error from remote mail server after RCPT TO:<debrupa199411@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0ad206a2esi2982816a12.203 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. 41be03b00d2f7-cd0ad206a2esi2982816a12.203 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+Clearing TFO as not first host for message
+Connecting to alt4.gmail-smtp-in.l.google.com [192.178.230.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP 41be03b00d2f7-cd0adfa135dsi2731280a12.390 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<alerts.cnaoec@cfac.in> SIZE=25264
+  SMTP|> RCPT TO:<debrupa199411@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK 41be03b00d2f7-cd0adfa135dsi2731280a12.390 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0adfa135dsi2731280a12.390 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. 41be03b00d2f7-cd0adfa135dsi2731280a12.390 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+LOG: MAIN
+  == debrupa199411@gmail.com R=dkim_lookuphost T=dkim_remote_smtp defer (-44) H=alt4.gmail-smtp-in.l.google.com [192.178.230.26]: SMTP error from remote mail server after RCPT TO:<debrupa199411@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0adfa135dsi2731280a12.390 - gsmtp
+delivering 1xE0KR-00000006Lfv-3YFF (queue run pid 1754260)
+LOG: MAIN
+  Sender identification U=cfacijgr D=cfac.in S=billing@cfac.in
+Connecting to gmail-smtp-in.l.google.com [192.178.211.27]:25 ...
+ TFO mode sendto, no data: EINPROGRESS
+connected
+TCP_FASTOPEN tcpi_unacked 2
+  SMTP<< 220 mx.google.com ESMTP 41be03b00d2f7-cd0acd2f489si2933476a12.165 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4736
+  SMTP|> RCPT TO:<ghoshsoumitra323@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK 41be03b00d2f7-cd0acd2f489si2933476a12.165 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0acd2f489si2933476a12.165 - gsmtp
+LOG: MAIN
+  H=gmail-smtp-in.l.google.com [192.178.211.27] SMTP error from remote mail server after RCPT TO:<ghoshsoumitra323@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0acd2f489si2933476a12.165 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. 41be03b00d2f7-cd0acd2f489si2933476a12.165 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection 41be03b00d2f7-cd0acd2f489si2933476a12.165 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt1.gmail-smtp-in.l.google.com [173.194.41.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d9443c01a7336-2e60443ebc3si27253625ad.6 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4736
+  SMTP|> RCPT TO:<ghoshsoumitra323@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d9443c01a7336-2e60443ebc3si27253625ad.6 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e60443ebc3si27253625ad.6 - gsmtp
+LOG: MAIN
+  H=alt1.gmail-smtp-in.l.google.com [173.194.41.26] SMTP error from remote mail server after RCPT TO:<ghoshsoumitra323@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e60443ebc3si27253625ad.6 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d9443c01a7336-2e60443ebc3si27253625ad.6 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection d9443c01a7336-2e60443ebc3si27253625ad.6 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt2.gmail-smtp-in.l.google.com [172.253.158.27]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP 41be03b00d2f7-cd0ad209b9asi2763367a12.214 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4736
+  SMTP|> RCPT TO:<ghoshsoumitra323@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK 41be03b00d2f7-cd0ad209b9asi2763367a12.214 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0ad209b9asi2763367a12.214 - gsmtp
+LOG: MAIN
+  H=alt2.gmail-smtp-in.l.google.com [172.253.158.27] SMTP error from remote mail server after RCPT TO:<ghoshsoumitra323@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0ad209b9asi2763367a12.214 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. 41be03b00d2f7-cd0ad209b9asi2763367a12.214 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection 41be03b00d2f7-cd0ad209b9asi2763367a12.214 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt3.gmail-smtp-in.l.google.com [108.177.125.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d9443c01a7336-2e60494c32esi27129025ad.32 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4736
+  SMTP|> RCPT TO:<ghoshsoumitra323@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d9443c01a7336-2e60494c32esi27129025ad.32 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e60494c32esi27129025ad.32 - gsmtp
+LOG: MAIN
+  H=alt3.gmail-smtp-in.l.google.com [108.177.125.26] SMTP error from remote mail server after RCPT TO:<ghoshsoumitra323@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e60494c32esi27129025ad.32 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d9443c01a7336-2e60494c32esi27129025ad.32 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+Clearing TFO as not first host for message
+Connecting to alt4.gmail-smtp-in.l.google.com [192.178.230.27]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP 98e67ed59e1d1-3a897c34383si4813269a91.6 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4736
+  SMTP|> RCPT TO:<ghoshsoumitra323@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK 98e67ed59e1d1-3a897c34383si4813269a91.6 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 98e67ed59e1d1-3a897c34383si4813269a91.6 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. 98e67ed59e1d1-3a897c34383si4813269a91.6 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection 98e67ed59e1d1-3a897c34383si4813269a91.6 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+LOG: MAIN
+  == ghoshsoumitra323@gmail.com R=dkim_lookuphost T=dkim_remote_smtp defer (-44) H=alt4.gmail-smtp-in.l.google.com [192.178.230.27]: SMTP error from remote mail server after RCPT TO:<ghoshsoumitra323@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 98e67ed59e1d1-3a897c34383si4813269a91.6 - gsmtp
+delivering 1xE0Ai-00000006LGH-3BbU (queue run pid 1754260)
+LOG: MAIN
+  Sender identification U=cfacijgr D=cfac.in S=billing@cfac.in
+Connecting to gmail-smtp-in.l.google.com [192.178.211.27]:25 ...
+ TFO mode sendto, no data: EINPROGRESS
+connected
+TCP_FASTOPEN tcpi_unacked 2
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-891899f27f9si3743336b3a.103 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4726
+  SMTP|> RCPT TO:<debavijit29.bd@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-891899f27f9si3743336b3a.103 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-891899f27f9si3743336b3a.103 - gsmtp
+LOG: MAIN
+  H=gmail-smtp-in.l.google.com [192.178.211.27] SMTP error from remote mail server after RCPT TO:<debavijit29.bd@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-891899f27f9si3743336b3a.103 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-891899f27f9si3743336b3a.103 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection d2e1a72fcca58-891899f27f9si3743336b3a.103 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt1.gmail-smtp-in.l.google.com [173.194.41.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d9443c01a7336-2e60494a417si32743965ad.59 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4726
+  SMTP|> RCPT TO:<debavijit29.bd@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d9443c01a7336-2e60494a417si32743965ad.59 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e60494a417si32743965ad.59 - gsmtp
+LOG: MAIN
+  H=alt1.gmail-smtp-in.l.google.com [173.194.41.26] SMTP error from remote mail server after RCPT TO:<debavijit29.bd@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e60494a417si32743965ad.59 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d9443c01a7336-2e60494a417si32743965ad.59 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP<< 221 2.0.0 closing connection d9443c01a7336-2e60494a417si32743965ad.59 - gsmtp
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+:221'
+Clearing TFO as not first host for message
+Connecting to alt2.gmail-smtp-in.l.google.com [172.253.158.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP 41be03b00d2f7-cd0ae18cbccsi2806234a12.399 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4726
+  SMTP|> RCPT TO:<debavijit29.bd@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK 41be03b00d2f7-cd0ae18cbccsi2806234a12.399 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0ae18cbccsi2806234a12.399 - gsmtp
+LOG: MAIN
+  H=alt2.gmail-smtp-in.l.google.com [172.253.158.26] SMTP error from remote mail server after RCPT TO:<debavijit29.bd@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp 41be03b00d2f7-cd0ae18cbccsi2806234a12.399 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. 41be03b00d2f7-cd0ae18cbccsi2806234a12.399 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+Clearing TFO as not first host for message
+Connecting to alt3.gmail-smtp-in.l.google.com [108.177.125.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d9443c01a7336-2e604f5ec6bsi26256265ad.150 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4726
+  SMTP|> RCPT TO:<debavijit29.bd@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d9443c01a7336-2e604f5ec6bsi26256265ad.150 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e604f5ec6bsi26256265ad.150 - gsmtp
+LOG: MAIN
+  H=alt3.gmail-smtp-in.l.google.com [108.177.125.26] SMTP error from remote mail server after RCPT TO:<debavijit29.bd@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d9443c01a7336-2e604f5ec6bsi26256265ad.150 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d9443c01a7336-2e604f5ec6bsi26256265ad.150 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+Clearing TFO as not first host for message
+Connecting to alt4.gmail-smtp-in.l.google.com [192.178.230.26]:25 ...
+connected
+  SMTP<< 220 mx.google.com ESMTP d2e1a72fcca58-8918aba8584si3783532b3a.221 - gsmtp
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-STARTTLS
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP>> STARTTLS
+  SMTP<< 220 2.0.0 Ready to start TLS
+  SMTP>> EHLO server.cfac.in
+  SMTP<< 250-mx.google.com at your service, [66.116.227.244]
+         250-SIZE 157286400
+         250-8BITMIME
+         250-ENHANCEDSTATUSCODES
+         250-PIPELINING
+         250-CHUNKING
+         250 SMTPUTF8
+  SMTP|> MAIL FROM:<billing@cfac.in> SIZE=4726
+  SMTP|> RCPT TO:<debavijit29.bd@gmail.com>
+  SMTP>> DATA
+  SMTP<< 250 2.1.0 OK d2e1a72fcca58-8918aba8584si3783532b3a.221 - gsmtp
+  SMTP<< 452-4.2.2 The recipient's inbox is out of storage space. Please direct the
+         452-4.2.2 recipient to
+         452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918aba8584si3783532b3a.221 - gsmtp
+  SMTP<< 503-5.5.1 RCPT first. A mail transaction protocol command was issued out of
+         503-5.5.1 sequence. For more information, go to
+         503-5.5.1  https://support.google.com/a/answer/3221692 and review RFC 5321
+         503 5.5.1 specifications. d2e1a72fcca58-8918aba8584si3783532b3a.221 - gsmtp
+  SMTP+> QUIT
+  SMTP(TLS shutdown)>>
+  SMTP(shutdown)>>
+  SMTP(closed)<<
+  SMTP(close)>>
+cmdlog: '220:EHLO:250-:STARTTLS:220:EHLO:250-:MAIL|:RCPT|:DATA:250:452-:503-:QUIT+'
+LOG: MAIN
+  == debavijit29.bd@gmail.com R=dkim_lookuphost T=dkim_remote_smtp defer (-44) H=alt4.gmail-smtp-in.l.google.com [192.178.230.26]: SMTP error from remote mail server after RCPT TO:<debavijit29.bd@gmail.com>: 452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n452-4.2.2 recipient to\n452 4.2.2  https://support.google.com/mail/?p=OverQuotaTemp d2e1a72fcca58-8918aba8584si3783532b3a.221 - gsmtp
+LOG: queue_run MAIN
+  End queue run: pid=1754260 -qff

@@ -8,7 +8,7 @@ import {
     FaFileInvoiceDollar, FaChevronRight, FaShieldAlt, 
     FaCheckCircle, FaExclamationTriangle, FaHourglassHalf, 
     FaCheck, FaCopy, FaDownload, FaBuilding, FaCreditCard, 
-    FaRupeeSign, FaLock, FaBolt, FaTimes, FaStar
+    FaRupeeSign, FaLock, FaBolt, FaTimes, FaStar, FaInfoCircle
 } from 'react-icons/fa';
 
 export default function FeeDetailsPage() {
@@ -31,7 +31,10 @@ export default function FeeDetailsPage() {
   const [qrLoaded, setQrLoaded] = useState(false);
   const [qrDownloading, setQrDownloading] = useState(false);
 
-  // --- NEW: STUDENT WALLET STATES ---
+  // --- NEW: BREAKDOWN UI STATE ---
+  const [showBreakdownFor, setShowBreakdownFor] = useState(null);
+
+  // STUDENT WALLET STATES
   const [walletHistory, setWalletHistory] = useState([]);
   const [liveWalletBalance, setLiveWalletBalance] = useState(0);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
@@ -44,14 +47,9 @@ export default function FeeDetailsPage() {
   // ==========================================
   useEffect(() => {
       const handleBackButton = () => {
-          if (selectedInvoices.length > 0) {
-              setSelectedInvoices([]);
-          }
-          if (showHistoryModal) {
-              setShowHistoryModal(false);
-          }
+          if (selectedInvoices.length > 0) setSelectedInvoices([]);
+          if (showHistoryModal) setShowHistoryModal(false);
       };
-
       window.addEventListener('popstate', handleBackButton);
       return () => window.removeEventListener('popstate', handleBackButton);
   }, [selectedInvoices, showHistoryModal]);
@@ -68,9 +66,7 @@ export default function FeeDetailsPage() {
       setSelectedInvoices([]);
       setBulkAvailableInvoices([]);
       setIsBulkPayment(false);
-      if (window.location.hash === '#pay') {
-          window.history.back(); 
-      }
+      if (window.location.hash === '#pay') window.history.back(); 
   };
 
   const toggleInvoiceSelection = (inv) => {
@@ -88,9 +84,11 @@ export default function FeeDetailsPage() {
 
   const closeHistoryModal = () => {
       setShowHistoryModal(false);
-      if (window.location.hash === '#history') {
-          window.history.back();
-      }
+      if (window.location.hash === '#history') window.history.back();
+  };
+
+  const toggleBreakdown = (invoiceId) => {
+      setShowBreakdownFor(prev => prev === invoiceId ? null : invoiceId);
   };
   // ==========================================
 
@@ -125,28 +123,20 @@ export default function FeeDetailsPage() {
           const schData = await schRes.json();
           setSchool(schData);
 
-          // --- NEW: FETCH STUDENT WALLET HISTORY ---
           const histRes = await fetch(`https://cfac.in/api/wallet-history/${studentData.id}`);
           if (histRes.ok) {
               const histData = await histRes.json();
-              
-              // 1. Sort oldest-to-newest to calculate running balances
               const sortedHistory = [...histData].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
               let currentBalance = 0;
-              
               const historyWithBalance = sortedHistory.map(log => {
-                  // Math.abs forces it positive to prevent double-negative bugs
                   const amt = Math.abs(parseFloat(log.amount)); 
                   const isCredit = log.type?.toLowerCase() === 'credit';
                   currentBalance = isCredit ? currentBalance + amt : currentBalance - amt;
                   return { ...log, runningBalance: currentBalance };
               });
-              
-              // 2. Reverse back to newest-first for the UI and set the final perfect balance
               setWalletHistory(historyWithBalance.reverse());
               setLiveWalletBalance(currentBalance);
           }
-
       } catch(e) {
           console.error("Failed to fetch fee data.");
       } finally {
@@ -293,12 +283,7 @@ export default function FeeDetailsPage() {
           document.body.appendChild(textArea);
           textArea.focus();
           textArea.select();
-          try {
-              document.execCommand('copy');
-              showCopied();
-          } catch (err) {
-              console.error('Fallback copy failed', err);
-          }
+          try { document.execCommand('copy'); showCopied(); } catch (err) {}
           document.body.removeChild(textArea);
       }
   };
@@ -395,9 +380,22 @@ export default function FeeDetailsPage() {
       const datePaid = new Date(invoice.paid_on).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
       const period = invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN', {month:'short', year:'numeric'}) : 'One-Time';
       
-      const formattedAmount = parseFloat(invoice.amount).toLocaleString('en-IN');
-      const formattedOriginal = invoice.original_amount ? parseFloat(invoice.original_amount).toLocaleString('en-IN') : null;
-      const hasDiscount = invoice.original_amount && parseFloat(invoice.original_amount) > parseFloat(invoice.amount);
+      const currentTotal = parseFloat(invoice.amount);
+      const baseFee = parseFloat(invoice.original_amount || invoice.amount);
+      const isLateFeeApplied = invoice.is_late_fee_applied === 1 || invoice.is_late_fee_applied === true;
+      
+      let penaltyAmount = 0;
+      if (isLateFeeApplied) {
+          const unit = parseFloat(invoice.late_fee_amount) || 0;
+          const cycles = parseInt(invoice.penalty_count) || 1;
+          penaltyAmount = unit > 0 ? (unit * cycles) : Math.max(0, currentTotal - baseFee);
+      }
+      
+      const baseAfterConcession = currentTotal - penaltyAmount;
+      const discountAmount = Math.max(0, baseFee - baseAfterConcession);
+      
+      const hasDiscount = discountAmount > 0;
+      const hasPenalty = penaltyAmount > 0;
 
       let displayMethod = invoice.payment_method || 'Unknown';
       let displayRef = invoice.transaction_id || 'N/A';
@@ -498,12 +496,13 @@ export default function FeeDetailsPage() {
                               <td style="font-weight: 600;">${invoice.fee_category}</td>
                               <td class="center" style="color: #64748b;">${period}</td>
                               <td class="right" style="font-weight: bold;">
-                                  ${hasDiscount ? `<span style="text-decoration: line-through; color: #94a3b8; font-size: 11px; display: block;">₹${formattedOriginal}</span>` : ''}
-                                  ₹${formattedAmount}
+                                  ${hasDiscount ? `<span style="text-decoration: line-through; color: #94a3b8; font-size: 11px; display: block;">₹${baseFee.toLocaleString('en-IN')}</span><span style="font-size: 10px; color: #10b981; display: block; margin-bottom: 2px;">- ₹${discountAmount.toLocaleString('en-IN')} (Discount)</span>` : `<span style="font-size: 11px; color: #64748b; display: block; margin-bottom: 2px;">Base: ₹${baseFee.toLocaleString('en-IN')}</span>`}
+                                  ${hasPenalty ? `<span style="font-size: 10px; color: #ef4444; display: block; margin-bottom: 2px;">+ ₹${penaltyAmount.toLocaleString('en-IN')} (Late Fine)</span>` : ''}
+                                  <span style="font-size: 14px;">₹${currentTotal.toLocaleString('en-IN')}</span>
                                   ${hasDiscount && invoice.concession_remarks ? `<span style="display: block; font-size: 10px; color: #d97706; margin-top: 4px; background: #fffbeb; padding: 2px 4px; border-radius: 4px;">${invoice.concession_remarks}</span>` : ''}
                               </td>
                           </tr>
-                          <tr class="total-row"><td colspan="2" class="right" style="color: #64748b;">Total Amount Received</td><td class="right total-amount">₹${formattedAmount}</td></tr>
+                          <tr class="total-row"><td colspan="2" class="right" style="color: #64748b;">Total Amount Received</td><td class="right total-amount">₹${currentTotal.toLocaleString('en-IN')}</td></tr>
                       </tbody>
                   </table>
 
@@ -539,7 +538,6 @@ export default function FeeDetailsPage() {
       return dueDate <= endOfCurrentMonth;
   });
 
-  // FUTURE DUES LOGIC
   const futureInvoices = allPendingInvoices.filter(inv => inv.due_date && new Date(inv.due_date) > endOfCurrentMonth);
   const hasFutureDues = futureInvoices.length > 0;
   
@@ -652,9 +650,7 @@ export default function FeeDetailsPage() {
           </button>
       </div>
 
-      {/* ========================================================================= */}
-      {/* PROFESSIONAL "PAY IN ADVANCE" CARD (FLEXIBLE CHECKLIST OPTION)          */}
-      {/* ========================================================================= */}
+      {/* PROFESSIONAL "PAY IN ADVANCE" CARD */}
       {hasFutureDues && allPendingInvoices.length > 1 && liveFeatures?.student_portal_fees?.allow_online_payments && (
           <div 
               onClick={() => openPaymentModal(allPendingInvoices, true)}
@@ -704,7 +700,33 @@ export default function FeeDetailsPage() {
               </div>
           ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {pendingInvoices.map(invoice => (
+                  {pendingInvoices.map(invoice => {
+                      const currentTotal = parseFloat(invoice.amount);
+                      const baseFee = parseFloat(invoice.original_amount || invoice.amount);
+                      const isLateFeeApplied = invoice.is_late_fee_applied === 1 || invoice.is_late_fee_applied === true;
+                      
+                      let penaltyAmount = 0;
+                      if (isLateFeeApplied) {
+                          const unit = parseFloat(invoice.late_fee_amount) || 0;
+                          const cycles = parseInt(invoice.penalty_count) || 1;
+                          penaltyAmount = unit > 0 ? (unit * cycles) : Math.max(0, currentTotal - baseFee);
+                      }
+                      
+                      const baseAfterConcession = currentTotal - penaltyAmount;
+                      const discountAmount = Math.max(0, baseFee - baseAfterConcession);
+                      
+                      let warningMsg = null;
+                      if (!isLateFeeApplied && invoice.late_fee_amount > 0 && invoice.due_date) {
+                          const d = new Date(invoice.due_date);
+                          d.setDate(d.getDate() + parseInt(invoice.grace_days || 0));
+                          const formattedDate = d.toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'});
+                          const typeText = invoice.late_fee_type === 'Daily' ? 'daily ' : (invoice.late_fee_type === 'Recurring' ? 'recurring ' : '');
+                          warningMsg = `Please pay by ${formattedDate} to avoid a ₹${invoice.late_fee_amount} ${typeText}late fee.`;
+                      }
+
+                      const isShowingBreakdown = showBreakdownFor === invoice.id;
+
+                      return (
                       <div key={invoice.id} className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-red-100 relative overflow-hidden group hover:shadow-md transition-shadow">
                           <div className="absolute top-0 left-0 w-2 h-full bg-red-500"></div>
                           <div className="flex justify-between items-start mb-6">
@@ -714,19 +736,78 @@ export default function FeeDetailsPage() {
                                   <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest">
                                       {t('due_label')}: {invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'}) : t('immediate_due')}
                                   </p>
+                                  {warningMsg && (
+                                      <p className="text-[10px] font-bold text-amber-600 mt-2 bg-amber-50 inline-block px-2 py-1 rounded border border-amber-100">
+                                          <FaInfoCircle className="inline -mt-0.5 mr-1" />
+                                          {warningMsg}
+                                      </p>
+                                  )}
                               </div>
-                              <div className="text-right">
-                                  {invoice.original_amount && parseFloat(invoice.original_amount) > parseFloat(invoice.amount) ? (
+                              <div className="text-right flex flex-col items-end">
+                                  {discountAmount > 0 || penaltyAmount > 0 ? (
                                       <>
-                                          <p className="text-sm font-bold text-slate-400 line-through">₹{parseFloat(invoice.original_amount).toLocaleString('en-IN')}</p>
-                                          <p className="text-3xl font-black text-slate-900 tracking-tighter leading-none mt-0.5">₹{parseFloat(invoice.amount).toLocaleString('en-IN')}</p>
-                                          {invoice.concession_remarks && <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest mt-1.5 bg-amber-50 px-2 py-0.5 rounded text-right border border-amber-100">{invoice.concession_remarks}</p>}
+                                          {discountAmount > 0 ? (
+                                              <>
+                                                  <span className="text-sm font-bold text-slate-400 line-through">₹{baseFee.toLocaleString('en-IN')}</span>
+                                                  <span className="text-[10px] font-bold text-emerald-600 mb-0.5">- ₹{discountAmount.toLocaleString('en-IN')} Discount</span>
+                                              </>
+                                          ) : (
+                                              <span className="text-[10px] font-bold text-slate-400 mb-0.5">Base: ₹{baseFee.toLocaleString('en-IN')}</span>
+                                          )}
+                                          
+                                          {penaltyAmount > 0 && (
+                                              <button 
+                                                  onClick={() => toggleBreakdown(invoice.id)}
+                                                  className="text-[10px] font-bold text-red-500 bg-red-50 px-1.5 py-0.5 rounded border border-red-100 mb-1 shadow-sm hover:bg-red-100 transition-colors flex items-center gap-1 active:scale-95 cursor-pointer"
+                                              >
+                                                  + ₹{penaltyAmount.toLocaleString('en-IN')} Late Fine <FaInfoCircle />
+                                              </button>
+                                          )}
+                                          <p className="text-3xl font-black text-slate-900 tracking-tighter leading-none mt-0.5">₹{currentTotal.toLocaleString('en-IN')}</p>
+                                          {invoice.concession_remarks && !isShowingBreakdown && <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest mt-1.5 bg-amber-50 px-2 py-0.5 rounded text-right border border-amber-100 max-w-[150px] truncate" title={invoice.concession_remarks}>{invoice.concession_remarks}</p>}
                                       </>
                                   ) : (
-                                      <p className="text-3xl font-black text-slate-900 tracking-tighter">₹{parseFloat(invoice.amount).toLocaleString('en-IN')}</p>
+                                      <p className="text-3xl font-black text-slate-900 tracking-tighter">₹{currentTotal.toLocaleString('en-IN')}</p>
                                   )}
                               </div>
                           </div>
+
+                          {isShowingBreakdown && (
+                              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-5 text-xs shadow-inner animate-fade-in">
+                                  <div className="flex justify-between items-center border-b border-slate-200 pb-2 mb-3">
+                                      <h5 className="font-black text-slate-700 uppercase tracking-widest">Fee Calculation Breakdown</h5>
+                                      <button onClick={() => toggleBreakdown(invoice.id)} className="text-slate-400 hover:text-red-500 transition-colors text-lg"><FaTimes /></button>
+                                  </div>
+                                  <div className="space-y-2 font-medium text-slate-600 mb-3">
+                                      <div className="flex justify-between items-center">
+                                          <span>Base Tuition Fee</span>
+                                          <span className="font-bold text-slate-800">₹{baseFee.toLocaleString('en-IN')}</span>
+                                      </div>
+                                      {discountAmount > 0 && (
+                                          <div className="flex justify-between items-center text-emerald-600">
+                                              <span>Approved Concession</span>
+                                              <span className="font-bold">- ₹{discountAmount.toLocaleString('en-IN')}</span>
+                                          </div>
+                                      )}
+                                      {penaltyAmount > 0 && (
+                                          <div className="flex justify-between items-center text-red-600">
+                                              <span>Late Fine ({invoice.late_fee_type || 'Flat'} @ ₹{invoice.late_fee_amount} &times; {invoice.penalty_count || 1} {invoice.late_fee_type === 'Recurring' ? 'cycle(s)' : invoice.late_fee_type === 'Daily' ? 'day(s)' : ''})</span>
+                                              <span className="font-bold">+ ₹{penaltyAmount.toLocaleString('en-IN')}</span>
+                                          </div>
+                                      )}
+                                  </div>
+                                  <div className="flex justify-between items-center pt-3 border-t border-slate-200 font-black text-slate-900 text-sm">
+                                      <span>Total Amount Payable</span>
+                                      <span className="text-blue-600 text-lg">₹{currentTotal.toLocaleString('en-IN')}</span>
+                                  </div>
+                                  {invoice.concession_remarks && (
+                                      <div className="mt-3 pt-3 border-t border-slate-200/60">
+                                          <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">Official Remark</span>
+                                          <p className="text-[10px] text-slate-600 font-semibold">{invoice.concession_remarks}</p>
+                                      </div>
+                                  )}
+                              </div>
+                          )}
                           
                           {liveFeatures?.student_portal_fees?.allow_online_payments ? (
                               <button 
@@ -742,9 +823,26 @@ export default function FeeDetailsPage() {
                               </div>
                           )}
                       </div>
-                  ))}
+                  )})}
 
-                  {processingInvoices.map(invoice => (
+                  {processingInvoices.map(invoice => {
+                      const currentTotal = parseFloat(invoice.amount);
+                      const baseFee = parseFloat(invoice.original_amount || invoice.amount);
+                      const isLateFeeApplied = invoice.is_late_fee_applied === 1 || invoice.is_late_fee_applied === true;
+                      
+                      let penaltyAmount = 0;
+                      if (isLateFeeApplied) {
+                          const unit = parseFloat(invoice.late_fee_amount) || 0;
+                          const cycles = parseInt(invoice.penalty_count) || 1;
+                          penaltyAmount = unit > 0 ? (unit * cycles) : Math.max(0, currentTotal - baseFee);
+                      }
+                      
+                      const baseAfterConcession = currentTotal - penaltyAmount;
+                      const discountAmount = Math.max(0, baseFee - baseAfterConcession);
+
+                      const isShowingBreakdown = showBreakdownFor === invoice.id;
+
+                      return (
                       <div key={invoice.id} className="bg-amber-50 rounded-3xl p-6 md:p-8 shadow-sm border border-amber-200 relative overflow-hidden opacity-90">
                           <div className="absolute top-0 left-0 w-2 h-full bg-amber-500"></div>
                           <div className="flex justify-between items-start mb-6">
@@ -755,23 +853,77 @@ export default function FeeDetailsPage() {
                                   <h4 className="text-xl font-bold text-slate-900 leading-tight">{invoice.fee_category}</h4>
                                   <p className="text-xs font-bold text-slate-500 mt-1 uppercase tracking-widest">{t('status_awaiting_approval')}</p>
                               </div>
-                              <div className="text-right">
-                                  {invoice.original_amount && parseFloat(invoice.original_amount) > parseFloat(invoice.amount) ? (
+                              <div className="text-right flex flex-col items-end">
+                                  {discountAmount > 0 || penaltyAmount > 0 ? (
                                       <>
-                                          <p className="text-sm font-bold text-slate-400 line-through">₹{parseFloat(invoice.original_amount).toLocaleString('en-IN')}</p>
-                                          <p className="text-3xl font-black text-slate-900 tracking-tighter leading-none mt-0.5">₹{parseFloat(invoice.amount).toLocaleString('en-IN')}</p>
-                                          {invoice.concession_remarks && <p className="text-[10px] font-black text-amber-700 uppercase tracking-widest mt-1.5 bg-amber-100/50 px-2 py-0.5 rounded text-right border border-amber-200/50">{invoice.concession_remarks}</p>}
+                                          {discountAmount > 0 ? (
+                                              <>
+                                                  <span className="text-sm font-bold text-slate-400 line-through">₹{baseFee.toLocaleString('en-IN')}</span>
+                                                  <span className="text-[10px] font-bold text-emerald-600 mb-0.5">- ₹{discountAmount.toLocaleString('en-IN')} Discount</span>
+                                              </>
+                                          ) : (
+                                              <span className="text-[10px] font-bold text-slate-400 mb-0.5">Base: ₹{baseFee.toLocaleString('en-IN')}</span>
+                                          )}
+                                          
+                                          {penaltyAmount > 0 && (
+                                              <button 
+                                                  onClick={() => toggleBreakdown(invoice.id)}
+                                                  className="text-[10px] font-bold text-red-500 bg-red-50 px-1.5 py-0.5 rounded border border-red-100 mb-1 shadow-sm hover:bg-red-100 transition-colors flex items-center gap-1 active:scale-95 cursor-pointer"
+                                              >
+                                                  + ₹{penaltyAmount.toLocaleString('en-IN')} Late Fine <FaInfoCircle />
+                                              </button>
+                                          )}
+                                          <p className="text-3xl font-black text-slate-900 tracking-tighter leading-none mt-0.5">₹{currentTotal.toLocaleString('en-IN')}</p>
+                                          {invoice.concession_remarks && !isShowingBreakdown && <p className="text-[10px] font-black text-amber-700 uppercase tracking-widest mt-1.5 bg-amber-100/50 px-2 py-0.5 rounded text-right border border-amber-200/50 max-w-[150px] truncate" title={invoice.concession_remarks}>{invoice.concession_remarks}</p>}
                                       </>
                                   ) : (
-                                      <p className="text-3xl font-black text-slate-900 tracking-tighter">₹{parseFloat(invoice.amount).toLocaleString('en-IN')}</p>
+                                      <p className="text-3xl font-black text-slate-900 tracking-tighter">₹{currentTotal.toLocaleString('en-IN')}</p>
                                   )}
                               </div>
                           </div>
+
+                          {isShowingBreakdown && (
+                              <div className="bg-white border border-amber-200 rounded-xl p-4 mb-5 text-xs shadow-inner animate-fade-in">
+                                  <div className="flex justify-between items-center border-b border-amber-200 pb-2 mb-3">
+                                      <h5 className="font-black text-amber-800 uppercase tracking-widest">Fee Calculation Breakdown</h5>
+                                      <button onClick={() => toggleBreakdown(invoice.id)} className="text-slate-400 hover:text-red-500 transition-colors text-lg"><FaTimes /></button>
+                                  </div>
+                                  <div className="space-y-2 font-medium text-amber-900 mb-3">
+                                      <div className="flex justify-between items-center">
+                                          <span>Base Tuition Fee</span>
+                                          <span className="font-bold">₹{baseFee.toLocaleString('en-IN')}</span>
+                                      </div>
+                                      {discountAmount > 0 && (
+                                          <div className="flex justify-between items-center text-emerald-600">
+                                              <span>Approved Concession</span>
+                                              <span className="font-bold">- ₹{discountAmount.toLocaleString('en-IN')}</span>
+                                          </div>
+                                      )}
+                                      {penaltyAmount > 0 && (
+                                          <div className="flex justify-between items-center text-red-600">
+                                              <span>Late Fine ({invoice.late_fee_type || 'Flat'} @ ₹{invoice.late_fee_amount} &times; {invoice.penalty_count || 1} {invoice.late_fee_type === 'Recurring' ? 'cycle(s)' : invoice.late_fee_type === 'Daily' ? 'day(s)' : ''})</span>
+                                              <span className="font-bold">+ ₹{penaltyAmount.toLocaleString('en-IN')}</span>
+                                          </div>
+                                      )}
+                                  </div>
+                                  <div className="flex justify-between items-center pt-3 border-t border-amber-200 font-black text-amber-900 text-sm">
+                                      <span>Total Amount Payable</span>
+                                      <span className="text-amber-700 text-lg">₹{currentTotal.toLocaleString('en-IN')}</span>
+                                  </div>
+                                  {invoice.concession_remarks && (
+                                      <div className="mt-3 pt-3 border-t border-amber-200/60">
+                                          <span className="text-[9px] font-black text-amber-700 uppercase tracking-widest block mb-1">Official Remark</span>
+                                          <p className="text-[10px] text-amber-800 font-semibold">{invoice.concession_remarks}</p>
+                                      </div>
+                                  )}
+                              </div>
+                          )}
+
                           <button disabled className="w-full bg-amber-200 text-amber-800 font-black py-4 rounded-xl cursor-not-allowed">
                               {t('payment_under_review_btn')}
                           </button>
                       </div>
-                  ))}
+                  )})}
               </div>
           )}
       </div>
@@ -800,18 +952,44 @@ export default function FeeDetailsPage() {
                                   </tr>
                               </thead>
                               <tbody>
-                                  {paidInvoices.map(invoice => (
+                                  {paidInvoices.map(invoice => {
+                                      const currentTotal = parseFloat(invoice.amount);
+                                      const baseFee = parseFloat(invoice.original_amount || invoice.amount);
+                                      const isLateFeeApplied = invoice.is_late_fee_applied === 1 || invoice.is_late_fee_applied === true;
+                                      
+                                      let penaltyAmount = 0;
+                                      if (isLateFeeApplied) {
+                                          const unit = parseFloat(invoice.late_fee_amount) || 0;
+                                          const cycles = parseInt(invoice.penalty_count) || 1;
+                                          penaltyAmount = unit > 0 ? (unit * cycles) : Math.max(0, currentTotal - baseFee);
+                                      }
+                                      
+                                      const baseAfterConcession = currentTotal - penaltyAmount;
+                                      const discountAmount = Math.max(0, baseFee - baseAfterConcession);
+
+                                      return (
                                       <tr key={invoice.id} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
                                           <td className="p-5 font-bold text-slate-800">{invoice.fee_category}</td>
                                           <td className="p-5">
-                                              {invoice.original_amount && parseFloat(invoice.original_amount) > parseFloat(invoice.amount) ? (
-                                                  <div>
-                                                      <span className="text-[11px] font-bold text-slate-400 line-through block">₹{parseFloat(invoice.original_amount).toLocaleString('en-IN')}</span>
-                                                      <span className="font-black text-emerald-600 text-lg">₹{parseFloat(invoice.amount).toLocaleString('en-IN')}</span>
-                                                      {invoice.concession_remarks && <span className="block text-[9px] font-black text-amber-600 uppercase tracking-widest mt-1 bg-amber-50 px-1.5 py-0.5 rounded w-max border border-amber-100">{invoice.concession_remarks}</span>}
+                                              {discountAmount > 0 || penaltyAmount > 0 ? (
+                                                  <div className="flex flex-col">
+                                                      {discountAmount > 0 ? (
+                                                          <span className="text-[11px] font-bold text-slate-400 line-through">₹{baseFee.toLocaleString('en-IN')}</span>
+                                                      ) : (
+                                                          <span className="text-[10px] font-bold text-slate-400">Base: ₹{baseFee.toLocaleString('en-IN')}</span>
+                                                      )}
+                                                      
+                                                      {penaltyAmount > 0 && (
+                                                          <span className="text-[9px] font-bold text-red-500 bg-red-50 px-1 py-0.5 rounded w-max mt-0.5">
+                                                              + ₹{penaltyAmount.toLocaleString('en-IN')} Fine
+                                                          </span>
+                                                      )}
+                                                      
+                                                      <span className="font-black text-emerald-600 text-lg mt-0.5">₹{currentTotal.toLocaleString('en-IN')}</span>
+                                                      {invoice.concession_remarks && <span className="block text-[9px] font-black text-amber-600 uppercase tracking-widest mt-1 bg-amber-50 px-1.5 py-0.5 rounded w-max border border-amber-100 max-w-[150px] truncate" title={invoice.concession_remarks}>{invoice.concession_remarks}</span>}
                                                   </div>
                                               ) : (
-                                                  <span className="font-black text-emerald-600 text-lg">₹{parseFloat(invoice.amount).toLocaleString('en-IN')}</span>
+                                                  <span className="font-black text-emerald-600 text-lg">₹{currentTotal.toLocaleString('en-IN')}</span>
                                               )}
                                           </td>
                                           <td className="p-5 text-sm font-bold text-slate-500">{new Date(invoice.paid_on).toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'})}</td>
@@ -826,14 +1004,29 @@ export default function FeeDetailsPage() {
                                               </button>
                                           </td>
                                       </tr>
-                                  ))}
+                                  )})}
                               </tbody>
                           </table>
                       </div>
 
                       {/* MOBILE CARD VIEW */}
                       <div className="md:hidden flex flex-col divide-y divide-slate-100">
-                          {paidInvoices.map(invoice => (
+                          {paidInvoices.map(invoice => {
+                              const currentTotal = parseFloat(invoice.amount);
+                              const baseFee = parseFloat(invoice.original_amount || invoice.amount);
+                              const isLateFeeApplied = invoice.is_late_fee_applied === 1 || invoice.is_late_fee_applied === true;
+                              
+                              let penaltyAmount = 0;
+                              if (isLateFeeApplied) {
+                                  const unit = parseFloat(invoice.late_fee_amount) || 0;
+                                  const cycles = parseInt(invoice.penalty_count) || 1;
+                                  penaltyAmount = unit > 0 ? (unit * cycles) : Math.max(0, currentTotal - baseFee);
+                              }
+                              
+                              const baseAfterConcession = currentTotal - penaltyAmount;
+                              const discountAmount = Math.max(0, baseFee - baseAfterConcession);
+
+                              return (
                               <div key={invoice.id} className="p-5 flex flex-col gap-4 hover:bg-slate-50 transition-colors">
                                   <div className="flex justify-between items-start">
                                       <div>
@@ -843,14 +1036,25 @@ export default function FeeDetailsPage() {
                                           </p>
                                       </div>
                                       <div className="text-right">
-                                          {invoice.original_amount && parseFloat(invoice.original_amount) > parseFloat(invoice.amount) ? (
-                                              <>
-                                                  <p className="text-[11px] font-bold text-slate-400 line-through">₹{parseFloat(invoice.original_amount).toLocaleString('en-IN')}</p>
-                                                  <p className="font-black text-emerald-600 text-xl tracking-tighter leading-none mt-0.5">₹{parseFloat(invoice.amount).toLocaleString('en-IN')}</p>
-                                                  {invoice.concession_remarks && <p className="text-[9px] font-black text-amber-600 uppercase tracking-widest mt-1 bg-amber-50 px-1.5 py-0.5 rounded text-right border border-amber-100">{invoice.concession_remarks}</p>}
-                                              </>
+                                          {discountAmount > 0 || penaltyAmount > 0 ? (
+                                              <div className="flex flex-col items-end">
+                                                  {discountAmount > 0 ? (
+                                                      <p className="text-[11px] font-bold text-slate-400 line-through mb-0.5">₹{baseFee.toLocaleString('en-IN')}</p>
+                                                  ) : (
+                                                      <p className="text-[10px] font-bold text-slate-400 mb-0.5">Base: ₹{baseFee.toLocaleString('en-IN')}</p>
+                                                  )}
+                                                  
+                                                  {penaltyAmount > 0 && (
+                                                      <span className="text-[9px] font-bold text-red-500 bg-red-50 px-1 py-0.5 rounded mb-0.5 w-max">
+                                                          + ₹{penaltyAmount.toLocaleString('en-IN')} Fine
+                                                      </span>
+                                                  )}
+                                                  
+                                                  <p className="font-black text-emerald-600 text-xl tracking-tighter leading-none mt-0.5">₹{currentTotal.toLocaleString('en-IN')}</p>
+                                                  {invoice.concession_remarks && <p className="text-[9px] font-black text-amber-600 uppercase tracking-widest mt-1 bg-amber-50 px-1.5 py-0.5 rounded text-right border border-amber-100 max-w-[150px] truncate" title={invoice.concession_remarks}>{invoice.concession_remarks}</p>}
+                                              </div>
                                           ) : (
-                                              <p className="font-black text-emerald-600 text-xl tracking-tighter">₹{parseFloat(invoice.amount).toLocaleString('en-IN')}</p>
+                                              <p className="font-black text-emerald-600 text-xl tracking-tighter">₹{currentTotal.toLocaleString('en-IN')}</p>
                                           )}
                                       </div>
                                   </div>
@@ -863,7 +1067,7 @@ export default function FeeDetailsPage() {
                                       </button>
                                   </div>
                               </div>
-                          ))}
+                          )})}
                       </div>
                   </>
               )}
@@ -923,9 +1127,7 @@ export default function FeeDetailsPage() {
       , document.body)}
 
 
-      {/* ========================================================================= */}
-      {/* PREMIUM GLASSMORPHISM QR / PAYMENT MODAL (FLEXIBLE SELECTION ENABLED)     */}
-      {/* ========================================================================= */}
+      {/* PREMIUM GLASSMORPHISM QR / PAYMENT MODAL */}
       {mounted && selectedInvoices.length >= 0 && isBulkPayment !== null && window.location.hash === '#pay' && createPortal(
           <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-md p-0 sm:p-4">
               
@@ -952,7 +1154,6 @@ export default function FeeDetailsPage() {
                       ) : (
                           <div className="space-y-6 text-center">
                               
-                              {/* DYNAMIC BREAKDOWN: Interactive Checklist for Advance, Standard Card for Single */}
                               {isBulkPayment ? (
                                   <div className="text-left mb-6 animate-fade-in">
                                       <div className="bg-gradient-to-r from-slate-50 to-white p-5 rounded-2xl border border-slate-200 mb-5 flex items-center gap-4 shadow-sm">
@@ -1026,7 +1227,6 @@ export default function FeeDetailsPage() {
                                   )
                               )}
 
-                              {/* PAYMENT ACTIONS */}
                               {selectedInvoices.length === 0 ? (
                                   <div className="mt-4 mb-4 p-6 bg-red-50 border border-red-200 rounded-3xl text-center shadow-inner">
                                       <FaExclamationTriangle className="text-3xl text-red-400 mx-auto mb-2" />
@@ -1116,7 +1316,6 @@ export default function FeeDetailsPage() {
                       )}
                   </div>
 
-                  {/* BOTTOM PAYMENT LOG BUTTON (IF USING OFFLINE / UPI) */}
                   {!paymentSuccess && !hasRazorpay && hasUPI && selectedInvoices.length > 0 && (
                       <div className="p-4 sm:p-6 bg-white border-t border-slate-200/50 shrink-0">
                           <button 
