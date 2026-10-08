@@ -85,15 +85,45 @@ export default function SchoolGalleryAdmin() {
         if (artworks.length >= 50) return alert("Storage limit reached! Please delete older artworks to upload new ones.");
         
         setIsUploading(true);
-        const formData = new FormData();
-        formData.append('school_code', school.code);
-        formData.append('registration_no', regNo);
-        formData.append('title', title);
-        formData.append('category', category);
-        formData.append('photo', selectedFile);
 
         try {
-            const res = await fetch('https://cfac.in/api/gallery', { method: 'POST', body: formData });
+            // 1. UPLOAD IMAGE VIA PHP TUNNEL TO BYPASS FIREWALL
+            const uploadData = new FormData();
+            uploadData.append("file", selectedFile);
+
+            const phpRes = await fetch("https://portal.cfac.in/upload.php", {
+                method: "POST",
+                body: uploadData
+            });
+            
+            const phpText = await phpRes.text();
+            let phpResult;
+            try { 
+                phpResult = JSON.parse(phpText); 
+            } catch(err) { 
+                throw new Error("PHP Tunnel failed: " + phpText.substring(0, 80)); 
+            }
+
+            if (!phpResult.success || !phpResult.url) {
+                throw new Error(phpResult.error || "PHP failed to secure the image.");
+            }
+
+            // 2. SEND LIGHTWEIGHT JSON PAYLOAD TO NODE.JS BACKEND
+            const payload = {
+                school_code: school.code,
+                registration_no: regNo,
+                title: title,
+                category: category,
+                image_url: phpResult.url
+            };
+
+            // 🚀 FIX: Hardcoded the absolute URL to replace API_BASE
+            const res = await fetch('https://cfac.in/api/gallery/json', { 
+                method: 'POST', 
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload) 
+            });
+
             if (res.ok) {
                 alert("Artwork published successfully!");
                 setRegNo(''); setTitle(''); setSelectedFile(null); setPreviewUrl(null);
@@ -101,9 +131,14 @@ export default function SchoolGalleryAdmin() {
                 fetchGallery(school.code);
             } else {
                 const errData = await res.json();
-                alert(errData.error);
+                throw new Error(errData.error || "Server rejected the artwork data.");
             }
-        } catch (err) { alert("Network Error"); } finally { setIsUploading(false); }
+        } catch (err) { 
+            alert("Upload Error: " + err.message); 
+            console.error(err);
+        } finally { 
+            setIsUploading(false); 
+        }
     };
 
     const handleDelete = async (id) => {
