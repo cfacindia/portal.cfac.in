@@ -24,6 +24,7 @@ export default function CenterSchedules() {
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState({
       exam_date: '',
+      date_type: 'estimated', // Added Date Type
       start_time: '10:00',
       end_time: '13:00',
       reschedule_reason: '' 
@@ -49,6 +50,7 @@ export default function CenterSchedules() {
       setActiveSchool(school);
       setFormData({
           exam_date: school.exam_date ? school.exam_date.split('T')[0] : '',
+          date_type: school.date_type || 'estimated', // Set existing or default to estimated
           start_time: school.start_time || '10:00',
           end_time: school.end_time || '13:00',
           reschedule_reason: ''
@@ -69,6 +71,7 @@ export default function CenterSchedules() {
                   school_code: activeSchool.code,
                   exam_session: session,
                   exam_date: formData.exam_date,
+                  date_type: formData.date_type, // Send Date Type to Backend
                   start_time: formData.start_time,
                   end_time: formData.end_time,
                   reschedule_reason: formData.reschedule_reason,
@@ -211,9 +214,20 @@ export default function CenterSchedules() {
                               </td>
                               <td className="px-4 py-4">
                                   {school.schedule_id ? (
-                                      <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                                          <MdEventNote className="text-blue-500 text-base shrink-0" />
-                                          <span className="truncate">{new Date(school.exam_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                                      <div className="flex flex-col gap-1.5">
+                                          <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                                              <MdEventNote className="text-blue-500 text-base shrink-0" />
+                                              <span className="truncate">{new Date(school.exam_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                                          </div>
+                                          {school.date_type === 'estimated' ? (
+                                              <span className="w-max px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest bg-amber-100 text-amber-700 border border-amber-200">
+                                                  Estimated
+                                              </span>
+                                          ) : (
+                                              <span className="w-max px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                                  Final Date
+                                              </span>
+                                          )}
                                       </div>
                                   ) : (
                                       <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold uppercase tracking-widest border border-amber-200">
@@ -273,14 +287,24 @@ export default function CenterSchedules() {
                           <p className="text-xs font-mono font-bold text-blue-600 mt-1">{activeSchool?.code}</p>
                       </div>
 
-                      {/* --- NEW: DISPLAY CURRENT SCHEDULE BEFORE THEY CHANGE IT --- */}
                       {activeSchool?.schedule_id && (
                           <div className="mb-6 p-4 bg-slate-50 border border-slate-200 rounded-xl">
                               <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">Currently Scheduled For</p>
                               <div className="flex items-center justify-between">
-                                  <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                                      <MdEventNote className="text-blue-500 text-lg" />
-                                      {new Date(activeSchool.exam_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                  <div className="flex flex-col gap-1">
+                                      <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                                          <MdEventNote className="text-blue-500 text-lg" />
+                                          {new Date(activeSchool.exam_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                      </div>
+                                      {activeSchool.date_type === 'estimated' ? (
+                                          <span className="w-max px-2 py-0.5 mt-1 rounded text-[9px] font-black uppercase tracking-widest bg-amber-100 text-amber-700 border border-amber-200">
+                                              Estimated
+                                          </span>
+                                      ) : (
+                                          <span className="w-max px-2 py-0.5 mt-1 rounded text-[9px] font-black uppercase tracking-widest bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                              Final Date
+                                          </span>
+                                      )}
                                   </div>
                                   <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
                                       <MdOutlineAccessTime className="text-amber-500 text-lg" />
@@ -303,6 +327,35 @@ export default function CenterSchedules() {
                       )}
 
                       <form id="schedule-form" onSubmit={handleSaveSchedule} className="space-y-6">
+                          
+                          <div className="mb-2">
+                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-3">Date Status <span className="text-red-500">*</span></label>
+                              <div className="flex flex-col gap-3 bg-slate-50 p-4 border border-slate-200 rounded-xl">
+                                  <label className="flex items-center gap-3 text-sm font-bold text-slate-700 cursor-pointer">
+                                      <input 
+                                          type="radio" 
+                                          name="date_type" 
+                                          value="estimated" 
+                                          checked={formData.date_type === 'estimated'} 
+                                          onChange={(e) => setFormData({...formData, date_type: e.target.value})} 
+                                          className="accent-amber-500 w-4 h-4 cursor-pointer" 
+                                      />
+                                      <span className="text-amber-700">Estimated Date</span>
+                                  </label>
+                                  <label className="flex items-center gap-3 text-sm font-bold text-slate-700 cursor-pointer">
+                                      <input 
+                                          type="radio" 
+                                          name="date_type" 
+                                          value="final" 
+                                          checked={formData.date_type === 'final'} 
+                                          onChange={(e) => setFormData({...formData, date_type: e.target.value})} 
+                                          className="accent-emerald-600 w-4 h-4 cursor-pointer" 
+                                      />
+                                      <span className="text-emerald-700">Final Confirmed Date</span>
+                                  </label>
+                              </div>
+                          </div>
+
                           <div>
                               <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">
                                   {activeSchool?.schedule_id ? 'New Exam Date' : 'Exam Date'} <span className="text-red-500">*</span>
@@ -342,7 +395,6 @@ export default function CenterSchedules() {
                               </div>
                           </div>
 
-                          {/* Reason field (Only visible if editing an existing schedule) */}
                           {activeSchool?.schedule_id && (
                               <div>
                                   <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Reason for Reschedule (Required)</label>

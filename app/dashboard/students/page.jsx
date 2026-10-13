@@ -133,57 +133,69 @@ export default function StudentsDashboard() {
   };
 
   const getFilterStreams = () => {
-      if (!filterSchool) return [];
-      const selectedSchool = schools.find(s => s.code === filterSchool);
-      if (!selectedSchool || !selectedSchool.courses_offered) return [];
+      // If a school is selected, use it; otherwise, use all schools
+      const targetSchools = filterSchool ? schools.filter(s => s.code === filterSchool) : schools;
+      let allStreams = new Set();
       
-      let allCourses = [];
-      try {
-          let raw = selectedSchool.courses_offered;
-          while (typeof raw === 'string') {
-              try { raw = JSON.parse(raw); } catch(e) { break; }
-          }
-          if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && item.length === 1)) {
-              let joined = raw.join('');
-              try { raw = JSON.parse(joined); } catch(e) { raw = [joined.replace(/[\[\]"']/g, '')]; }
-          }
-          if (Array.isArray(raw)) {
-              allCourses = raw.filter(c => typeof c === 'string' && c.length > 1);
-          } else if (typeof raw === 'string') {
-              allCourses = [raw];
-          }
-      } catch(e) {}
+      targetSchools.forEach(selectedSchool => {
+          if (!selectedSchool || !selectedSchool.courses_offered) return;
+          let allCourses = [];
+          try {
+              let raw = selectedSchool.courses_offered;
+              while (typeof raw === 'string') {
+                  try { raw = JSON.parse(raw); } catch(e) { break; }
+              }
+              if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && item.length === 1)) {
+                  let joined = raw.join('');
+                  try { raw = JSON.parse(joined); } catch(e) { raw = [joined.replace(/[\[\]"']/g, '')]; }
+              }
+              if (Array.isArray(raw)) {
+                  allCourses = raw.filter(c => typeof c === 'string' && c.length > 1);
+              } else if (typeof raw === 'string') {
+                  allCourses = [raw];
+              }
+          } catch(e) {}
 
-      const streams = allCourses.map(c => c.includes(" - ") ? c.split(" - ")[0] : "General");
-      return [...new Set(streams)];
+          allCourses.forEach(c => {
+              allStreams.add(c.includes(" - ") ? c.split(" - ")[0] : "General");
+          });
+      });
+
+      return [...allStreams];
   };
 
   const getFilterCourses = () => {
-      if (!filterSchool) return [];
-      const selectedSchool = schools.find(s => s.code === filterSchool);
-      if (!selectedSchool || !selectedSchool.courses_offered) return [];
+      // If a school is selected, use it; otherwise, use all schools
+      const targetSchools = filterSchool ? schools.filter(s => s.code === filterSchool) : schools;
+      let finalCourses = new Set();
       
-      let allCourses = [];
-      try {
-          let raw = selectedSchool.courses_offered;
-          while (typeof raw === 'string') {
-              try { raw = JSON.parse(raw); } catch(e) { break; }
-          }
-          if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && item.length === 1)) {
-              let joined = raw.join('');
-              try { raw = JSON.parse(joined); } catch(e) { raw = [joined.replace(/[\[\]"']/g, '')]; }
-          }
-          if (Array.isArray(raw)) {
-              allCourses = raw.filter(c => typeof c === 'string' && c.length > 1);
-          } else if (typeof raw === 'string') {
-              allCourses = [raw];
-          }
-      } catch(e) {}
+      targetSchools.forEach(selectedSchool => {
+          if (!selectedSchool || !selectedSchool.courses_offered) return;
+          let allCourses = [];
+          try {
+              let raw = selectedSchool.courses_offered;
+              while (typeof raw === 'string') {
+                  try { raw = JSON.parse(raw); } catch(e) { break; }
+              }
+              if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && item.length === 1)) {
+                  let joined = raw.join('');
+                  try { raw = JSON.parse(joined); } catch(e) { raw = [joined.replace(/[\[\]"']/g, '')]; }
+              }
+              if (Array.isArray(raw)) {
+                  allCourses = raw.filter(c => typeof c === 'string' && c.length > 1);
+              } else if (typeof raw === 'string') {
+                  allCourses = [raw];
+              }
+          } catch(e) {}
 
-      if (filterStream) {
-          return allCourses.filter(c => c.startsWith(filterStream + " - ")).map(c => c.split(" - ")[1]);
-      }
-      return allCourses.map(c => c.includes(" - ") ? c.split(" - ")[1] : c);
+          if (filterStream) {
+              allCourses.filter(c => c.startsWith(filterStream + " - ")).map(c => c.split(" - ")[1]).forEach(c => finalCourses.add(c));
+          } else {
+              allCourses.map(c => c.includes(" - ") ? c.split(" - ")[1] : c).forEach(c => finalCourses.add(c));
+          }
+      });
+
+      return [...finalCourses];
   };
 
   // --- NEW: SMART IMAGE COMPRESSION ---
@@ -735,8 +747,7 @@ export default function StudentsDashboard() {
               <select 
                   value={filterStream} 
                   onChange={(e) => { setFilterStream(e.target.value); setFilterCourse(''); }}
-                  disabled={!filterSchool}
-                  className="w-full p-3 rounded-xl border border-gray-200 outline-none text-sm font-bold text-gray-700 disabled:opacity-50"
+                  className="w-full p-3 rounded-xl border border-gray-200 outline-none text-sm font-bold text-gray-700"
               >
                   <option value="">All Streams</option>
                   {getFilterStreams().map(st => <option key={st} value={st}>{st}</option>)}
@@ -744,8 +755,7 @@ export default function StudentsDashboard() {
               <select 
                   value={filterCourse} 
                   onChange={(e) => setFilterCourse(e.target.value)}
-                  disabled={!filterSchool}
-                  className="w-full p-3 rounded-xl border border-gray-200 outline-none text-sm font-bold text-gray-700 disabled:opacity-50"
+                  className="w-full p-3 rounded-xl border border-gray-200 outline-none text-sm font-bold text-gray-700"
               >
                   <option value="">All Courses</option>
                   {getFilterCourses().map(c => <option key={c} value={c}>{c}</option>)}

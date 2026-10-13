@@ -4,29 +4,32 @@ import {
   MdSearch, 
   MdClose,
   MdDeleteOutline,
-  MdFolderZip,
   MdUploadFile,
   MdFileDownload,
   MdInsertDriveFile,
   MdSecurity,
   MdPublic,
-  MdCheckCircleOutline // <-- YOU MUST ADD THIS
+  MdCheckCircleOutline,
+  MdLink,
+  MdOpenInNew
 } from 'react-icons/md';
 
 export default function DocumentVault() {
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState('External'); // 'External' or 'Internal'
+  const [activeTab, setActiveTab] = useState('External'); 
   
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadMode, setUploadMode] = useState('file'); // 'file' or 'link'
   
   const [formData, setFormData] = useState({
       title: '',
       description: '',
-      category: 'External' // Default to sharing with schools
+      category: 'External',
+      linkUrl: '' // New state for URL
   });
   const [selectedFile, setSelectedFile] = useState(null);
 
@@ -50,15 +53,19 @@ export default function DocumentVault() {
       setFormData({
           title: '',
           description: '',
-          category: activeTab
+          category: activeTab,
+          linkUrl: ''
       });
       setSelectedFile(null);
+      setUploadMode('file');
       setIsModalOpen(true);
   };
 
   const handleFileUpload = async (e) => {
       e.preventDefault();
-      if (!selectedFile) return alert("Please select a file to upload.");
+      
+      if (uploadMode === 'file' && !selectedFile) return alert("Please select a file to upload.");
+      if (uploadMode === 'link' && !formData.linkUrl) return alert("Please enter a valid URL.");
       
       setSaving(true);
       const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
@@ -67,8 +74,14 @@ export default function DocumentVault() {
       payload.append('title', formData.title);
       payload.append('description', formData.description);
       payload.append('category', formData.category);
+      payload.append('upload_mode', uploadMode);
       payload.append('admin_name', currentUser.name || currentUser.full_name || 'Admin');
-      payload.append('vault_file', selectedFile);
+      
+      if (uploadMode === 'link') {
+          payload.append('link_url', formData.linkUrl);
+      } else {
+          payload.append('vault_file', selectedFile);
+      }
 
       try {
           const res = await fetch('https://cfac.in/api/exam-ops/documents', {
@@ -79,9 +92,9 @@ export default function DocumentVault() {
           if (res.ok) {
               fetchDocuments();
               setIsModalOpen(false);
-              setActiveTab(formData.category); // Switch to the tab where the file was just uploaded
+              setActiveTab(formData.category); 
           } else {
-              alert("Failed to upload document.");
+              alert("Failed to save document record.");
           }
       } catch (err) {
           alert("Network error during upload.");
@@ -91,7 +104,7 @@ export default function DocumentVault() {
   };
 
   const handleDelete = async (id) => {
-      if (!confirm("Are you sure you want to permanently delete this document?")) return;
+      if (!confirm("Are you sure you want to permanently delete this document/link?")) return;
       try {
           const res = await fetch(`https://cfac.in/api/exam-ops/documents/${id}`, { method: 'DELETE' });
           if (res.ok) fetchDocuments();
@@ -100,33 +113,29 @@ export default function DocumentVault() {
       }
   };
 
-  // Filter Logic: Tab -> Search Query
   const displayedDocs = documents.filter(d => {
       if (d.category !== activeTab) return false;
-      const matchesSearch = d.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                            d.description.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesSearch;
+      return d.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+             (d.description && d.description.toLowerCase().includes(searchQuery.toLowerCase()));
   });
 
   return (
     <div className="flex flex-col h-full font-sans animate-fade-in bg-white">
       
-      {/* EDGE-TO-EDGE HEADER */}
       <div className="px-8 py-6 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white shrink-0">
         <div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Document Vault</h1>
-          <p className="text-sm font-medium text-slate-500 mt-1">Securely manage internal records and external files for distribution.</p>
+          <p className="text-sm font-medium text-slate-500 mt-1">Securely manage internal records and external files or links.</p>
         </div>
 
         <button 
             onClick={openUploadModal}
             className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition-colors shadow-sm"
         >
-            <MdUploadFile className="text-lg" /> Upload Document
+            <MdUploadFile className="text-lg" /> Upload / Add Link
         </button>
       </div>
 
-      {/* TAB NAVIGATION BAR */}
       <div className="flex border-b border-slate-200 px-8 bg-white shrink-0 pt-2">
           <button 
               onClick={() => setActiveTab('External')}
@@ -148,7 +157,6 @@ export default function DocumentVault() {
           </button>
       </div>
 
-      {/* EDGE-TO-EDGE TOOLBAR */}
       <div className="px-8 py-3 bg-slate-50 border-b border-slate-200 flex flex-col md:flex-row items-center justify-between gap-6 shrink-0 h-[70px]">
           <div className="relative w-full md:max-w-md">
               <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xl" />
@@ -162,14 +170,13 @@ export default function DocumentVault() {
           </div>
       </div>
 
-      {/* FULL-BLEED DATA TABLE */}
       <div className="flex-1 overflow-y-auto bg-white relative">
           <table className="w-full text-left border-collapse table-fixed">
               <thead className="sticky top-0 z-10 bg-slate-100 shadow-sm border-b border-slate-200">
                   <tr>
-                      <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[45%]">Document Details</th>
-                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[15%]">File Type</th>
-                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[20%]">Uploaded By</th>
+                      <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[45%]">Resource Details</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[15%]">Type</th>
+                      <th className="px-4 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest w-[20%]">Added By</th>
                       <th className="px-8 py-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest text-right w-[20%]">Action</th>
                   </tr>
               </thead>
@@ -180,22 +187,25 @@ export default function DocumentVault() {
                       <tr><td colSpan="4" className="p-12 text-center text-slate-500 font-medium">No documents found in this vault section.</td></tr>
                   ) : (
                       displayedDocs.map((doc) => {
-                          const fileExt = doc.file_name.split('.').pop().toUpperCase();
+                          const isLink = doc.file_path && doc.file_path.startsWith('http');
+                          const fileExt = isLink ? 'LINK' : doc.file_name.split('.').pop().toUpperCase();
+                          const targetUrl = isLink ? doc.file_path : `https://cfac.in${doc.file_path}`;
+
                           return (
                               <tr key={doc.id} className="hover:bg-slate-50/70 transition-colors group">
                                   <td className="px-8 py-4">
                                       <div className="flex items-start gap-4">
-                                          <div className={`w-10 h-10 rounded-lg mt-0.5 flex items-center justify-center shrink-0 border shadow-sm bg-white text-slate-400 border-slate-200`}>
-                                              <MdInsertDriveFile className="text-xl" />
+                                          <div className={`w-10 h-10 rounded-lg mt-0.5 flex items-center justify-center shrink-0 border shadow-sm ${isLink ? 'bg-indigo-50 text-indigo-500 border-indigo-200' : 'bg-white text-slate-400 border-slate-200'}`}>
+                                              {isLink ? <MdLink className="text-xl" /> : <MdInsertDriveFile className="text-xl" />}
                                           </div>
                                           <div className="min-w-0 pr-4">
                                               <p className="font-bold text-slate-900 text-sm truncate" title={doc.title}>{doc.title}</p>
-                                              <p className="text-xs text-slate-500 mt-1 leading-relaxed line-clamp-2" title={doc.description}>{doc.description}</p>
+                                              <p className="text-xs text-slate-500 mt-1 leading-relaxed line-clamp-2" title={doc.description}>{doc.description || 'No description provided.'}</p>
                                           </div>
                                       </div>
                                   </td>
                                   <td className="px-4 py-4">
-                                      <span className="inline-flex items-center px-2 py-1 rounded bg-slate-100 text-slate-600 text-[10px] font-black uppercase tracking-widest border border-slate-200">
+                                      <span className={`inline-flex items-center px-2 py-1 rounded text-[10px] font-black uppercase tracking-widest border ${isLink ? 'bg-indigo-100 text-indigo-700 border-indigo-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
                                           {fileExt}
                                       </span>
                                       <p className="text-[10px] font-medium text-slate-400 mt-1.5 truncate" title={doc.file_name}>{doc.file_name}</p>
@@ -207,19 +217,18 @@ export default function DocumentVault() {
                                   <td className="px-8 py-4 text-right">
                                       <div className="flex items-center justify-end gap-2">
                                           <a 
-                                              href={`https://cfac.in${doc.file_path}`} 
-                                              download
+                                              href={targetUrl} 
+                                              download={!isLink}
                                               target="_blank"
                                               rel="noreferrer"
-                                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-blue-600 hover:text-white hover:border-blue-600 hover:bg-blue-600 transition-all shadow-sm text-xs font-bold"
-                                              title="Download File"
+                                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition-all shadow-sm text-xs font-bold ${isLink ? 'bg-white border-indigo-200 text-indigo-600 hover:text-white hover:border-indigo-600 hover:bg-indigo-600' : 'bg-white border-slate-200 text-blue-600 hover:text-white hover:border-blue-600 hover:bg-blue-600'}`}
                                           >
-                                              <MdFileDownload className="text-base" /> Download
+                                              {isLink ? <><MdOpenInNew className="text-base" /> Open</> : <><MdFileDownload className="text-base" /> Download</>}
                                           </a>
                                           <button 
                                               onClick={() => handleDelete(doc.id)}
                                               className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-300 hover:bg-red-50 transition-all shadow-sm"
-                                              title="Delete Document"
+                                              title="Delete Record"
                                           >
                                               <MdDeleteOutline className="text-lg" />
                                           </button>
@@ -233,7 +242,6 @@ export default function DocumentVault() {
           </table>
       </div>
 
-      {/* UPLOAD MODAL (SLIDE OVER) */}
       {isModalOpen && (
           <div className="fixed inset-0 z-[200] flex justify-end">
               <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setIsModalOpen(false)}></div>
@@ -241,8 +249,8 @@ export default function DocumentVault() {
               <div className="w-full max-w-md bg-white h-full shadow-2xl relative z-10 flex flex-col animate-fade-in border-l border-slate-200">
                   <div className="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0">
                       <div>
-                          <h3 className="text-lg font-black text-slate-900">Upload Document</h3>
-                          <p className="text-xs font-semibold text-slate-500 mt-1">Add files to the operational vault</p>
+                          <h3 className="text-lg font-black text-slate-900">Add Resource</h3>
+                          <p className="text-xs font-semibold text-slate-500 mt-1">Upload files or share external links</p>
                       </div>
                       <button onClick={() => setIsModalOpen(false)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-500 transition-colors shadow-sm">
                           <MdClose className="text-lg" />
@@ -252,7 +260,6 @@ export default function DocumentVault() {
                   <div className="p-6 flex-1 overflow-y-auto">
                       <form id="upload-form" onSubmit={handleFileUpload} className="space-y-6">
                           
-                          {/* Visibility Selection */}
                           <div className="bg-slate-50 p-1.5 rounded-xl border border-slate-200 flex">
                               <button 
                                   type="button"
@@ -270,12 +277,29 @@ export default function DocumentVault() {
                               </button>
                           </div>
 
+                          <div className="bg-slate-100 p-1.5 rounded-xl flex">
+                              <button 
+                                  type="button"
+                                  onClick={() => setUploadMode('file')}
+                                  className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${uploadMode === 'file' ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500 hover:text-slate-700'}`}
+                              >
+                                  Upload File
+                              </button>
+                              <button 
+                                  type="button"
+                                  onClick={() => setUploadMode('link')}
+                                  className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${uploadMode === 'link' ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500 hover:text-slate-700'}`}
+                              >
+                                  Add External Link
+                              </button>
+                          </div>
+
                           <div>
-                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Document Title <span className="text-red-500">*</span></label>
+                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Resource Title <span className="text-red-500">*</span></label>
                               <input 
                                   type="text" 
                                   required
-                                  placeholder="e.g. 2026 Annual Question Paper Set A"
+                                  placeholder="e.g. 2026 Annual Question Paper"
                                   value={formData.title}
                                   onChange={e => setFormData({...formData, title: e.target.value})}
                                   className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors"
@@ -283,41 +307,54 @@ export default function DocumentVault() {
                           </div>
 
                           <div>
-                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Narration / Description <span className="text-red-500">*</span></label>
+                              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Narration / Description</label>
                               <textarea 
                                   rows="3"
-                                  required
                                   value={formData.description}
                                   onChange={e => setFormData({...formData, description: e.target.value})}
-                                  placeholder="Provide details about what this document contains..."
+                                  placeholder="Provide details about what this resource contains..."
                                   className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors resize-none"
                               ></textarea>
                           </div>
                           
-                          <div className={`p-5 rounded-xl border border-dashed flex flex-col items-center justify-center text-center transition-colors ${selectedFile ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-300 hover:bg-blue-50 hover:border-blue-300'}`}>
-                              <input 
-                                  type="file" 
-                                  required
-                                  id="vault_file"
-                                  onChange={e => setSelectedFile(e.target.files[0])}
-                                  className="hidden"
-                              />
-                              <label htmlFor="vault_file" className="cursor-pointer flex flex-col items-center w-full">
-                                  <div className={`w-12 h-12 rounded-full flex items-center justify-center mb-3 ${selectedFile ? 'bg-emerald-100 text-emerald-600' : 'bg-white border border-slate-200 text-slate-400 shadow-sm'}`}>
-                                      {selectedFile ? <MdCheckCircleOutline className="text-2xl" /> : <MdUploadFile className="text-2xl" />}
-                                  </div>
-                                  <span className={`text-sm font-bold ${selectedFile ? 'text-emerald-700' : 'text-blue-600'}`}>
-                                      {selectedFile ? 'File Selected' : 'Click to Browse Files'}
-                                  </span>
-                                  <span className="text-[10px] font-bold text-slate-400 mt-1">Supports PDF, CSV, JPG, PNG, DOCX</span>
-                              </label>
-                              
-                              {selectedFile && (
-                                  <p className="mt-4 px-3 py-1 bg-white border border-emerald-100 rounded text-xs font-mono font-bold text-emerald-800 truncate max-w-[250px]">
-                                      {selectedFile.name}
-                                  </p>
-                              )}
-                          </div>
+                          {uploadMode === 'file' ? (
+                              <div className={`p-5 rounded-xl border border-dashed flex flex-col items-center justify-center text-center transition-colors ${selectedFile ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-300 hover:bg-blue-50 hover:border-blue-300'}`}>
+                                  <input 
+                                      type="file" 
+                                      id="vault_file"
+                                      onChange={e => setSelectedFile(e.target.files[0])}
+                                      className="hidden"
+                                  />
+                                  <label htmlFor="vault_file" className="cursor-pointer flex flex-col items-center w-full">
+                                      <div className={`w-12 h-12 rounded-full flex items-center justify-center mb-3 ${selectedFile ? 'bg-emerald-100 text-emerald-600' : 'bg-white border border-slate-200 text-slate-400 shadow-sm'}`}>
+                                          {selectedFile ? <MdCheckCircleOutline className="text-2xl" /> : <MdUploadFile className="text-2xl" />}
+                                      </div>
+                                      <span className={`text-sm font-bold ${selectedFile ? 'text-emerald-700' : 'text-blue-600'}`}>
+                                          {selectedFile ? 'File Selected' : 'Click to Browse Files'}
+                                      </span>
+                                      <span className="text-[10px] font-bold text-slate-400 mt-1">Supports PDF, CSV, JPG, PNG, DOCX</span>
+                                  </label>
+                                  
+                                  {selectedFile && (
+                                      <p className="mt-4 px-3 py-1 bg-white border border-emerald-100 rounded text-xs font-mono font-bold text-emerald-800 truncate max-w-[250px]">
+                                          {selectedFile.name}
+                                      </p>
+                                  )}
+                              </div>
+                          ) : (
+                              <div>
+                                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Target URL <span className="text-red-500">*</span></label>
+                                  <input 
+                                      type="url" 
+                                      required={uploadMode === 'link'}
+                                      placeholder="https://drive.google.com/..."
+                                      value={formData.linkUrl}
+                                      onChange={e => setFormData({...formData, linkUrl: e.target.value})}
+                                      className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-blue-500 shadow-sm transition-colors"
+                                  />
+                              </div>
+                          )}
+
                       </form>
                   </div>
 
@@ -334,7 +371,7 @@ export default function DocumentVault() {
                           disabled={saving}
                           className="py-3 rounded-xl font-bold text-sm text-white bg-blue-600 hover:bg-blue-700 shadow-md transition-all disabled:opacity-50 flex justify-center items-center gap-2 border border-transparent"
                       >
-                          {saving ? 'Uploading...' : 'Save to Vault'}
+                          {saving ? 'Saving...' : 'Save Resource'}
                       </button>
                   </div>
               </div>

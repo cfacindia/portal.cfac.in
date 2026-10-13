@@ -28,11 +28,12 @@ export default function OperationsTracker() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [toast, setToast] = useState(null);
 
-  // Authentication Mock (Replace with your actual auth context/state later)
+  // Authentication Mock
   const [adminName, setAdminName] = useState("Admin");
   
   // View & UI States
-  const [activeView, setActiveView] = useState('radar'); 
+  const [activeView, setActiveView] = useState('timeline'); 
+  const [dateTab, setDateTab] = useState('estimated'); // <-- NEW: Tab State ('estimated' or 'final')
   const [searchInput, setSearchInput] = useState(''); 
   const [searchQuery, setSearchQuery] = useState(''); 
   const [selectedTaskFilter, setSelectedTaskFilter] = useState('');
@@ -57,7 +58,7 @@ export default function OperationsTracker() {
       setTimeout(() => setToast(null), 3000);
   };
 
-  // 1. Data Fetch Logic (Extracted for reusability)
+  // 1. Data Fetch Logic
   const fetchMasterData = async (isBackgroundSync = false) => {
       if (!isBackgroundSync) setIsLoading(true);
       else setIsSyncing(true);
@@ -72,7 +73,6 @@ export default function OperationsTracker() {
           if (tasksRes.ok) {
               const tasks = await tasksRes.json();
               setGlobalTasks(tasks);
-              // Only set default filter if it hasn't been set yet
               if (tasks.length > 0 && !selectedTaskFilter) setSelectedTaskFilter(tasks[0].task_name);
           }
           if (examinersRes.ok) setExaminers(await examinersRes.json());
@@ -89,18 +89,12 @@ export default function OperationsTracker() {
   };
 
   useEffect(() => {
-      // 1. Safely grab the logged-in user's data from browser storage
       const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
-      
-      // 2. Extract their name, fallback to 'Admin' just in case
       const realName = currentUser.name || currentUser.full_name || 'Admin';
       setAdminName(realName);
-
-      // 3. Fetch the data as usual
       fetchMasterData();
   }, []);
 
-  // Search Debounce Effect
   useEffect(() => {
       const handler = setTimeout(() => {
           setSearchQuery(searchInput);
@@ -108,14 +102,12 @@ export default function OperationsTracker() {
       return () => clearTimeout(handler);
   }, [searchInput]);
 
-  // Body Scroll Lock Effect
   useEffect(() => {
       const isAnyModalOpen = !!(taskModal || taskDetailsModal || schoolTimelineModal);
       document.body.style.overflow = isAnyModalOpen ? 'hidden' : 'unset';
       return () => { document.body.style.overflow = 'unset'; };
   }, [taskModal, taskDetailsModal, schoolTimelineModal]);
 
-  // Optimized Scroll Handler
   const handleScroll = (e) => {
       const { scrollTop, clientHeight, scrollHeight } = e.target;
       if (scrollHeight - scrollTop <= clientHeight + 150) {
@@ -253,10 +245,14 @@ export default function OperationsTracker() {
       );
   }, [schedules, searchQuery]);
 
+  // <-- NEW: Filter by Active Tab (Estimated vs Final) -->
+  const tabFilteredSchedules = useMemo(() => {
+      return filteredSchedules.filter(s => (s.date_type || 'estimated') === dateTab);
+  }, [filteredSchedules, dateTab]);
+
   const groupedSchedules = useMemo(() => {
-      const visibleData = filteredSchedules.slice(0, visibleLimit);
+      const visibleData = tabFilteredSchedules.slice(0, visibleLimit);
       return visibleData.reduce((acc, sch) => {
-          // SAFETY FIX: Handle missing or invalid dates gracefully
           const date = sch.exam_date ? new Date(sch.exam_date) : null;
           const monthYear = (date && !isNaN(date.getTime())) 
               ? date.toLocaleString('default', { month: 'long', year: 'numeric' }) 
@@ -266,7 +262,7 @@ export default function OperationsTracker() {
           acc[monthYear].push(sch);
           return acc;
       }, {});
-  }, [filteredSchedules, visibleLimit]);
+  }, [tabFilteredSchedules, visibleLimit]);
 
   const sortedMonths = Object.keys(groupedSchedules).sort((a, b) => {
       if (a === 'Unscheduled / TBD') return 1;
@@ -283,7 +279,6 @@ export default function OperationsTracker() {
       );
   }
 
-  // Determine relevant schedules for the Radar View based on the selected task filter
   const activeRadarTask = globalTasks.find(t => t.task_name === selectedTaskFilter);
   const relevantSchedulesForRadar = schedules.filter(sch => {
       if (!activeRadarTask) return false;
@@ -293,10 +288,13 @@ export default function OperationsTracker() {
              activeRadarTask.target_school_code === sch.school_code;
   });
 
+  // Calculate counts for the tabs
+  const estimatedCount = filteredSchedules.filter(s => (s.date_type || 'estimated') === 'estimated').length;
+  const finalCount = filteredSchedules.filter(s => s.date_type === 'final').length;
+
   return (
     <div className="flex flex-col h-full font-sans bg-[#f4f7f8] text-slate-800 absolute inset-0">
       
-      {/* Toast Notification System */}
       {toast && (
           <div className={`fixed top-6 left-1/2 -translate-x-1/2 z-[300] px-6 py-3 rounded-full shadow-lg font-bold text-sm animate-in slide-in-from-top-4 fade-in duration-300 ${toast.type === 'error' ? 'bg-red-600 text-white shadow-red-200' : 'bg-emerald-600 text-white shadow-emerald-200'}`}>
               {toast.message}
@@ -311,7 +309,6 @@ export default function OperationsTracker() {
         </div>
         
         <div className="flex items-center gap-2 w-full md:w-auto">
-            {/* NEW: Live Sync Button */}
             <button 
                 onClick={() => fetchMasterData(true)}
                 disabled={isSyncing}
@@ -346,26 +343,43 @@ export default function OperationsTracker() {
         onScroll={activeView === 'timeline' ? handleScroll : undefined}
         ref={scrollContainerRef}
       >
-          {/* ======================================================== */}
           {/* TIMELINE VIEW */}
-          {/* ======================================================== */}
           {activeView === 'timeline' && (
               <div className="max-w-[1400px] mx-auto w-full p-4 md:p-6 pb-[300px] animate-in fade-in duration-300">
                   <div className="space-y-6">
-                      <div className="relative w-full max-w-md">
-                          <MdSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-xl" />
-                          <input 
-                              type="text" 
-                              placeholder="Search centers or codes..." 
-                              value={searchInput}
-                              onChange={(e) => setSearchInput(e.target.value)}
-                              className="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 rounded-xl text-sm font-semibold text-slate-700 outline-none shadow-sm transition-all"
-                          />
+                      
+                      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                          <div className="relative w-full max-w-md">
+                              <MdSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-xl" />
+                              <input 
+                                  type="text" 
+                                  placeholder="Search centers or codes..." 
+                                  value={searchInput}
+                                  onChange={(e) => setSearchInput(e.target.value)}
+                                  className="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 rounded-xl text-sm font-semibold text-slate-700 outline-none shadow-sm transition-all"
+                              />
+                          </div>
+
+                          {/* <-- NEW: Tab Selector --> */}
+                          <div className="flex bg-slate-100 p-1.5 rounded-xl border border-slate-200 shadow-sm">
+                              <button
+                                  onClick={() => setDateTab('estimated')}
+                                  className={`px-5 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-2 ${dateTab === 'estimated' ? 'bg-white text-amber-600 shadow-sm border border-slate-200' : 'text-slate-500 hover:text-slate-700'}`}
+                              >
+                                  Estimated ({estimatedCount})
+                              </button>
+                              <button
+                                  onClick={() => setDateTab('final')}
+                                  className={`px-5 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-2 ${dateTab === 'final' ? 'bg-white text-emerald-600 shadow-sm border border-slate-200' : 'text-slate-500 hover:text-slate-700'}`}
+                              >
+                                  Final Dates ({finalCount})
+                              </button>
+                          </div>
                       </div>
 
-                      {sortedMonths.length === 0 && searchQuery && (
+                      {sortedMonths.length === 0 && (
                           <div className="text-center py-20">
-                              <p className="text-slate-500 font-semibold text-lg">No centers found matching "{searchQuery}".</p>
+                              <p className="text-slate-500 font-semibold text-lg">No centers found in this category.</p>
                           </div>
                       )}
 
@@ -380,18 +394,10 @@ export default function OperationsTracker() {
                               <div className="space-y-3">
                                   {groupedSchedules[month].map((sch) => {
                                       const status = sch.operations_data?.tasks_status || {};
-                                      
-                                      // --- THE FIX: FILTER TASKS FOR THIS SPECIFIC SCHOOL ---
                                       const schoolTasks = globalTasks.filter(task => 
-                                          task.is_global === 1 || 
-                                          task.is_global === true || 
-                                          task.target_school_code === 'ALL' || 
-                                          task.target_school_code === sch.school_code
+                                          task.is_global === 1 || task.is_global === true || task.target_school_code === 'ALL' || task.target_school_code === sch.school_code
                                       );
-
-                                      // Evaluate completions ONLY against this school's custom task list
                                       const completedTasksCount = schoolTasks.filter(task => status[task.task_name]?.completed).length;
-                                      
                                       const assignedEx = examiners.find(e => e.id === sch.assigned_examiner_id);
                                       const isDropdownOpen = openDropdownId === sch.schedule_id;
                                       const isAccordionOpen = expandedTasks[sch.schedule_id];
@@ -408,33 +414,27 @@ export default function OperationsTracker() {
                                                           <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-bold font-mono shrink-0">{sch.school_code}</span>
                                                           {urgent && <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-red-100 text-red-700 text-[11px] font-black uppercase shrink-0 animate-pulse"><MdWarningAmber /> Urgent</span>}
                                                       </div>
-                                                      <p className="text-sm font-semibold text-blue-600 flex items-center gap-1.5">
-                                                          <MdCalendarToday className="text-xs" /> 
-                                                          {sch.exam_date 
-                                                              ? new Date(sch.exam_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
-                                                              : 'Date TBD'}
-                                                      </p>
+                                                      <div className="flex items-center gap-2">
+                                                          <p className={`text-sm font-semibold flex items-center gap-1.5 ${sch.date_type === 'final' ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                                              <MdCalendarToday className="text-xs" /> 
+                                                              {sch.exam_date ? new Date(sch.exam_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Date TBD'}
+                                                          </p>
+                                                      </div>
                                                   </div>
                                                   
                                                   <div className="w-full lg:w-48 flex items-center gap-3 shrink-0">
                                                       <div className="flex-1 bg-slate-100 border border-slate-200 rounded-full h-2.5 overflow-hidden">
-                                                          {/* --- THE FIX: Progress bar based on schoolTasks.length --- */}
                                                           <div className="bg-emerald-500 h-2.5 rounded-full transition-all duration-500" style={{ width: `${(completedTasksCount / (schoolTasks.length || 1)) * 100}%` }}></div>
                                                       </div>
                                                       <span className="text-xs font-black text-slate-500 w-10 text-right">{completedTasksCount}/{schoolTasks.length}</span>
                                                   </div>
 
                                                   <div className="flex items-center gap-3 w-full lg:w-auto shrink-0 relative">
-                                                      
                                                       <div className="relative w-full lg:w-64">
                                                           <button 
                                                               type="button"
                                                               onClick={() => setOpenDropdownId(isDropdownOpen ? null : sch.schedule_id)}
-                                                              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-lg border text-sm font-bold transition-colors ${
-                                                                  assignedEx 
-                                                                  ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100' 
-                                                                  : 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'
-                                                              }`}
+                                                              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-lg border text-sm font-bold transition-colors ${assignedEx ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100' : 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'}`}
                                                           >
                                                               {assignedEx ? (
                                                                   <div className="flex items-center gap-2 truncate">
@@ -482,7 +482,7 @@ export default function OperationsTracker() {
                                                               setNewNote({ text: '', date: getLocalISOString() });
                                                               setSchoolTimelineModal(sch.schedule_id);
                                                           }}
-                                                          className={`p-2 rounded-lg border transition-colors flex items-center justify-center shrink-0 bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20`}
+                                                          className={`p-2 rounded-lg border transition-colors flex items-center justify-center shrink-0 bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-blue-600`}
                                                           title="School Conversations Timeline"
                                                       >
                                                           <MdOutlineAccessTime className="text-lg" />
@@ -491,7 +491,7 @@ export default function OperationsTracker() {
                                                       <button 
                                                           type="button"
                                                           onClick={() => toggleAccordion(sch.schedule_id)}
-                                                          className={`p-2 rounded-lg border transition-colors flex items-center justify-center shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500/20 ${isAccordionOpen ? 'bg-blue-50 border-blue-200 text-blue-600' : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'}`}
+                                                          className={`p-2 rounded-lg border transition-colors flex items-center justify-center shrink-0 ${isAccordionOpen ? 'bg-blue-50 border-blue-200 text-blue-600' : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'}`}
                                                           title="Toggle Tasks"
                                                       >
                                                           <MdOutlineAssignment className="text-lg" />
@@ -501,7 +501,6 @@ export default function OperationsTracker() {
 
                                               {isAccordionOpen && (
                                                   <div className="p-4 md:p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 bg-slate-50 border-t border-slate-100 rounded-b-xl shadow-inner animate-in fade-in slide-in-from-top-1 duration-200">
-                                                      {/* --- THE FIX: Map over schoolTasks, not globalTasks --- */}
                                                       {schoolTasks.map(task => {
                                                           const isChecked = !!status[task.task_name];
                                                           const taskData = status[task.task_name];
@@ -537,7 +536,7 @@ export default function OperationsTracker() {
                           </div>
                       ))}
                       
-                      {visibleLimit < filteredSchedules.length && (
+                      {visibleLimit < tabFilteredSchedules.length && (
                           <div className="text-center py-6 text-sm font-bold text-slate-400 animate-pulse">
                               Scroll to load more centers...
                           </div>
@@ -546,9 +545,7 @@ export default function OperationsTracker() {
               </div>
           )}
 
-          {/* ======================================================== */}
           {/* TASK RADAR VIEW */}
-          {/* ======================================================== */}
           {activeView === 'radar' && (
               <div className="flex flex-col h-full w-full p-3 md:p-4 animate-in fade-in duration-300 max-w-6xl mx-auto">
                   
@@ -576,14 +573,12 @@ export default function OperationsTracker() {
 
                   <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 min-h-0">
                       
-                      {/* Pending Column */}
                       <div className="bg-slate-100 rounded-2xl border border-slate-200 shadow-inner flex flex-col overflow-hidden">
                           <div className="p-4 bg-white border-b-4 border-amber-400 shadow-sm flex items-center justify-between shrink-0 z-10">
                               <h3 className="text-sm font-black text-amber-700 uppercase tracking-widest flex items-center gap-2">
                                   <MdOutlineAccessTime className="text-lg" /> Pending Action
                               </h3>
                               <span className="bg-amber-100 text-amber-800 px-3 py-1 rounded-md text-xs font-black shadow-sm border border-amber-200">
-                                  {/* --- THE FIX: Use relevantSchedulesForRadar instead of all schedules --- */}
                                   {relevantSchedulesForRadar.filter(s => !s.operations_data?.tasks_status?.[selectedTaskFilter]).length}
                               </span>
                           </div>
@@ -612,7 +607,6 @@ export default function OperationsTracker() {
                           </div>
                       </div>
 
-                      {/* Completed Column */}
                       <div className="bg-slate-100 rounded-2xl border border-slate-200 shadow-inner flex flex-col overflow-hidden">
                           <div className="p-4 bg-white border-b-4 border-emerald-400 shadow-sm flex items-center justify-between shrink-0 z-10">
                               <h3 className="text-sm font-black text-emerald-700 uppercase tracking-widest flex items-center gap-2">
@@ -655,16 +649,10 @@ export default function OperationsTracker() {
           )}
       </div>
 
-      {/* ======================================================== */}
-      {/* GLOBAL OVERLAYS */}
-      {/* ======================================================== */}
-      
-      {/* Invisible Overlay for closing Dropdowns */}
       {openDropdownId && (
           <div className="fixed inset-0 z-20" onClick={() => setOpenDropdownId(null)}></div>
       )}
 
-      {/* Task Completion Modal */}
       {taskModal && (
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[200] flex items-center justify-center p-4 animate-in fade-in duration-200">
               <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col border border-slate-200 animate-in zoom-in-95 duration-200">
@@ -708,7 +696,6 @@ export default function OperationsTracker() {
           </div>
       )}
 
-      {/* Task Details Modal */}
       {taskDetailsModal && (
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[200] flex items-center justify-center p-4 animate-in fade-in duration-200">
               <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col border border-slate-200 animate-in zoom-in-95 duration-200">
@@ -756,12 +743,10 @@ export default function OperationsTracker() {
           </div>
       )}
 
-      {/* School Timeline Modal */}
       {schoolTimelineModal && (
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[200] flex flex-col justify-end md:items-center md:justify-center p-0 md:p-4 animate-in fade-in duration-200">
               <div className="bg-white rounded-t-2xl md:rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col border border-slate-200 h-[85vh] md:h-[650px] animate-in slide-in-from-bottom-10 md:zoom-in-95 duration-200">
                   
-                  {/* Modal Header */}
                   <div className="p-4 md:p-5 border-b border-slate-100 bg-slate-50 flex items-center justify-between shrink-0">
                       <div>
                           <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
@@ -774,7 +759,6 @@ export default function OperationsTracker() {
                       <button type="button" onClick={() => setSchoolTimelineModal(null)} className="text-slate-400 hover:text-red-500 transition-colors bg-white p-2 rounded-md border border-slate-200 shadow-sm focus:outline-none focus:ring-2 focus:ring-red-500/20"><MdClose className="text-xl" /></button>
                   </div>
                   
-                  {/* Conversations List */}
                   <div className="flex-1 overflow-y-auto p-4 md:p-5 space-y-4 bg-slate-50/50 custom-scrollbar">
                       {(() => {
                           const sch = schedules.find(s => s.schedule_id === schoolTimelineModal);
@@ -798,7 +782,6 @@ export default function OperationsTracker() {
                       })()}
                   </div>
                   
-                  {/* Add New Note Section */}
                   <div className="p-4 md:p-5 border-t border-slate-200 bg-white shrink-0 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
                       <div className="flex flex-col gap-3">
                           <input 

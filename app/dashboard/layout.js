@@ -491,10 +491,6 @@ export default function DashboardLayout({ children }) {
 
           <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-3 mb-2 mt-6">Examinations</div>
 		  
-		  <a href="/dashboard/annual-exams" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/annual-exams'))}`}>
-             <span className={getIconClasses(isPathActive('/dashboard/annual-exams'))}>📆</span> Annual Exam Ops
-          </a>
-		  
 		  <a href="/dashboard/exam-master" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/exam-master'))}`}>
             <span className={getIconClasses(isPathActive('/dashboard/exam-master'))}>📝</span> Exam Subject Master
           </a>
@@ -517,6 +513,12 @@ export default function DashboardLayout({ children }) {
 		  
           <a href="/dashboard/certificates" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/certificates'))}`}>
              <span className={getIconClasses(isPathActive('/dashboard/certificates'))}>🎓</span> Certificates
+          </a>
+
+          <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-3 mb-2 mt-6">Network & Special Ops</div>
+		  
+          <a href="/dashboard/annual-exams" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/annual-exams'))}`}>
+             <span className={getIconClasses(isPathActive('/dashboard/annual-exams'))}>🗺️</span> Exam & Center Ops
           </a>
 		  
           {/* ========================================================= */}
