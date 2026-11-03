@@ -1,5 +1,10 @@
 "use client";
 import React, { useEffect, useState } from 'react';
+import { 
+    LineChart, Users, UserPlus, Briefcase, Image as ImageIcon, BookOpen, 
+    Book, Pin, Download, Calendar, Wallet, CheckSquare, BarChart3, Settings, 
+    FileText, PieChart, BadgeInfo, Ticket, Award, Trophy, LogOut, School 
+} from 'lucide-react';
 
 export default function SchoolPortalLayout({ children }) {
     const [school, setSchool] = useState(null);
@@ -46,31 +51,6 @@ export default function SchoolPortalLayout({ children }) {
                 localStorage.setItem('cfac_school_admin', JSON.stringify({ ...parsedSchool, features_config: liveFeatures }));
                 setLoading(false);
                 
-                // --- ADDED: SILENT BACKGROUND PRE-FETCH FOR INSTANT ANALYTICS ---
-                fetch(`https://cfac.in/api/invoices/school/${parsedSchool.code}`)
-                    .then(r => r.json())
-                    .then(d => sessionStorage.setItem('cfac_inv_cache', JSON.stringify(d)))
-                    .catch(()=>{});
-            })
-            .catch(err => {
-                setFeatures(parsedSchool.features_config || {});
-                setLoading(false);
-            });fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
-            .then(res => res.json())
-            .then(liveData => {
-                let liveFeatures = {};
-                if (liveData && liveData.features_config) {
-                    try {
-                        liveFeatures = typeof liveData.features_config === 'string' ? JSON.parse(liveData.features_config) : liveData.features_config;
-                    } catch (e) {}
-                } else {
-                    liveFeatures = parsedSchool.features_config || {};
-                }
-                setFeatures(liveFeatures);
-                localStorage.setItem('cfac_school_admin', JSON.stringify({ ...parsedSchool, features_config: liveFeatures }));
-                setLoading(false);
-                
-                // --- ADDED: SILENT BACKGROUND PRE-FETCH FOR INSTANT ANALYTICS ---
                 fetch(`https://cfac.in/api/invoices/school/${parsedSchool.code}`)
                     .then(r => r.json())
                     .then(d => sessionStorage.setItem('cfac_inv_cache', JSON.stringify(d)))
@@ -82,7 +62,6 @@ export default function SchoolPortalLayout({ children }) {
             });
     }, []);
 
-    // Global Mobile Table Auto-Cardizer
     useEffect(() => {
         let timeoutId;
         const enhanceTables = () => {
@@ -135,13 +114,9 @@ export default function SchoolPortalLayout({ children }) {
         setIsMobileMenuOpen(false);
         setIsProfileMenuOpen(false);
         
-        // --- NEW SSO LOGIC ---
         if (path === 'OLYMPIAD_SSO') {
-            // Automatically switch between localhost ports or live domains
             const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
             const targetBaseUrl = isLocal ? 'http://localhost:3000' : 'https://cfac.in';
-            
-            // Send the user to the Olympiad portal with their code attached
             window.location.href = `${targetBaseUrl}/art-olympiad-2026/school?sso_code=${school.code}`;
             return;
         }
@@ -161,44 +136,59 @@ export default function SchoolPortalLayout({ children }) {
     const schoolLogo = school?.logo_url ? `https://cfac.in/api${school.logo_url}` : null;
     const pageTitle = currentPath.split('/').filter(Boolean).pop()?.replace('-', ' ').toUpperCase() || 'DASHBOARD';
 
+    // Added bold strokeWidths and specific vibrant colors for dark backgrounds
     const menuSections = [
-        { title: "Core Hub", items: [{ name: 'Executive Dashboard', icon: '📈', path: '/school-portal', show: true }] },
+        { title: "Core Hub", items: [{ name: 'Executive Dashboard', iconColor: 'text-sky-400', icon: <LineChart className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal', show: true }] },
         { title: "Students & Admissions", showSection: isEnabled('student_registry') || isEnabled('enroll_students'),
-            items: [ { name: 'Student Registry', icon: '🎓', path: '/school-portal/registry', show: isEnabled('student_registry') }, { name: 'Enroll Student', icon: '📝', path: '/school-portal/enroll', show: isEnabled('enroll_students') } ] },
+            items: [ 
+                { name: 'Student Registry', iconColor: 'text-indigo-400', icon: <Users className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/registry', show: isEnabled('student_registry') }, 
+                { name: 'Enroll Student', iconColor: 'text-emerald-400', icon: <UserPlus className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/enroll', show: isEnabled('enroll_students') } 
+            ] 
+        },
         { title: "Academics & Comms", showSection: isEnabled('syllabus') || isEnabled('notice_board') || isEnabled('download_hub') || isEnabled('news_events'),
             items: [ 
-                { name: 'Staff & Teachers', icon: '👨‍🏫', path: '/school-portal/teachers', show: true },
-				{ name: 'Hall of Fame', icon: '🖼️', path: '/school-portal/gallery', show: isEnabled('hall_of_fame') },
-                { name: 'Lesson Plan', icon: '📚', path: '/school-portal/lesson', show: isEnabled('syllabus') },
-				{ name: 'Syllabus', icon: '📖', path: '/school-portal/syllabus', show: features?.academic_syllabus?.enabled === true },
-                { name: 'Notice Board', icon: '📌', path: '/school-portal/notices', show: isEnabled('notice_board') }, 
-                { name: 'Download Hub', icon: '📥', path: '/school-portal/downloads', show: isEnabled('download_hub') }, 
-                { name: 'News & Events', icon: '🗓️', path: '/school-portal/events', show: isEnabled('news_events') } 
+                { name: 'Staff & Teachers', iconColor: 'text-orange-400', icon: <Briefcase className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/teachers', show: true },
+                { name: 'Hall of Fame', iconColor: 'text-pink-400', icon: <ImageIcon className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/gallery', show: isEnabled('hall_of_fame') },
+                { name: 'Lesson Plan', iconColor: 'text-amber-400', icon: <BookOpen className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/lesson', show: isEnabled('syllabus') },
+                { name: 'Syllabus', iconColor: 'text-violet-400', icon: <Book className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/syllabus', show: features?.academic_syllabus?.enabled === true },
+                { name: 'Notice Board', iconColor: 'text-rose-400', icon: <Pin className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/notices', show: isEnabled('notice_board') }, 
+                { name: 'Download Hub', iconColor: 'text-cyan-400', icon: <Download className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/downloads', show: isEnabled('download_hub') }, 
+                { name: 'News & Events', iconColor: 'text-fuchsia-400', icon: <Calendar className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/events', show: isEnabled('news_events') } 
             ] 
         },
         { title: "Fees & Finance", showSection: isEnabled('fee_master') || isEnabled('fee_approvals') || isEnabled('payment_gateway') || features?.fee_approvals?.show_reports !== false,
             items: [ 
-                { name: 'Fee Master Builder', icon: '💰', path: '/school-portal/fee-master', show: isEnabled('fee_master') }, 
-                { name: 'Fee Approvals', icon: '✅', path: '/school-portal/fee-approvals', show: isEnabled('fee_approvals') },
-                { name: 'Fee Analytics', icon: '📊', path: '/school-portal/fee-analytics', show: features?.fee_approvals?.show_reports !== false },
-                { name: 'Fee Gateway Setup', icon: '⚙️', path: '/school-portal/payment-setup', show: isEnabled('payment_gateway') },
-				{ name: 'CFAC Ledger Statement', icon: '📜', path: '/school-portal/financial-statement', show: isEnabled('financial_statement') }
+                { name: 'Fee Master Builder', iconColor: 'text-emerald-500', icon: <Wallet className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/fee-master', show: isEnabled('fee_master') }, 
+                { name: 'Fee Approvals', iconColor: 'text-teal-400', icon: <CheckSquare className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/fee-approvals', show: isEnabled('fee_approvals') },
+                { name: 'Fee Analytics', iconColor: 'text-blue-400', icon: <BarChart3 className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/fee-analytics', show: features?.fee_approvals?.show_reports !== false },
+                { name: 'Fee Gateway Setup', iconColor: 'text-slate-300', icon: <Settings className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/payment-setup', show: isEnabled('payment_gateway') },
+                { name: 'CFAC Ledger', iconColor: 'text-amber-300', icon: <FileText className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/financial-statement', show: isEnabled('financial_statement') }
             ] 
         },
         { title: "Examinations & Docs", showSection: isEnabled('results') || isEnabled('id_cards') || isEnabled('admit_cards') || isEnabled('certificates'),
             items: [ 
-                { name: 'View Results', icon: '📊', path: '/school-portal/results', show: isEnabled('results') }, 
-                { name: 'Generate ID Cards', icon: '🪪', path: '/school-portal/id-cards', show: isEnabled('id_cards') }, 
-                { name: 'Generate Admit Cards', icon: '🎫', path: '/school-portal/admit-cards', show: isEnabled('admit_cards') }, 
-                { name: 'Generate Certificates', icon: '🎓', path: '/school-portal/certificates', show: isEnabled('certificates') } 
+                { name: 'View Results', iconColor: 'text-purple-400', icon: <PieChart className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/results', show: isEnabled('results') }, 
+                { name: 'Generate ID Cards', iconColor: 'text-sky-400', icon: <BadgeInfo className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/id-cards', show: isEnabled('id_cards') }, 
+                { name: 'Generate Admit Cards', iconColor: 'text-orange-400', icon: <Ticket className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/admit-cards', show: isEnabled('admit_cards') }, 
+                { name: 'Generate Certificates', iconColor: 'text-yellow-400', icon: <Award className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/certificates', show: isEnabled('certificates') } 
             ] 
         },
-        // --- ADDED: NATIONAL ART OLYMPIAD SECTION ---
-{ title: "Competitions", showSection: features?.national_art_olympiad?.school_portal === true,
-    items: [ 
-        { name: 'National Art Olympiad', icon: '🏆', path: 'OLYMPIAD_SSO', show: features?.national_art_olympiad?.school_portal === true } 
-    ] 
-}
+        { title: "Competitions", showSection: features?.national_art_olympiad?.school_portal === true,
+            items: [ 
+                { name: 'National Art Olympiad', iconColor: 'text-yellow-500', icon: <Trophy className="w-5 h-5" strokeWidth={2.5} />, path: 'OLYMPIAD_SSO', show: features?.national_art_olympiad?.school_portal === true } 
+            ] 
+        }, 
+        { title: "Premium Integrations", showSection: true,
+            items: [ 
+                { 
+                    name: 'WhatsApp Portal', 
+                    icon: <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>, 
+                    path: '/school-portal/whatsapp', 
+                    show: true,
+                    isHighlight: true 
+                } 
+            ] 
+        }
     ];
 
     return (
@@ -302,7 +292,7 @@ export default function SchoolPortalLayout({ children }) {
                 </div>
                 <div className="flex items-center relative">
                     <button onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)} className="w-10 h-10 rounded-xl border border-slate-200 shadow-sm overflow-hidden bg-slate-100 flex items-center justify-center active:scale-95 transition-transform">
-                        {schoolLogo ? <img src={schoolLogo} className="w-full h-full object-cover" /> : <span className="font-black text-slate-700 text-sm">🏫</span>}
+                        {schoolLogo ? <img src={schoolLogo} className="w-full h-full object-cover" /> : <School className="w-5 h-5 text-slate-500" strokeWidth={2.5} />}
                     </button>
                 </div>
             </div>
@@ -330,8 +320,7 @@ export default function SchoolPortalLayout({ children }) {
                     <p className="text-[11px] font-mono text-blue-400 mt-1 bg-slate-900/50 px-2 py-0.5 rounded inline-block border border-slate-800 shadow-sm">{school?.code}</p>
                 </div>
 
-                {/* The sidebar menu will now scroll perfectly on its own! */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-5 custom-scrollbar pb-10">
+                <div className="flex-1 overflow-y-auto p-4 space-y-5 custom-scrollbar pb-2">
                     {menuSections.map((section, secIdx) => {
                         if (section.showSection === false) return null;
                         return (
@@ -340,12 +329,35 @@ export default function SchoolPortalLayout({ children }) {
                                 <div className="space-y-1">
                                     {section.items.map((item, idx) => {
                                         if (!item.show) return null;
-                                        const isActive = item.path === '/school-portal' ? currentPath === '/school-portal' || currentPath === '/school-portal/' : currentPath.includes(item.path);
+                                        const isActive = item.path === '/school-portal' 
+                                            ? currentPath === '/school-portal' || currentPath === '/school-portal/' 
+                                            : currentPath.includes(item.path);
+
+                                        const activeClass = item.isHighlight 
+                                            ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-900/30 translate-x-1 border border-emerald-500' 
+                                            : 'bg-blue-600 text-white shadow-lg shadow-blue-900/20 translate-x-1 border border-transparent';
+                                            
+                                        const inactiveClass = item.isHighlight
+                                            ? 'text-emerald-400 bg-emerald-900/20 hover:bg-emerald-900/40 hover:text-emerald-300 border border-emerald-900/50 hover:border-emerald-500/50 hover:translate-x-1 shadow-[0_0_15px_rgba(16,185,129,0.05)]'
+                                            : 'text-slate-300 hover:bg-slate-800 hover:text-white hover:translate-x-1 border border-transparent';
+
                                         return (
-                                            <button key={idx} onClick={() => handleNavigation(item.path)} className="block w-full text-left">
-                                                <div className={`flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all duration-200 group ${isActive ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/20 translate-x-1' : 'text-slate-400 hover:bg-slate-800 hover:text-white hover:translate-x-1'}`}>
-                                                    <span className={`text-lg transition-transform duration-200 ${isActive ? 'scale-110 drop-shadow-sm' : 'opacity-70 group-hover:opacity-100 group-hover:scale-110'}`}>{item.icon}</span>
+                                            <button key={idx} onClick={() => handleNavigation(item.path)} className="block w-full text-left mt-1">
+                                                <div className={`flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all duration-200 group ${isActive ? activeClass : inactiveClass}`}>
+                                                    
+                                                    {/* Injects the specific color variable when inactive, ensuring white on active/hover */}
+                                                    <span className={`flex items-center justify-center transition-transform duration-200 ${isActive ? 'scale-110 drop-shadow-sm text-white' : `opacity-90 group-hover:opacity-100 group-hover:scale-110 ${item.isHighlight ? '' : item.iconColor} group-hover:text-white`}`}>
+                                                        {item.icon}
+                                                    </span>
+                                                    
                                                     {item.name}
+                                                    
+                                                    {item.isHighlight && !isActive && (
+                                                        <span className="ml-auto flex h-2 w-2">
+                                                            <span className="animate-ping absolute inline-flex h-2 w-2 rounded-full bg-emerald-400 opacity-75"></span>
+                                                            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </button>
                                         );
@@ -358,7 +370,7 @@ export default function SchoolPortalLayout({ children }) {
 
                 <div className="p-4 border-t border-slate-800">
                     <button onClick={handleLogout} className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl text-sm font-black text-red-400 bg-slate-800/50 hover:bg-red-500 hover:text-white transition-all border border-slate-700/50 shadow-sm">
-                        <span className="text-lg">🚪</span> Secure Logout
+                        <LogOut className="w-5 h-5" strokeWidth={2.5} /> Secure Logout
                     </button>
                 </div>
             </div>
@@ -376,7 +388,7 @@ export default function SchoolPortalLayout({ children }) {
                                 <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{school?.code}</p>
                             </div>
                             <div className="w-10 h-10 rounded-xl border border-slate-100 shadow-inner overflow-hidden bg-slate-50 flex items-center justify-center">
-                                {schoolLogo ? <img src={schoolLogo} className="w-full h-full object-cover" /> : <span className="font-black text-slate-400 text-sm">🏫</span>}
+                                {schoolLogo ? <img src={schoolLogo} className="w-full h-full object-cover" /> : <School className="w-5 h-5 text-slate-500" strokeWidth={2.5} />}
                             </div>
                             <span className="text-[10px] text-slate-400 mr-2 opacity-50">▼</span>
                         </button>
@@ -392,14 +404,13 @@ export default function SchoolPortalLayout({ children }) {
                         </div>
                         <div className="p-3 bg-white">
                             <button onClick={handleLogout} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-black text-red-600 hover:bg-red-50 transition-all">
-                                <span className="text-lg">🚪</span> Terminate Session
+                                <LogOut className="w-5 h-5" strokeWidth={2.5} /> Terminate Session
                             </button>
                         </div>
                     </div>
                 )}
                 
-                {/* The main page content will now scroll perfectly on its own! */}
-                <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-8 relative z-10 custom-scrollbar pb-24 md:pb-8">
+                <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-8 relative z-10 custom-scrollbar pb-6 md:pb-8">
                     <div className={`max-w-[1600px] mx-auto w-full ${pageAnimation}`}>
                         {children}
                     </div>
