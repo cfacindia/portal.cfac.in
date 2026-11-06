@@ -3,7 +3,8 @@ import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { 
   MdSearch, MdCalendarToday, MdOutlineAssignment, MdWarningAmber, 
   MdCheckCircle, MdFilterList, MdOutlineAccessTime,
-  MdKeyboardArrowDown, MdClose, MdRefresh
+  MdKeyboardArrowDown, MdClose, MdRefresh,
+  MdPerson, MdPhone, MdLocationOn // <-- Added missing icons
 } from 'react-icons/md';
 
 // Helper to reliably get local datetime string for input
@@ -33,7 +34,7 @@ export default function OperationsTracker() {
   
   // View & UI States
   const [activeView, setActiveView] = useState('timeline'); 
-  const [dateTab, setDateTab] = useState('estimated'); // <-- NEW: Tab State ('estimated' or 'final')
+  const [dateTab, setDateTab] = useState('estimated'); // Tab State ('estimated' or 'final')
   const [searchInput, setSearchInput] = useState(''); 
   const [searchQuery, setSearchQuery] = useState(''); 
   const [selectedTaskFilter, setSelectedTaskFilter] = useState('');
@@ -245,10 +246,13 @@ export default function OperationsTracker() {
       );
   }, [schedules, searchQuery]);
 
-  // <-- NEW: Filter by Active Tab (Estimated vs Final) -->
+  // Tab Filtering (Case-insensitive)
   const tabFilteredSchedules = useMemo(() => {
-      return filteredSchedules.filter(s => (s.date_type || 'estimated') === dateTab);
+    return filteredSchedules.filter(s => (s.date_type || 'estimated').toLowerCase() === dateTab.toLowerCase());
   }, [filteredSchedules, dateTab]);
+
+  const estimatedCount = filteredSchedules.filter(s => (s.date_type || 'estimated').toLowerCase() === 'estimated').length;
+  const finalCount = filteredSchedules.filter(s => s.date_type?.toLowerCase() === 'final').length;
 
   const groupedSchedules = useMemo(() => {
       const visibleData = tabFilteredSchedules.slice(0, visibleLimit);
@@ -287,10 +291,6 @@ export default function OperationsTracker() {
              activeRadarTask.target_school_code === 'ALL' || 
              activeRadarTask.target_school_code === sch.school_code;
   });
-
-  // Calculate counts for the tabs
-  const estimatedCount = filteredSchedules.filter(s => (s.date_type || 'estimated') === 'estimated').length;
-  const finalCount = filteredSchedules.filter(s => s.date_type === 'final').length;
 
   return (
     <div className="flex flex-col h-full font-sans bg-[#f4f7f8] text-slate-800 absolute inset-0">
@@ -360,7 +360,6 @@ export default function OperationsTracker() {
                               />
                           </div>
 
-                          {/* <-- NEW: Tab Selector --> */}
                           <div className="flex bg-slate-100 p-1.5 rounded-xl border border-slate-200 shadow-sm">
                               <button
                                   onClick={() => setDateTab('estimated')}
@@ -408,6 +407,7 @@ export default function OperationsTracker() {
                                               
                                               <div className={`flex flex-col lg:flex-row items-start lg:items-center justify-between p-4 md:p-5 gap-4 relative rounded-xl ${urgent ? 'bg-red-50/20' : ''}`}>
                                                   
+                                                  {/* School Info Block */}
                                                   <div className="flex-1 min-w-0">
                                                       <div className="flex items-center gap-3 mb-1.5">
                                                           <h3 className="text-base font-bold text-slate-900 truncate">{sch.school_name}</h3>
@@ -415,13 +415,39 @@ export default function OperationsTracker() {
                                                           {urgent && <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-red-100 text-red-700 text-[11px] font-black uppercase shrink-0 animate-pulse"><MdWarningAmber /> Urgent</span>}
                                                       </div>
                                                       <div className="flex items-center gap-2">
-                                                          <p className={`text-sm font-semibold flex items-center gap-1.5 ${sch.date_type === 'final' ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                                          {/* Date color case-insensitivity fix */}
+                                                          <p className={`text-sm font-semibold flex items-center gap-1.5 ${sch.date_type?.toLowerCase() === 'final' ? 'text-emerald-600' : 'text-amber-600'}`}>
                                                               <MdCalendarToday className="text-xs" /> 
                                                               {sch.exam_date ? new Date(sch.exam_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Date TBD'}
                                                           </p>
                                                       </div>
-                                                  </div>
+
+                                                      {/* NEW: Compact School Info Row */}
+<div className="flex items-center gap-4 mt-2 text-[11px] font-semibold text-slate-500 truncate">
+    {sch.principal_name && sch.principal_name.trim() !== '' && (
+        <span className="flex items-center gap-1.5 truncate" title={sch.principal_name}>
+            <MdPerson className="text-slate-400 text-sm shrink-0"/> 
+            <span className="truncate">{sch.principal_name}</span>
+        </span>
+    )}
+    
+    {sch.contact_phone && sch.contact_phone.trim() !== '' && (
+        <span className="flex items-center gap-1.5 shrink-0" title={sch.contact_phone}>
+            <MdPhone className="text-slate-400 text-sm shrink-0"/> 
+            <span>{sch.contact_phone}</span>
+        </span>
+    )}
+    
+    {(sch.city || sch.state) && (
+        <span className="flex items-center gap-1.5 truncate" title={[sch.city, sch.state].filter(Boolean).join(', ')}>
+            <MdLocationOn className="text-slate-400 text-sm shrink-0"/> 
+            <span className="truncate">{[sch.city, sch.state].filter(Boolean).join(', ')}</span>
+        </span>
+    )}
+</div>
+</div> {/* <--- THIS CLOSING DIV WAS MISSING */}
                                                   
+                                                  {/* Progress Bar Block */}
                                                   <div className="w-full lg:w-48 flex items-center gap-3 shrink-0">
                                                       <div className="flex-1 bg-slate-100 border border-slate-200 rounded-full h-2.5 overflow-hidden">
                                                           <div className="bg-emerald-500 h-2.5 rounded-full transition-all duration-500" style={{ width: `${(completedTasksCount / (schoolTasks.length || 1)) * 100}%` }}></div>
@@ -429,6 +455,7 @@ export default function OperationsTracker() {
                                                       <span className="text-xs font-black text-slate-500 w-10 text-right">{completedTasksCount}/{schoolTasks.length}</span>
                                                   </div>
 
+                                                  {/* Action Buttons Block */}
                                                   <div className="flex items-center gap-3 w-full lg:w-auto shrink-0 relative">
                                                       <div className="relative w-full lg:w-64">
                                                           <button 
@@ -499,6 +526,7 @@ export default function OperationsTracker() {
                                                   </div>
                                               </div>
 
+                                              {/* Tasks Accordion */}
                                               {isAccordionOpen && (
                                                   <div className="p-4 md:p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 bg-slate-50 border-t border-slate-100 rounded-b-xl shadow-inner animate-in fade-in slide-in-from-top-1 duration-200">
                                                       {schoolTasks.map(task => {
@@ -528,7 +556,6 @@ export default function OperationsTracker() {
                                                       })}
                                                   </div>
                                               )}
-
                                           </div>
                                       );
                                   })}
@@ -573,6 +600,7 @@ export default function OperationsTracker() {
 
                   <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 min-h-0">
                       
+                      {/* Pending Tasks Panel */}
                       <div className="bg-slate-100 rounded-2xl border border-slate-200 shadow-inner flex flex-col overflow-hidden">
                           <div className="p-4 bg-white border-b-4 border-amber-400 shadow-sm flex items-center justify-between shrink-0 z-10">
                               <h3 className="text-sm font-black text-amber-700 uppercase tracking-widest flex items-center gap-2">
@@ -607,6 +635,7 @@ export default function OperationsTracker() {
                           </div>
                       </div>
 
+                      {/* Completed Tasks Panel */}
                       <div className="bg-slate-100 rounded-2xl border border-slate-200 shadow-inner flex flex-col overflow-hidden">
                           <div className="p-4 bg-white border-b-4 border-emerald-400 shadow-sm flex items-center justify-between shrink-0 z-10">
                               <h3 className="text-sm font-black text-emerald-700 uppercase tracking-widest flex items-center gap-2">
@@ -653,6 +682,7 @@ export default function OperationsTracker() {
           <div className="fixed inset-0 z-20" onClick={() => setOpenDropdownId(null)}></div>
       )}
 
+      {/* MODALS */}
       {taskModal && (
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[200] flex items-center justify-center p-4 animate-in fade-in duration-200">
               <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col border border-slate-200 animate-in zoom-in-95 duration-200">

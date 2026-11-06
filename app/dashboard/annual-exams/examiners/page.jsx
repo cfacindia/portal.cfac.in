@@ -121,11 +121,86 @@ export default function ExaminerRoster() {
   const updateQualification = (id, field, value) => setQualifications(qualifications.map(q => q.id === id ? { ...q, [field]: value } : q));
   const removeQualification = (id) => setQualifications(qualifications.filter(q => q.id !== id));
 
+  // --- NEW: SMART IMAGE COMPRESSION ---
+  const compressImage = (file) => {
+      return new Promise((resolve) => {
+          if (!file || !file.type || !file.type.startsWith('image/')) return resolve(file);
+          const timeout = setTimeout(() => resolve(file), 5000);
+          try {
+              const reader = new FileReader();
+              reader.onerror = () => { clearTimeout(timeout); resolve(file); };
+              reader.onload = (event) => {
+                  const img = new Image();
+                  img.onerror = () => { clearTimeout(timeout); resolve(file); };
+                  img.onload = () => {
+                      try {
+                          const canvas = document.createElement('canvas');
+                          const MAX_WIDTH = 800; 
+                          let scaleSize = MAX_WIDTH / img.width;
+                          if (scaleSize > 1) scaleSize = 1; 
+                          canvas.width = img.width * scaleSize;
+                          canvas.height = img.height * scaleSize;
+                          const ctx = canvas.getContext('2d');
+                          if (!ctx) throw new Error("Canvas context failed");
+                          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                          canvas.toBlob((blob) => {
+                              clearTimeout(timeout);
+                              if (blob) {
+                                  const safeName = (file.name || 'photo.jpg').replace(/\.[^/.]+$/, ".jpg");
+                                  resolve(new File([blob], safeName, { type: 'image/jpeg', lastModified: Date.now() }));
+                              } else {
+                                  resolve(file);
+                              }
+                          }, 'image/jpeg', 0.8); 
+                      } catch (err) { clearTimeout(timeout); resolve(file); }
+                  };
+                  img.src = event.target.result;
+              };
+              reader.readAsDataURL(file);
+          } catch (err) { clearTimeout(timeout); resolve(file); }
+      });
+  };
+
+  // --- NEW: DIRECT PHP FILE UPLOADER (Bypasses Firewall) ---
+  const uploadFileViaPHP = async (file) => {
+      if (!file) return null;
+      const uploadData = new FormData();
+      uploadData.append('file', file);
+      try {
+          const res = await fetch('https://portal.cfac.in/upload.php', {
+              method: 'POST',
+              body: uploadData
+          });
+          const data = await res.json();
+          if (data.success) return data.url; 
+          console.error("PHP Upload Error:", data.error);
+          return null;
+      } catch (err) {
+          console.error("Network error during PHP upload:", err);
+          return null;
+      }
+  };
+
+  // --- PERFECTED EDIT & UPLOAD LOGIC ---
   const handleSaveExaminer = async (e) => {
       e.preventDefault();
       setSaving(true);
       
       try {
+          // 1. Upload files first using the lightweight PHP handler
+          let uploadedPhotoUrl = null;
+          let uploadedIdDocUrl = null;
+
+          if (files.photo) {
+              const compressedPhoto = await compressImage(files.photo);
+              uploadedPhotoUrl = await uploadFileViaPHP(compressedPhoto);
+          }
+          if (files.id_doc) {
+              const compressedDoc = await compressImage(files.id_doc);
+              uploadedIdDocUrl = await uploadFileViaPHP(compressedDoc);
+          }
+
+          // 2. Build the payload
           const formDataToSend = new FormData();
           formDataToSend.append('id', formData.id || ''); 
           formDataToSend.append('full_name', formData.full_name);
@@ -138,8 +213,9 @@ export default function ExaminerRoster() {
           formDataToSend.append('remarks', formData.remarks);
           formDataToSend.append('qualifications', JSON.stringify(qualifications));
 
-          if (files.photo) formDataToSend.append('photo', files.photo);
-          if (files.id_doc) formDataToSend.append('id_doc', files.id_doc);
+          // 3. Append the returned PHP URLs instead of the raw files to bypass the freeze
+          if (uploadedPhotoUrl) formDataToSend.append('photo_url', uploadedPhotoUrl);
+          if (uploadedIdDocUrl) formDataToSend.append('id_document_url', uploadedIdDocUrl);
 
           const res = await fetch(`https://cfac.in/api/exam-ops/examiners`, {
               method: 'POST',
@@ -157,9 +233,46 @@ export default function ExaminerRoster() {
           
       } catch (err) {
           console.error("Save Error:", err);
-          alert(`Error: ${err.message}`);
+          alert(`System Error: ${err.message}. Could not process files or connect to server.`);
       } finally {
           setSaving(false);
+      }
+  };
+  
+  // --- EXAMINER STATUS & DELETE LOGIC ---
+  const handleToggleStatus = async (examiner) => {
+      const newStatus = examiner.status === 'Active' ? 'Inactive' : 'Active';
+      if (!window.confirm(`Are you sure you want to change ${examiner.full_name}'s status to ${newStatus}?`)) return;
+
+      try {
+          const res = await fetch(`https://cfac.in/api/exam-ops/examiners/${examiner.id}/status`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: newStatus })
+          });
+          if (res.ok) {
+              setExaminers(prev => prev.map(ex => ex.id === examiner.id ? { ...ex, status: newStatus } : ex));
+          } else {
+              alert("Failed to update status on the server.");
+          }
+      } catch (err) {
+          alert("Network error while updating status.");
+      }
+  };
+
+  const handleDeleteExaminer = async (id, name) => {
+      if (!window.confirm(`WARNING: Are you sure you want to permanently delete ${name}? This will remove all their duty allocations and cannot be undone.`)) return;
+      
+      try {
+          const res = await fetch(`https://cfac.in/api/exam-ops/examiners/${id}`, { method: 'DELETE' });
+          if (res.ok) {
+              alert("Examiner permanently deleted.");
+              fetchExaminers();
+          } else {
+              alert("Failed to delete examiner.");
+          }
+      } catch (err) {
+          alert("Network error while deleting.");
       }
   };
 
@@ -288,20 +401,23 @@ export default function ExaminerRoster() {
                       filteredExaminers.map((examiner) => (
                           <tr 
                               key={examiner.id} 
-                              className="hover:bg-slate-50/70 transition-colors group cursor-pointer" 
+                              className={`transition-colors group cursor-pointer ${examiner.status === 'Inactive' ? 'bg-red-50/40 opacity-75 hover:bg-red-50/70' : 'hover:bg-slate-50/70'}`} 
                               onClick={() => router.push(`/dashboard/annual-exams/examiners/${examiner.id}`)}
                           >
                               <td className="px-8 py-4 truncate">
                                   <div className="flex items-center gap-4">
-                                      <div className="w-10 h-10 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0 overflow-hidden">
+                                      <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 overflow-hidden border ${examiner.status === 'Inactive' ? 'bg-red-100 border-red-200 text-red-600' : 'bg-indigo-50 border-indigo-100 text-indigo-600'}`}>
                                           {examiner.photo_url ? (
-                                              <img src={examiner.photo_url.startsWith('http') ? examiner.photo_url : `https://cfac.in/api${examiner.photo_url}`} alt="Profile" className="w-full h-full object-cover" />
+                                              <img src={examiner.photo_url.startsWith('http') ? examiner.photo_url : `https://cfac.in/api${examiner.photo_url}`} alt="Profile" className={`w-full h-full object-cover ${examiner.status === 'Inactive' ? 'grayscale' : ''}`} />
                                           ) : (
                                               <MdOutlineSupervisorAccount className="text-xl" />
                                           )}
                                       </div>
                                       <div className="truncate">
-                                          <p className="font-bold text-slate-900 text-sm truncate" title={examiner.full_name}>{examiner.full_name}</p>
+                                          <p className="font-bold text-slate-900 text-sm truncate flex items-center gap-2" title={examiner.full_name}>
+                                              {examiner.full_name}
+                                              {examiner.status === 'Inactive' && <span className="bg-red-100 text-red-700 text-[9px] px-1.5 py-0.5 rounded font-black uppercase tracking-wider border border-red-200">Suspended</span>}
+                                          </p>
                                           <p className="text-[10px] font-bold text-slate-500 mt-0.5 tracking-wide truncate" title={displayQualificationsFlat(examiner.qualifications)}>
                                               {displayQualificationsFlat(examiner.qualifications)}
                                           </p>
@@ -318,20 +434,19 @@ export default function ExaminerRoster() {
                                   </span>
                               </td>
                               
-                              {/* --- UPDATED 3-WAY HONORARIUM LOGIC --- */}
                               <td className="px-4 py-4 text-right">
-    {(!examiner.duty_count || examiner.duty_count === 0) ? (
-        <span className="text-xs font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded border border-slate-200">No Duties</span>
-    ) : examiner.unpaid_count > 0 ? (
-        examiner.pending_dues > 0 ? (
-            <span className="text-sm font-black text-red-600">₹{examiner.pending_dues}</span>
-        ) : (
-            <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2 py-1 rounded border border-amber-200">Pending Setup</span>
-        )
-    ) : (
-        <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded border border-emerald-100">Cleared</span>
-    )}
-</td>
+                                  {(!examiner.duty_count || examiner.duty_count === 0) ? (
+                                      <span className="text-xs font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded border border-slate-200">No Duties</span>
+                                  ) : examiner.unpaid_count > 0 ? (
+                                      examiner.pending_dues > 0 ? (
+                                          <span className="text-sm font-black text-red-600">₹{examiner.pending_dues}</span>
+                                      ) : (
+                                          <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2 py-1 rounded border border-amber-200">Pending Setup</span>
+                                      )
+                                  ) : (
+                                      <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded border border-emerald-100">Cleared</span>
+                                  )}
+                              </td>
 
                               <td className="px-8 py-4 text-right">
                                   <div className="flex items-center justify-end gap-2">
@@ -344,7 +459,7 @@ export default function ExaminerRoster() {
                                           <MdWorkspacePremium className="text-base" />
                                       </button>
                                       
-                                      {/* --- NEW TIMELINE BUTTON --- */}
+                                      {/* Timeline Button */}
                                       <button 
                                           onClick={(e) => { 
                                               e.stopPropagation(); 
@@ -357,6 +472,15 @@ export default function ExaminerRoster() {
                                           <MdOutlineAccessTime className="text-lg" />
                                       </button>
 
+                                      {/* Toggle Status Button (Suspend/Reactivate) */}
+                                      <button 
+                                          onClick={(e) => { e.stopPropagation(); handleToggleStatus(examiner); }}
+                                          className={`p-1.5 rounded-lg border transition-all shadow-sm flex items-center justify-center ${examiner.status === 'Active' ? 'bg-white border-slate-200 text-amber-600 hover:bg-amber-50 hover:border-amber-300' : 'bg-emerald-50 border-emerald-200 text-emerald-600 hover:bg-emerald-100 hover:border-emerald-300'}`}
+                                          title={examiner.status === 'Active' ? 'Suspend Examiner' : 'Reactivate Examiner'}
+                                      >
+                                          {examiner.status === 'Active' ? '⏸️' : '▶️'}
+                                      </button>
+
                                       {/* Edit Button */}
                                       <button 
                                           onClick={(e) => { e.stopPropagation(); openForm(examiner); }}
@@ -364,6 +488,15 @@ export default function ExaminerRoster() {
                                           title="Edit Details"
                                       >
                                           <MdEdit className="text-lg" />
+                                      </button>
+
+                                      {/* Delete Button */}
+                                      <button 
+                                          onClick={(e) => { e.stopPropagation(); handleDeleteExaminer(examiner.id, examiner.full_name); }}
+                                          className="p-1.5 rounded-lg bg-white border border-slate-200 text-red-500 hover:text-white hover:bg-red-500 hover:border-red-600 transition-all shadow-sm"
+                                          title="Delete Permanently"
+                                      >
+                                          <MdDeleteOutline className="text-lg" />
                                       </button>
                                   </div>
                               </td>
