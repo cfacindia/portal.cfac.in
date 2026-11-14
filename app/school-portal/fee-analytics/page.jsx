@@ -5,7 +5,7 @@ import {
     FaClipboardList, FaEdit, FaEye, FaLock, FaTrashAlt, FaPaperclip, FaSave, 
     FaExclamationCircle, FaStar, FaMoneyBillWave, FaInfoCircle,
     FaChartBar, FaSearch, FaFileExcel, FaFilePdf, FaGraduationCap, FaFileInvoice, FaEnvelope,
-    FaWhatsapp, FaTimes 
+    FaWhatsapp, FaTimes, FaHourglassHalf, FaExclamationTriangle
 } from 'react-icons/fa';
 
 export default function SchoolFeeAnalytics() {
@@ -58,29 +58,177 @@ export default function SchoolFeeAnalytics() {
       isOpen: false,
       student: null,
       phone: '',
-      dueAmount: 0,
+      messageType: 'fee',
       customMessage: '',
+      loadingInvoices: false,
+      feeBreakdown: { totalAmount: 0, baseAmount: 0, accruedLateFine: 0, potentialLateFine: 0, hasOverdue: false, nearestDueDate: '', overdueMonths: [], pendingCount: 0, pendingInvoices: [] },
       copied: false
   });
 
-  const handleOpenWhatsAppModal = (student) => {
-      const phone = (student.phone || student.contact_number || student.mobile || student.guardian_phone || '').replace(/\D/g, '');
-      const due = student.totalPending || 0;
-      const schoolName = school?.name || 'Our Institute';
-      const studentName = student.name || 'Student';
-      const regNo = student.reg_no || student.registration_no || '';
-      const course = student.course || '';
+  const calculateFeeDetails = (studentInvoices) => {
+      const pending = (studentInvoices || []).filter(i => i.status === 'Pending');
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
 
-      const msg = `Dear Parent, greetings from ${schoolName}.\n\nThis is a gentle reminder that the academic fee dues amounting to ₹${due.toLocaleString('en-IN')} for ${studentName}${regNo ? ` (Reg: ${regNo})` : ''} - Course: ${course} are currently pending.\n\nKindly clear the dues at your earliest convenience to maintain an uninterrupted student record.\n\nThank you,\n${schoolName}`;
+      let totalAmount = 0;
+      let baseAmount = 0;
+      let accruedLateFine = 0;
+      let potentialLateFine = 0;
+      let hasOverdue = false;
+      let nearestDueDate = '';
+      const overdueMonths = [];
+
+      pending.forEach(inv => {
+          const currentTotal = parseFloat(inv.amount) || 0;
+          const originalAmt = inv.original_amount ? parseFloat(inv.original_amount) : null;
+          totalAmount += currentTotal;
+
+          const isLateFeeApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true || inv.is_late_fee_applied === '1';
+          const penaltyUnit = parseFloat(inv.late_fee_amount) || 0;
+          const penaltyCycles = parseInt(inv.penalty_count) || 1;
+          
+          let invPenalty = 0;
+          if (isLateFeeApplied) {
+              if (originalAmt !== null && currentTotal > originalAmt) {
+                  invPenalty = currentTotal - originalAmt;
+              } else {
+                  invPenalty = penaltyUnit * penaltyCycles;
+              }
+              accruedLateFine += invPenalty;
+              baseAmount += (originalAmt !== null ? originalAmt : (currentTotal - invPenalty));
+          } else {
+              baseAmount += (originalAmt !== null ? originalAmt : currentTotal);
+              if (penaltyUnit > 0) {
+                  potentialLateFine += penaltyUnit;
+              }
+          }
+
+          if (inv.due_date) {
+              const dueDate = new Date(inv.due_date);
+              dueDate.setHours(0, 0, 0, 0);
+              if (today > dueDate) {
+                  hasOverdue = true;
+                  overdueMonths.push(inv.fee_category);
+              }
+              if (!nearestDueDate || dueDate < new Date(nearestDueDate)) {
+                  nearestDueDate = inv.due_date;
+              }
+          }
+      });
+
+      return {
+          totalAmount,
+          baseAmount: Math.max(0, totalAmount - accruedLateFine),
+          accruedLateFine,
+          potentialLateFine,
+          hasOverdue,
+          nearestDueDate,
+          overdueMonths,
+          pendingCount: pending.length,
+          pendingInvoices: pending
+      };
+  };
+
+  const buildSmartMessage = (type, student, feeData) => {
+      const schoolName = school?.name || 'Our Institute';
+      const studentName = student?.name || 'Student';
+      const regNo = student?.reg_no || student?.registration_no || '';
+      const course = student?.course || student?.class_grade || 'General';
+
+      if (type === 'fee') {
+          if (!feeData || feeData.pendingCount === 0) {
+              return `Dear Parent,\n\nGreetings from ${schoolName}.\n\nThis is to inform you that all fee records for ${studentName}${regNo ? ` (${regNo})` : ''} - Course: ${course} are up-to-date with zero pending dues.\n\nThank you for your timely payments!\n\nWarm regards,\n${schoolName}`;
+          }
+
+          const pendingMonths = feeData.pendingInvoices.map(i => i.fee_category).join(', ');
+          let fineText = '';
+
+          if (feeData.accruedLateFine > 0 && feeData.potentialLateFine > 0) {
+              fineText = `\n⚠️ Late Fine Incurred: ₹${feeData.accruedLateFine.toLocaleString('en-IN')} (Already included in total amount).\n⏳ Additional Notice: Overdue dues will attract further late fine of ₹${feeData.potentialLateFine.toLocaleString('en-IN')} if not cleared immediately.`;
+          } else if (feeData.accruedLateFine > 0) {
+              fineText = `\n⚠️ Late Fine Incurred: ₹${feeData.accruedLateFine.toLocaleString('en-IN')} (Already included in total payable amount).`;
+          } else if (feeData.hasOverdue && feeData.potentialLateFine > 0) {
+              fineText = `\n⏳ Overdue Alert: Payment is overdue! A late fine of ₹${feeData.potentialLateFine.toLocaleString('en-IN')} will apply if not cleared immediately.`;
+          } else if (feeData.nearestDueDate) {
+              const formattedDate = new Date(feeData.nearestDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+              fineText = `\n📅 Due Date: Please clear on or before ${formattedDate} to avoid late fines.`;
+          }
+
+          return `Dear Parent,\n\nGreetings from ${schoolName}.\n\nThis is an official fee payment reminder for ${studentName}${regNo ? ` (${regNo})` : ''} - Course: ${course}.\n\n📌 Pending Months (${feeData.pendingCount}): ${pendingMonths}\n💵 Total Payable Amount: ₹${feeData.totalAmount.toLocaleString('en-IN')}${fineText}\n\nKindly clear the pending tuition fees at your earliest convenience to maintain an uninterrupted student record.\n\nThank you,\n${schoolName}`;
+      } else if (type === 'notice') {
+          return `Dear Parent,\n\nGreetings from ${schoolName}.\n\nImportant announcement regarding ${studentName}${regNo ? ` (${regNo})` : ''} - Course: ${course}:\n\nClasses and practical workshops are proceeding as scheduled. Please ensure regular attendance and practice.\n\nFor any queries, feel free to reply to this message.\n\nWarm regards,\n${schoolName}`;
+      } else if (type === 'schedule') {
+          return `Dear Parent,\n\nGreetings from ${schoolName}.\n\nNotice regarding the upcoming academic assessment/exam for ${studentName}${regNo ? ` (${regNo})` : ''} - Course: ${course}.\n\nPlease ensure your ward reviews the lesson plan and arrives on time with the required art materials.\n\nBest wishes,\n${schoolName}`;
+      }
+      return '';
+  };
+
+  const handleOpenWhatsAppModal = async (student) => {
+      const regNo = student.reg_no || student.registration_no;
+      let phone = (
+          student.contact_phone || 
+          student.phone || 
+          student.guardian_phone || 
+          student.mobile || 
+          student.contact_number || 
+          student.whatsapp_number || 
+          ''
+      ).replace(/\D/g, '');
+
+      // Check if invoices for student are in memory
+      let stuInvoices = invoices.filter(i => (i.registration_no === regNo));
+
+      // If phone is missing from student object, search invoices for phone
+      if (!phone && stuInvoices.length > 0) {
+          const invWithPhone = stuInvoices.find(i => i.contact_phone || i.phone || i.guardian_phone || i.mobile);
+          if (invWithPhone) {
+              phone = (invWithPhone.contact_phone || invWithPhone.phone || invWithPhone.guardian_phone || invWithPhone.mobile || '').replace(/\D/g, '');
+          }
+      }
+
+      const feeData = calculateFeeDetails(stuInvoices);
+      const msg = buildSmartMessage('fee', student, feeData);
 
       setWaModal({
           isOpen: true,
           student,
           phone,
-          dueAmount: due,
+          messageType: 'fee',
           customMessage: msg,
+          loadingInvoices: stuInvoices.length === 0,
+          feeBreakdown: feeData,
           copied: false
       });
+
+      // If no invoices were cached for this student, do a quick live fetch
+      if (stuInvoices.length === 0 && regNo) {
+          try {
+              const res = await fetch(`https://cfac.in/api/invoices/${regNo}`);
+              if (res.ok) {
+                  const fetchedInvs = await res.json();
+                  const freshFeeData = calculateFeeDetails(fetchedInvs);
+                  const freshMsg = buildSmartMessage('fee', student, freshFeeData);
+                  setWaModal(prev => ({
+                      ...prev,
+                      loadingInvoices: false,
+                      feeBreakdown: freshFeeData,
+                      customMessage: freshMsg
+                  }));
+              }
+          } catch(e) {
+              setWaModal(prev => ({ ...prev, loadingInvoices: false }));
+          }
+      }
+  };
+
+  const handleWaTypeChange = (type) => {
+      if (!waModal.student) return;
+      const msg = buildSmartMessage(type, waModal.student, waModal.feeBreakdown);
+      setWaModal(prev => ({
+          ...prev,
+          messageType: type,
+          customMessage: msg
+      }));
   };
 
   const handleSendWaDirect = () => {
@@ -436,17 +584,22 @@ export default function SchoolFeeAnalytics() {
   const studentSummaries = useMemo(() => {
       const map = {};
       reportData.forEach(inv => {
+          const invPhone = inv.contact_phone || inv.phone || inv.guardian_phone || inv.mobile || '';
           if (!map[inv.registration_no]) {
               map[inv.registration_no] = {
                   reg_no: inv.registration_no, 
                   name: inv.student_name, 
                   father: inv.father_name, 
                   course: inv.course_name,
-                  phone: inv.contact_phone, 
+                  phone: invPhone, 
+                  contact_phone: invPhone,
                   email: inv.email,         
                   totalPaid: 0, onlinePaid: 0, cashPaid: 0, totalPending: 0,
                   paidInvs: [], onlineInvs: [], cashInvs: [], pendingCount: 0
               };
+          } else if (!map[inv.registration_no].phone && invPhone) {
+              map[inv.registration_no].phone = invPhone;
+              map[inv.registration_no].contact_phone = invPhone;
           }
 
           const amt = parseFloat(inv.amount);
@@ -1280,15 +1433,138 @@ export default function SchoolFeeAnalytics() {
                                           {waModal.student.reg_no || waModal.student.registration_no || 'N/A'}
                                       </span>
                                       <span className="text-[10px] text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded uppercase">
-                                          {waModal.student.course}
+                                          {waModal.student.course || 'General'}
                                       </span>
                                   </div>
                               </div>
-                              <div className="text-right">
-                                  <span className="text-[10px] font-bold text-slate-400 block uppercase tracking-wider">Pending Dues</span>
-                                  <span className="text-base font-black text-red-600">₹{waModal.dueAmount.toLocaleString('en-IN')}</span>
-                              </div>
+                              {waModal.phone && (
+                                  <div className="text-right">
+                                      <span className="text-[10px] font-bold text-slate-400 uppercase block">Phone</span>
+                                      <span className="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                                          +91 {waModal.phone}
+                                      </span>
+                                  </div>
+                              )}
                           </div>
+                      )}
+
+                      {/* Template Type Selector */}
+                      <div>
+                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Select Message Template</label>
+                          <div className="grid grid-cols-3 gap-2">
+                              <button
+                                  type="button"
+                                  onClick={() => handleWaTypeChange('fee')}
+                                  className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border text-center ${
+                                      waModal.messageType === 'fee'
+                                          ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs'
+                                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                  }`}
+                              >
+                                  💰 Fee Due
+                              </button>
+                              <button
+                                  type="button"
+                                  onClick={() => handleWaTypeChange('notice')}
+                                  className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border text-center ${
+                                      waModal.messageType === 'notice'
+                                          ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs'
+                                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                  }`}
+                              >
+                                  📢 Notice
+                              </button>
+                              <button
+                                  type="button"
+                                  onClick={() => handleWaTypeChange('schedule')}
+                                  className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border text-center ${
+                                      waModal.messageType === 'schedule'
+                                          ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs'
+                                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                  }`}
+                              >
+                                  📅 Exam / Class
+                              </button>
+                          </div>
+                      </div>
+
+                      {/* Dynamic Fee & Late Fine Breakdown Card */}
+                      {waModal.messageType === 'fee' && (
+                          waModal.loadingInvoices ? (
+                              <div className="bg-amber-50/60 border border-amber-200/80 rounded-2xl p-4 flex items-center gap-3 animate-pulse">
+                                  <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center text-amber-600 font-bold shrink-0">
+                                      <FaHourglassHalf className="animate-spin text-base" />
+                                  </div>
+                                  <div>
+                                      <p className="text-xs font-bold text-amber-900">Calculating fees & checking overdue status...</p>
+                                      <p className="text-[10px] text-amber-700">Verifying penalty records with central database</p>
+                                  </div>
+                              </div>
+                          ) : (
+                              <div className="bg-gradient-to-br from-slate-50 to-slate-100/70 border border-slate-200 rounded-2xl p-4 space-y-3">
+                                  <div className="flex items-center justify-between">
+                                      <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Live Fee & Fine Calculation</span>
+                                      {waModal.feeBreakdown?.pendingCount > 0 ? (
+                                          <span className="bg-red-50 text-red-600 border border-red-200 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                              {waModal.feeBreakdown.pendingCount} Month(s) Pending
+                                          </span>
+                                      ) : (
+                                          <span className="bg-emerald-50 text-emerald-600 border border-emerald-200 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                              All Dues Cleared
+                                          </span>
+                                      )}
+                                  </div>
+
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                      <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 shadow-xs">
+                                          <p className="text-[10px] font-bold text-slate-400 uppercase">Total Payable</p>
+                                          <p className="text-base sm:text-lg font-black text-slate-900">₹{(waModal.feeBreakdown?.totalAmount || 0).toLocaleString('en-IN')}</p>
+                                      </div>
+                                      <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 shadow-xs">
+                                          <p className="text-[10px] font-bold text-slate-400 uppercase">Base Tuition</p>
+                                          <p className="text-base sm:text-lg font-black text-slate-700">₹{(waModal.feeBreakdown?.baseAmount || 0).toLocaleString('en-IN')}</p>
+                                      </div>
+                                      <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 shadow-xs col-span-2 sm:col-span-1">
+                                          <p className="text-[10px] font-bold text-slate-400 uppercase">Late Fine</p>
+                                          <p className={`text-base sm:text-lg font-black ${(waModal.feeBreakdown?.accruedLateFine || 0) > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                                              {(waModal.feeBreakdown?.accruedLateFine || 0) > 0 ? `+ ₹${waModal.feeBreakdown.accruedLateFine.toLocaleString('en-IN')}` : '₹0.00'}
+                                          </p>
+                                      </div>
+                                  </div>
+
+                                  {/* Smart Fine & Overdue Notice Alerts */}
+                                  {(waModal.feeBreakdown?.accruedLateFine || 0) > 0 && (
+                                      <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-start gap-2">
+                                          <FaExclamationTriangle className="text-red-500 shrink-0 mt-0.5" />
+                                          <span>Late fine of ₹{waModal.feeBreakdown.accruedLateFine.toLocaleString('en-IN')} has already been applied and is included in the total payable amount.</span>
+                                      </div>
+                                  )}
+                                  {!(waModal.feeBreakdown?.accruedLateFine > 0) && waModal.feeBreakdown?.hasOverdue && (waModal.feeBreakdown?.potentialLateFine || 0) > 0 && (
+                                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-start gap-2">
+                                          <FaExclamationCircle className="text-amber-600 shrink-0 mt-0.5" />
+                                          <span>Overdue Notice: Payment is past due. A late fine of ₹{waModal.feeBreakdown.potentialLateFine.toLocaleString('en-IN')} will apply if not cleared immediately.</span>
+                                      </div>
+                                  )}
+                                  {!(waModal.feeBreakdown?.accruedLateFine > 0) && !waModal.feeBreakdown?.hasOverdue && waModal.feeBreakdown?.nearestDueDate && (
+                                      <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold flex items-start gap-2">
+                                          <FaInfoCircle className="text-blue-500 shrink-0 mt-0.5" />
+                                          <span>Due Date: Clear on or before <strong>{new Date(waModal.feeBreakdown.nearestDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong> to avoid late fine charges.</span>
+                                      </div>
+                                  )}
+
+                                  {/* Pending Invoices Badges */}
+                                  {waModal.feeBreakdown?.pendingInvoices && waModal.feeBreakdown.pendingInvoices.length > 0 && (
+                                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                          <span className="text-[10px] font-bold text-slate-400 uppercase mr-1">Pending:</span>
+                                          {waModal.feeBreakdown.pendingInvoices.map((inv, i) => (
+                                              <span key={i} className="text-[10px] font-bold bg-white text-slate-700 px-2 py-0.5 rounded-md border border-slate-200 shadow-xs">
+                                                  {inv.fee_category} (₹{parseFloat(inv.amount).toLocaleString('en-IN')})
+                                              </span>
+                                          ))}
+                                      </div>
+                                  )}
+                              </div>
+                          )
                       )}
 
                       {/* Phone Number Field */}

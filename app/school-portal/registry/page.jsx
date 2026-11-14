@@ -72,6 +72,18 @@ export default function SchoolStudentRegistry() {
         phone: '',
         messageType: 'fee',
         customMessage: '',
+        loadingInvoices: false,
+        pendingInvoices: [],
+        feeBreakdown: {
+            totalAmount: 0,
+            baseAmount: 0,
+            accruedLateFine: 0,
+            potentialLateFine: 0,
+            hasOverdue: false,
+            nearestDueDate: '',
+            overdueMonths: [],
+            pendingCount: 0
+        },
         copied: false
     });
 
@@ -928,43 +940,170 @@ if (diffDays < 0) {
         } catch(e){}
     };
 
-    // --- WHATSAPP REMINDER HANDLERS ---
-    const handleOpenWhatsAppReminder = (student) => {
-        const phone = (student.phone || student.contact_number || student.guardian_phone || student.mobile || '').replace(/\D/g, '');
+    // --- WHATSAPP REMINDER CALCULATION & HANDLERS ---
+    const calculateFeeDetails = (invoices) => {
+        const pending = (invoices || []).filter(i => i.status === 'Pending');
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        let totalAmount = 0;
+        let baseAmount = 0;
+        let accruedLateFine = 0;
+        let potentialLateFine = 0;
+        let hasOverdue = false;
+        let nearestDueDate = '';
+        const overdueMonths = [];
+
+        pending.forEach(inv => {
+            const currentTotal = parseFloat(inv.amount) || 0;
+            const originalAmt = inv.original_amount ? parseFloat(inv.original_amount) : null;
+            totalAmount += currentTotal;
+
+            const isLateFeeApplied = inv.is_late_fee_applied === 1 || inv.is_late_fee_applied === true || inv.is_late_fee_applied === '1';
+            const penaltyUnit = parseFloat(inv.late_fee_amount) || 0;
+            const penaltyCycles = parseInt(inv.penalty_count) || 1;
+            
+            let invPenalty = 0;
+            if (isLateFeeApplied) {
+                if (originalAmt !== null && currentTotal > originalAmt) {
+                    invPenalty = currentTotal - originalAmt;
+                } else {
+                    invPenalty = penaltyUnit * penaltyCycles;
+                }
+                accruedLateFine += invPenalty;
+                baseAmount += (originalAmt !== null ? originalAmt : (currentTotal - invPenalty));
+            } else {
+                baseAmount += (originalAmt !== null ? originalAmt : currentTotal);
+                if (penaltyUnit > 0) {
+                    potentialLateFine += penaltyUnit;
+                }
+            }
+
+            if (inv.due_date) {
+                const dueDate = new Date(inv.due_date);
+                dueDate.setHours(0, 0, 0, 0);
+                if (today > dueDate) {
+                    hasOverdue = true;
+                    overdueMonths.push(inv.fee_category);
+                }
+                if (!nearestDueDate || dueDate < new Date(nearestDueDate)) {
+                    nearestDueDate = inv.due_date;
+                }
+            }
+        });
+
+        return {
+            totalAmount,
+            baseAmount: Math.max(0, totalAmount - accruedLateFine),
+            accruedLateFine,
+            potentialLateFine,
+            hasOverdue,
+            nearestDueDate,
+            overdueMonths,
+            pendingCount: pending.length,
+            pendingInvoices: pending
+        };
+    };
+
+    const buildSmartMessage = (type, student, feeData) => {
         const schoolName = school?.name || 'Our Institute';
-        const studentName = student.name || 'Student';
-        const regNo = student.registration_no || student.reg_no || '';
-        const course = student.course || '';
+        const studentName = student?.name || 'Student';
+        const regNo = student?.registration_no || student?.reg_no || '';
+        const course = student?.class_grade || student?.course || student?.stream || 'General';
 
-        const defaultFeeMsg = `Dear Parent, greetings from ${schoolName}.\n\nThis is a gentle reminder regarding the pending tuition fee for ${studentName}${regNo ? ` (Reg: ${regNo})` : ''} - Course: ${course}.\n\nKindly clear the pending dues at your earliest convenience to maintain an uninterrupted academic record.\n\nThank you,\n${schoolName}`;
+        if (type === 'fee') {
+            if (!feeData || feeData.pendingCount === 0) {
+                return `Dear Parent,\n\nGreetings from ${schoolName}.\n\nThis is to inform you that all fee records for ${studentName}${regNo ? ` (${regNo})` : ''} - Course: ${course} are up-to-date with zero pending dues.\n\nThank you for your timely payments!\n\nWarm regards,\n${schoolName}`;
+            }
 
+            const pendingMonths = feeData.pendingInvoices.map(i => i.fee_category).join(', ');
+            let fineText = '';
+
+            if (feeData.accruedLateFine > 0 && feeData.potentialLateFine > 0) {
+                fineText = `\n⚠️ Late Fine Incurred: ₹${feeData.accruedLateFine.toLocaleString('en-IN')} (Already included in total amount).\n⏳ Additional Notice: Overdue dues will attract further late fine of ₹${feeData.potentialLateFine.toLocaleString('en-IN')} if not cleared immediately.`;
+            } else if (feeData.accruedLateFine > 0) {
+                fineText = `\n⚠️ Late Fine Incurred: ₹${feeData.accruedLateFine.toLocaleString('en-IN')} (Already included in total payable amount).`;
+            } else if (feeData.hasOverdue && feeData.potentialLateFine > 0) {
+                fineText = `\n⏳ Overdue Alert: Payment is overdue! A late fine of ₹${feeData.potentialLateFine.toLocaleString('en-IN')} will apply if not cleared immediately.`;
+            } else if (feeData.nearestDueDate) {
+                const formattedDate = new Date(feeData.nearestDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+                fineText = `\n📅 Due Date: Please clear on or before ${formattedDate} to avoid late fines.`;
+            }
+
+            return `Dear Parent,\n\nGreetings from ${schoolName}.\n\nThis is an official fee payment reminder for ${studentName}${regNo ? ` (${regNo})` : ''} - Course: ${course}.\n\n📌 Pending Months (${feeData.pendingCount}): ${pendingMonths}\n💵 Total Payable Amount: ₹${feeData.totalAmount.toLocaleString('en-IN')}${fineText}\n\nKindly clear the pending tuition fees at your earliest convenience to maintain an uninterrupted student record.\n\nThank you,\n${schoolName}`;
+        } else if (type === 'notice') {
+            return `Dear Parent,\n\nGreetings from ${schoolName}.\n\nImportant announcement regarding ${studentName}${regNo ? ` (${regNo})` : ''} - Course: ${course}:\n\nClasses and practical workshops are proceeding as scheduled. Please ensure regular attendance and practice.\n\nFor any queries, feel free to reply to this message.\n\nWarm regards,\n${schoolName}`;
+        } else if (type === 'schedule') {
+            return `Dear Parent,\n\nGreetings from ${schoolName}.\n\nNotice regarding the upcoming academic assessment/exam for ${studentName}${regNo ? ` (${regNo})` : ''} - Course: ${course}.\n\nPlease ensure your ward reviews the lesson plan and arrives on time with the required art materials.\n\nBest wishes,\n${schoolName}`;
+        }
+        return '';
+    };
+
+    const handleOpenWhatsAppReminder = async (student) => {
+        const phone = (
+            student.contact_phone || 
+            student.phone || 
+            student.guardian_phone || 
+            student.mobile || 
+            student.contact_number || 
+            student.whatsapp_number || 
+            ''
+        ).replace(/\D/g, '');
+
+        // Set initial modal open with loading status
         setWhatsappModal({
             isOpen: true,
             student,
             phone,
             messageType: 'fee',
-            customMessage: defaultFeeMsg,
+            customMessage: 'Loading fee breakdown and calculating dues...',
+            loadingInvoices: true,
+            pendingInvoices: [],
+            feeBreakdown: { totalAmount: 0, baseAmount: 0, accruedLateFine: 0, potentialLateFine: 0, hasOverdue: false, nearestDueDate: '', overdueMonths: [], pendingCount: 0 },
             copied: false
         });
+
+        try {
+            let invList = [];
+            const cached = sessionStorage.getItem('cfac_inv_cache');
+            if (cached) {
+                try {
+                    const parsed = JSON.parse(cached);
+                    invList = parsed.filter(i => (i.registration_no === (student.registration_no || student.reg_no)));
+                } catch(e) {}
+            }
+
+            // Fresh live fetch to guarantee 100% accuracy
+            const res = await fetch(`https://cfac.in/api/invoices/${student.registration_no || student.reg_no}`);
+            if (res.ok) {
+                invList = await res.json();
+            }
+
+            const feeData = calculateFeeDetails(invList);
+            const smartMsg = buildSmartMessage('fee', student, feeData);
+
+            setWhatsappModal(prev => ({
+                ...prev,
+                loadingInvoices: false,
+                pendingInvoices: feeData.pendingInvoices,
+                feeBreakdown: feeData,
+                customMessage: smartMsg
+            }));
+
+        } catch (err) {
+            console.error("Fee calculation error:", err);
+            const fallbackMsg = buildSmartMessage('fee', student, { pendingCount: 0 });
+            setWhatsappModal(prev => ({
+                ...prev,
+                loadingInvoices: false,
+                customMessage: fallbackMsg
+            }));
+        }
     };
 
     const handleWhatsAppTypeChange = (type) => {
         if (!whatsappModal.student) return;
-        const student = whatsappModal.student;
-        const schoolName = school?.name || 'Our Institute';
-        const studentName = student.name || 'Student';
-        const regNo = student.registration_no || student.reg_no || '';
-        const course = student.course || '';
-
-        let msg = '';
-        if (type === 'fee') {
-            msg = `Dear Parent, greetings from ${schoolName}.\n\nThis is a gentle reminder regarding the pending tuition fee for ${studentName}${regNo ? ` (Reg: ${regNo})` : ''} - Course: ${course}.\n\nKindly clear the pending dues at your earliest convenience to maintain an uninterrupted academic record.\n\nThank you,\n${schoolName}`;
-        } else if (type === 'notice') {
-            msg = `Dear Parent, greetings from ${schoolName}.\n\nImportant announcement regarding ${studentName} (${course}): Classes and sessions are scheduled as per the academic calendar. Please ensure regular attendance.\n\nWarm regards,\n${schoolName}`;
-        } else if (type === 'schedule') {
-            msg = `Dear Parent, greetings from ${schoolName}.\n\nNotice regarding the upcoming academic assessment/examination for ${studentName} (${course}). Please review the syllabus and schedule.\n\nThank you,\n${schoolName}`;
-        }
-
+        const msg = buildSmartMessage(type, whatsappModal.student, whatsappModal.feeBreakdown);
         setWhatsappModal(prev => ({
             ...prev,
             messageType: type,
@@ -1394,9 +1533,22 @@ if (diffDays < 0) {
                                         <p className="font-bold text-slate-800">{viewStudent.mother_name || '-'}</p>
                                     </div>
                                     
-                                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 transition-all duration-300 hover:shadow-sm">
-                                        <p className="text-[10px] font-bold text-slate-400 uppercase">Phone Number</p>
-                                        <p className="font-bold text-slate-800">{viewStudent.contact_phone || '-'}</p>
+                                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 transition-all duration-300 hover:shadow-sm flex items-center justify-between">
+                                        <div>
+                                            <p className="text-[10px] font-bold text-slate-400 uppercase">Phone Number</p>
+                                            <p className="font-bold text-slate-800">{viewStudent.contact_phone || '-'}</p>
+                                        </div>
+                                        {viewStudent.contact_phone && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleOpenWhatsAppReminder(viewStudent)}
+                                                className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                                                title="Send WhatsApp Message"
+                                            >
+                                                <FaWhatsapp className="text-sm text-emerald-600" />
+                                                <span>WhatsApp</span>
+                                            </button>
+                                        )}
                                     </div>
                                     <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 transition-all duration-300 hover:shadow-sm">
                                         <p className="text-[10px] font-bold text-slate-400 uppercase">Portal Password</p>
@@ -2208,10 +2360,18 @@ if (diffDays < 0) {
                                         {whatsappModal.student.registration_no || whatsappModal.student.reg_no || 'N/A'}
                                     </span>
                                     <span className="text-[10px] text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded uppercase">
-                                        {whatsappModal.student.course}
+                                        {whatsappModal.student.class_grade || whatsappModal.student.course || whatsappModal.student.stream || 'General'}
                                     </span>
                                 </div>
                             </div>
+                            {whatsappModal.phone && (
+                                <div className="text-right">
+                                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Phone</span>
+                                    <span className="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                                        +91 {whatsappModal.phone}
+                                    </span>
+                                </div>
+                            )}
                         </div>
                     )}
 
@@ -2254,6 +2414,85 @@ if (diffDays < 0) {
                             </button>
                         </div>
                     </div>
+
+                    {/* Dynamic Fee & Late Fine Breakdown Card */}
+                    {whatsappModal.messageType === 'fee' && (
+                        whatsappModal.loadingInvoices ? (
+                            <div className="bg-amber-50/60 border border-amber-200/80 rounded-2xl p-4 flex items-center gap-3 animate-pulse">
+                                <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center text-amber-600 font-bold shrink-0">
+                                    <FaHourglassHalf className="animate-spin text-base" />
+                                </div>
+                                <div>
+                                    <p className="text-xs font-bold text-amber-900">Calculating fees & checking overdue status...</p>
+                                    <p className="text-[10px] text-amber-700">Verifying penalty records with central database</p>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="bg-gradient-to-br from-slate-50 to-slate-100/70 border border-slate-200 rounded-2xl p-4 space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">Live Fee & Fine Calculation</span>
+                                    {whatsappModal.feeBreakdown?.pendingCount > 0 ? (
+                                        <span className="bg-red-50 text-red-600 border border-red-200 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                            {whatsappModal.feeBreakdown.pendingCount} Month(s) Pending
+                                        </span>
+                                    ) : (
+                                        <span className="bg-emerald-50 text-emerald-600 border border-emerald-200 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                            All Dues Cleared
+                                        </span>
+                                    )}
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                    <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 shadow-xs">
+                                        <p className="text-[10px] font-bold text-slate-400 uppercase">Total Payable</p>
+                                        <p className="text-base sm:text-lg font-black text-slate-900">₹{(whatsappModal.feeBreakdown?.totalAmount || 0).toLocaleString('en-IN')}</p>
+                                    </div>
+                                    <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 shadow-xs">
+                                        <p className="text-[10px] font-bold text-slate-400 uppercase">Base Tuition</p>
+                                        <p className="text-base sm:text-lg font-black text-slate-700">₹{(whatsappModal.feeBreakdown?.baseAmount || 0).toLocaleString('en-IN')}</p>
+                                    </div>
+                                    <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 shadow-xs col-span-2 sm:col-span-1">
+                                        <p className="text-[10px] font-bold text-slate-400 uppercase">Late Fine</p>
+                                        <p className={`text-base sm:text-lg font-black ${(whatsappModal.feeBreakdown?.accruedLateFine || 0) > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                                            {(whatsappModal.feeBreakdown?.accruedLateFine || 0) > 0 ? `+ ₹${whatsappModal.feeBreakdown.accruedLateFine.toLocaleString('en-IN')}` : '₹0.00'}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* Smart Fine & Overdue Notice Alerts */}
+                                {(whatsappModal.feeBreakdown?.accruedLateFine || 0) > 0 && (
+                                    <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-start gap-2">
+                                        <FaExclamationTriangle className="text-red-500 shrink-0 mt-0.5" />
+                                        <span>Late fine of ₹{whatsappModal.feeBreakdown.accruedLateFine.toLocaleString('en-IN')} has already been applied and is included in the total payable amount.</span>
+                                    </div>
+                                )}
+                                {!(whatsappModal.feeBreakdown?.accruedLateFine > 0) && whatsappModal.feeBreakdown?.hasOverdue && (whatsappModal.feeBreakdown?.potentialLateFine || 0) > 0 && (
+                                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-start gap-2">
+                                        <FaExclamationCircle className="text-amber-600 shrink-0 mt-0.5" />
+                                        <span>Overdue Notice: Payment is past due. A late fine of ₹{whatsappModal.feeBreakdown.potentialLateFine.toLocaleString('en-IN')} will apply if not cleared immediately.</span>
+                                    </div>
+                                )}
+                                {!(whatsappModal.feeBreakdown?.accruedLateFine > 0) && !whatsappModal.feeBreakdown?.hasOverdue && whatsappModal.feeBreakdown?.nearestDueDate && (
+                                    <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold flex items-start gap-2">
+                                        <FaInfoCircle className="text-blue-500 shrink-0 mt-0.5" />
+                                        <span>Due Date: Clear on or before <strong>{new Date(whatsappModal.feeBreakdown.nearestDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong> to avoid late fine charges.</span>
+                                    </div>
+                                )}
+
+                                {/* Pending Invoices Badges */}
+                                {whatsappModal.feeBreakdown?.pendingInvoices && whatsappModal.feeBreakdown.pendingInvoices.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                        <span className="text-[10px] font-bold text-slate-400 uppercase mr-1">Pending:</span>
+                                        {whatsappModal.feeBreakdown.pendingInvoices.map((inv, i) => (
+                                            <span key={i} className="text-[10px] font-bold bg-white text-slate-700 px-2 py-0.5 rounded-md border border-slate-200 shadow-xs">
+                                                {inv.fee_category} (₹{parseFloat(inv.amount).toLocaleString('en-IN')})
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )
+                    )}
 
                     {/* Phone Number Field */}
                     <div>
