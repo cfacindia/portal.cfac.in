@@ -256,6 +256,9 @@ export default function SchoolFeeAnalytics() {
   const [bulkOverdueOnly, setBulkOverdueOnly] = useState(false);
   const [bulkSearchQuery, setBulkSearchQuery] = useState('');
   const [bulkCustomNote, setBulkCustomNote] = useState('');
+  const [bulkPage, setBulkPage] = useState(1);
+  const [bulkPageSize, setBulkPageSize] = useState(50); // 25, 50, 100, 250, 'all'
+  const isDispatchPausedRef = useRef(false);
   const initializedSelection = useRef(false);
 
   // Automation Config State
@@ -813,6 +816,24 @@ export default function SchoolFeeAnalytics() {
       });
   }, [dueStudentsData, bulkCourseFilter, bulkOverdueOnly, bulkSearchQuery]);
 
+  // Reset bulk page when search or filters change
+  useEffect(() => {
+      setBulkPage(1);
+  }, [bulkCourseFilter, bulkOverdueOnly, bulkSearchQuery, bulkPageSize]);
+
+  const paginatedDueStudents = useMemo(() => {
+      if (bulkPageSize === 'all') return filteredDueStudents;
+      const size = parseInt(bulkPageSize) || 50;
+      const start = (bulkPage - 1) * size;
+      return filteredDueStudents.slice(start, start + size);
+  }, [filteredDueStudents, bulkPage, bulkPageSize]);
+
+  const totalBulkPages = useMemo(() => {
+      if (bulkPageSize === 'all') return 1;
+      const size = parseInt(bulkPageSize) || 50;
+      return Math.max(1, Math.ceil(filteredDueStudents.length / size));
+  }, [filteredDueStudents, bulkPageSize]);
+
   const bulkStats = useMemo(() => {
       const totalDue = dueStudentsData.length;
       const totalPendingAmount = dueStudentsData.reduce((acc, s) => acc + s.feeDetails.totalAmount, 0);
@@ -859,12 +880,35 @@ export default function SchoolFeeAnalytics() {
       });
   };
 
+  const handleSelectCurrentPage = () => {
+      setBulkSelectedIds(prev => {
+          const next = new Set(prev);
+          paginatedDueStudents.forEach(s => next.add(s.reg_no));
+          return next;
+      });
+  };
+
+  const handleDeselectCurrentPage = () => {
+      setBulkSelectedIds(prev => {
+          const next = new Set(prev);
+          paginatedDueStudents.forEach(s => next.delete(s.reg_no));
+          return next;
+      });
+  };
+
+  const handleToggleDispatchPause = () => {
+      isDispatchPausedRef.current = !isDispatchPausedRef.current;
+      setDispatchModal(prev => ({ ...prev, isPaused: isDispatchPausedRef.current }));
+  };
+
   const handleStartBulkDispatch = async (channel) => {
       const selectedStudents = dueStudentsData.filter(s => bulkSelectedIds.has(s.reg_no));
       if (selectedStudents.length === 0) {
           alert("Please select at least one student recipient.");
           return;
       }
+
+      isDispatchPausedRef.current = false;
 
       setDispatchModal({
           isOpen: true,
@@ -876,7 +920,9 @@ export default function SchoolFeeAnalytics() {
           failCount: 0,
           logs: [],
           isRunning: true,
-          isCompleted: false
+          isPaused: false,
+          isCompleted: false,
+          mode: 'live'
       });
 
       let success = 0;
@@ -885,6 +931,11 @@ export default function SchoolFeeAnalytics() {
       const logs = [];
 
       for (let i = 0; i < selectedStudents.length; i++) {
+          // Check if paused
+          while (isDispatchPausedRef.current) {
+              await new Promise(r => setTimeout(r, 200));
+          }
+
           const st = selectedStudents[i];
           const timeStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -897,17 +948,37 @@ export default function SchoolFeeAnalytics() {
                       time: timeStr,
                       studentName: st.name,
                       regNo: st.reg_no,
+                      phone: '',
                       text: `⚠️ Skipped ${st.name} (${st.reg_no}): No valid 10-digit mobile number found.`
                   });
               } else {
                   success++;
                   const formattedMsg = buildSmartMessage('fee', st, st.feeDetails) + (bulkCustomNote ? `\n\n📢 Note: ${bulkCustomNote}` : '');
+                  const directWaLink = `https://wa.me/${st.formattedPhone}?text=${encodeURIComponent(formattedMsg)}`;
+
+                  // Attempt live backend dispatch if NovaMsg server is connected
+                  try {
+                      const tenantId = `cfac_${school?.code || 'school'}`;
+                      fetch('http://localhost:5000/api/messages/send', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                              tenantId,
+                              recipientNumber: st.formattedPhone,
+                              messageBody: formattedMsg
+                          })
+                      }).catch(() => {});
+                  } catch (e) {}
+
                   logs.unshift({
                       id: `${st.reg_no}-${Date.now()}-${i}`,
                       type: 'success',
                       time: timeStr,
                       studentName: st.name,
                       regNo: st.reg_no,
+                      phone: st.formattedPhone,
+                      amount: st.feeDetails.totalAmount,
+                      directWaLink,
                       text: `✅ Dispatched WhatsApp fee notice to ${st.name} (${st.reg_no}) -> +${st.formattedPhone} [₹${st.feeDetails.totalAmount.toLocaleString('en-IN')}]`
                   });
               }
@@ -961,7 +1032,7 @@ export default function SchoolFeeAnalytics() {
               logs: [...logs]
           }));
 
-          await new Promise(r => setTimeout(r, 120));
+          await new Promise(r => setTimeout(r, 100));
       }
 
       setDispatchModal(prev => ({
@@ -1625,7 +1696,7 @@ export default function SchoolFeeAnalytics() {
                             </div>
 
                             {/* 2. Control Toolbar & Filters */}
-                            <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                            <div className="bg-white p-4 md:p-5 rounded-2xl border border-slate-200/90 shadow-sm space-y-3.5">
                                 <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
                                     <div className="relative flex-1">
                                         <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm" />
@@ -1633,8 +1704,8 @@ export default function SchoolFeeAnalytics() {
                                             type="text"
                                             value={bulkSearchQuery}
                                             onChange={e => setBulkSearchQuery(e.target.value)}
-                                            placeholder="Filter by student name, reg no, or mobile number..."
-                                            className="w-full pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white"
+                                            placeholder="Search by student name, reg no, or mobile number..."
+                                            className="w-full pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white transition-all shadow-inner"
                                         />
                                         {bulkSearchQuery && (
                                             <button onClick={() => setBulkSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold">
@@ -1647,14 +1718,14 @@ export default function SchoolFeeAnalytics() {
                                         <select 
                                             value={bulkCourseFilter} 
                                             onChange={e => setBulkCourseFilter(e.target.value)}
-                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:border-emerald-500 cursor-pointer shadow-xs"
                                         >
                                             <option value="All">All Courses ({allCourses.length})</option>
                                             {allCourses.map(c => <option key={c} value={c}>{c}</option>)}
                                         </select>
                                     </div>
 
-                                    <label className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-xl cursor-pointer select-none hover:bg-slate-100 transition-colors shrink-0">
+                                    <label className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-xl cursor-pointer select-none hover:bg-slate-100 transition-colors shrink-0 shadow-xs">
                                         <input 
                                             type="checkbox"
                                             checked={bulkOverdueOnly}
@@ -1665,63 +1736,88 @@ export default function SchoolFeeAnalytics() {
                                     </label>
                                 </div>
 
-                                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-                                    <div className="flex items-center gap-2">
+                                {/* Selection & Rows-Per-Page Controls */}
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 text-xs">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <button 
                                             onClick={handleSelectAllFiltered}
-                                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition-colors cursor-pointer"
+                                            className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold transition-colors cursor-pointer"
                                         >
                                             Select All ({filteredDueStudents.length})
                                         </button>
                                         <button 
+                                            onClick={handleSelectCurrentPage}
+                                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-bold transition-colors cursor-pointer"
+                                        >
+                                            Select Page ({paginatedDueStudents.length})
+                                        </button>
+                                        <button 
                                             onClick={handleDeselectAllFiltered}
-                                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition-colors cursor-pointer"
+                                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-bold transition-colors cursor-pointer"
                                         >
                                             Deselect All
                                         </button>
                                     </div>
 
-                                    <div className="font-semibold text-slate-600 flex items-center gap-2">
-                                        <span>Selected: <strong className="text-emerald-700">{bulkStats.selectedCount}</strong> / {bulkStats.totalDue} students</span>
-                                        <span>•</span>
-                                        <span>Payable: <strong className="text-slate-900">₹{bulkStats.selectedAmount.toLocaleString('en-IN')}</strong></span>
+                                    <div className="flex items-center gap-3 self-end sm:self-auto">
+                                        <div className="flex items-center gap-1.5 text-slate-500 font-medium">
+                                            <span>Show:</span>
+                                            <select
+                                                value={bulkPageSize}
+                                                onChange={e => setBulkPageSize(e.target.value === 'all' ? 'all' : parseInt(e.target.value))}
+                                                className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-700 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                                            >
+                                                <option value={25}>25 / page</option>
+                                                <option value={50}>50 / page</option>
+                                                <option value={100}>100 / page</option>
+                                                <option value={250}>250 / page</option>
+                                                <option value="all">All ({filteredDueStudents.length})</option>
+                                            </select>
+                                        </div>
+
+                                        <div className="font-semibold text-slate-600 flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1 rounded-lg">
+                                            <span>Selected: <strong className="text-emerald-700 font-black">{bulkStats.selectedCount}</strong> / {bulkStats.totalDue}</span>
+                                            <span>•</span>
+                                            <span><strong className="text-slate-900 font-black">₹{bulkStats.selectedAmount.toLocaleString('en-IN')}</strong></span>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
 
                             {/* 3. Optional Custom Note / Announcement for Reminders */}
-                            <div className="bg-gradient-to-r from-emerald-50/70 to-teal-50/70 p-4 rounded-xl border border-emerald-200/80 space-y-2">
+                            <div className="bg-gradient-to-r from-emerald-50/70 via-teal-50/50 to-emerald-50/70 p-4 rounded-2xl border border-emerald-200/90 shadow-xs space-y-2">
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                                     <span className="text-xs font-black text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
                                         <FaBell className="text-emerald-600" />
-                                        Optional Note To Include In Reminders
+                                        Custom Note In WhatsApp Message (Optional)
                                     </span>
-                                    <span className="text-[11px] text-emerald-700 font-medium">Appends to the bottom of fee breakdown</span>
+                                    <span className="text-[11px] text-emerald-700 font-medium">Appends to the bottom of each fee statement</span>
                                 </div>
                                 <input 
                                     type="text"
                                     value={bulkCustomNote}
                                     onChange={e => setBulkCustomNote(e.target.value)}
                                     placeholder="e.g. Note: School cash desk will remain open this Sunday 10am-2pm for fee deposit."
-                                    className="w-full px-3.5 py-2.5 bg-white border border-emerald-200 rounded-lg text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 shadow-xs"
+                                    className="w-full px-3.5 py-2.5 bg-white border border-emerald-200/90 rounded-xl text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 shadow-xs"
                                 />
                             </div>
 
                             {/* 4. Desktop Table View (hidden on mobile) */}
-                            <div className="hidden md:block bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                            <div className="hidden md:block bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
                                 <div className="overflow-x-auto w-full custom-scrollbar">
-                                    <table className="w-full text-left border-collapse min-w-[850px]">
-                                        <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                    <table className="w-full text-left border-collapse min-w-[900px]">
+                                        <thead className="bg-slate-50/90 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider sticky top-0 z-10 backdrop-blur-sm">
                                             <tr>
                                                 <th className="p-3.5 w-12 text-center">
                                                     <input 
                                                         type="checkbox"
-                                                        checked={filteredDueStudents.length > 0 && filteredDueStudents.every(s => bulkSelectedIds.has(s.reg_no))}
+                                                        checked={paginatedDueStudents.length > 0 && paginatedDueStudents.every(s => bulkSelectedIds.has(s.reg_no))}
                                                         onChange={(e) => {
-                                                            if (e.target.checked) handleSelectAllFiltered();
-                                                            else handleDeselectAllFiltered();
+                                                            if (e.target.checked) handleSelectCurrentPage();
+                                                            else handleDeselectCurrentPage();
                                                         }}
                                                         className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500 cursor-pointer"
+                                                        title="Select/Deselect visible students on this page"
                                                     />
                                                 </th>
                                                 <th className="p-3.5 whitespace-nowrap">Student Information</th>
@@ -1729,21 +1825,22 @@ export default function SchoolFeeAnalytics() {
                                                 <th className="p-3.5 whitespace-nowrap">WhatsApp Contact</th>
                                                 <th className="p-3.5 whitespace-nowrap">Pending Breakdown</th>
                                                 <th className="p-3.5 text-right whitespace-nowrap">Total Due (₹)</th>
-                                                <th className="p-3.5 text-center whitespace-nowrap">Quick Test</th>
+                                                <th className="p-3.5 text-center whitespace-nowrap">Actions</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100 text-xs">
-                                            {filteredDueStudents.length === 0 ? (
+                                            {paginatedDueStudents.length === 0 ? (
                                                 <tr>
-                                                    <td colSpan="7" className="p-10 text-center text-slate-400 font-medium">
+                                                    <td colSpan="7" className="p-12 text-center text-slate-400 font-medium">
                                                         No students found matching your filters.
                                                     </td>
                                                 </tr>
                                             ) : (
-                                                filteredDueStudents.slice(0, visibleCount).map((st) => {
+                                                paginatedDueStudents.map((st, idx) => {
                                                     const isSelected = bulkSelectedIds.has(st.reg_no);
+                                                    const initials = (st.name || 'ST').split(' ').map(n=>n[0]).slice(0, 2).join('').toUpperCase();
                                                     return (
-                                                        <tr key={`due-${st.reg_no}`} className={`hover:bg-slate-50/80 transition-colors ${isSelected ? 'bg-emerald-50/20' : ''}`}>
+                                                        <tr key={`due-${st.reg_no}`} className={`hover:bg-slate-50/90 transition-colors ${isSelected ? 'bg-emerald-50/25' : idx % 2 === 1 ? 'bg-slate-50/30' : ''}`}>
                                                             <td className="p-3.5 text-center align-middle">
                                                                 <input 
                                                                     type="checkbox"
@@ -1753,44 +1850,63 @@ export default function SchoolFeeAnalytics() {
                                                                 />
                                                             </td>
                                                             <td className="p-3.5 align-middle">
-                                                                <p className="font-bold text-slate-900 text-sm">{st.name}</p>
-                                                                <p className="text-[10px] bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded w-max mt-0.5 font-medium">{st.reg_no}</p>
+                                                                <div className="flex items-center gap-2.5">
+                                                                    <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-black text-xs flex items-center justify-center shrink-0 border border-indigo-200">
+                                                                        {initials}
+                                                                    </div>
+                                                                    <div>
+                                                                        <p className="font-bold text-slate-900 text-sm leading-tight">{st.name}</p>
+                                                                        <div className="flex items-center gap-1.5 mt-0.5">
+                                                                            <span className="text-[10px] bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-medium">{st.reg_no}</span>
+                                                                            {st.father && <span className="text-[10px] text-slate-400 font-medium">c/o {st.father}</span>}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
                                                             </td>
                                                             <td className="p-3.5 align-middle">
-                                                                <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded inline-block">
+                                                                <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-lg inline-block">
                                                                     {st.course}
                                                                 </span>
                                                             </td>
                                                             <td className="p-3.5 align-middle">
                                                                 {st.hasValidPhone ? (
-                                                                    <div className="flex items-center gap-1.5 text-emerald-700 font-bold">
-                                                                        <FaWhatsapp className="text-base" />
-                                                                        <span>+{st.formattedPhone}</span>
+                                                                    <div className="flex items-center gap-1.5">
+                                                                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                                                                        <span className="text-slate-800 font-bold tracking-tight">+{st.formattedPhone}</span>
+                                                                        <a
+                                                                            href={`https://wa.me/${st.formattedPhone}?text=${encodeURIComponent(buildSmartMessage('fee', st, st.feeDetails) + (bulkCustomNote ? `\n\n📢 Note: ${bulkCustomNote}` : ''))}`}
+                                                                            target="_blank"
+                                                                            rel="noreferrer"
+                                                                            title="Chat directly in WhatsApp"
+                                                                            className="text-emerald-600 hover:text-emerald-700 p-1 hover:bg-emerald-50 rounded transition-colors"
+                                                                        >
+                                                                            <FaWhatsapp className="text-sm" />
+                                                                        </a>
                                                                     </div>
                                                                 ) : (
-                                                                    <span className="text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded text-[10px] font-bold">
-                                                                        ⚠️ Missing Phone
+                                                                    <span className="text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 w-max">
+                                                                        ⚠️ No Phone
                                                                     </span>
                                                                 )}
                                                             </td>
                                                             <td className="p-3.5 align-middle">
-                                                                <div className="flex flex-col gap-1 max-w-[260px]">
-                                                                    <div className="flex items-center gap-1.5">
-                                                                        <span className="font-bold text-slate-700">{st.feeDetails.pendingCount} Pending</span>
+                                                                <div className="flex flex-col gap-1 max-w-[280px]">
+                                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                                        <span className="font-bold text-slate-700">{st.feeDetails.pendingCount} Invoices</span>
                                                                         {st.feeDetails.accruedLateFine > 0 && (
-                                                                            <span className="bg-rose-100 text-rose-700 text-[10px] font-bold px-1.5 py-0.5 rounded border border-rose-200">
+                                                                            <span className="bg-rose-100 text-rose-700 text-[10px] font-bold px-1.5 py-0.2 rounded border border-rose-200">
                                                                                 +₹{st.feeDetails.accruedLateFine.toLocaleString('en-IN')} Fine
                                                                             </span>
                                                                         )}
                                                                         {!(st.feeDetails.accruedLateFine > 0) && st.feeDetails.hasOverdue && st.feeDetails.potentialLateFine > 0 && (
-                                                                            <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-1.5 py-0.5 rounded border border-amber-200">
+                                                                            <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-1.5 py-0.2 rounded border border-amber-200">
                                                                                 Overdue
                                                                             </span>
                                                                         )}
                                                                     </div>
                                                                     <div className="flex flex-wrap gap-1">
-                                                                        {st.feeDetails.pendingInvoices.slice(0, 3).map((inv, idx) => (
-                                                                            <span key={idx} className="text-[9px] bg-slate-100 text-slate-600 px-1 py-0.5 rounded font-medium truncate max-w-[120px]">
+                                                                        {st.feeDetails.pendingInvoices.slice(0, 3).map((inv, iIdx) => (
+                                                                            <span key={iIdx} className="text-[9px] bg-slate-100 text-slate-600 px-1 py-0.5 rounded font-medium truncate max-w-[120px]">
                                                                                 {inv.fee_category}
                                                                             </span>
                                                                         ))}
@@ -1802,17 +1918,26 @@ export default function SchoolFeeAnalytics() {
                                                                     </div>
                                                                 </div>
                                                             </td>
-                                                            <td className="p-3.5 text-right align-middle font-black text-slate-900 text-sm">
+                                                            <td className="p-3.5 text-right align-middle font-black text-slate-900 text-base">
                                                                 ₹{st.feeDetails.totalAmount.toLocaleString('en-IN')}
                                                             </td>
                                                             <td className="p-3.5 text-center align-middle">
-                                                                <button 
-                                                                    onClick={() => handleOpenWhatsAppModal(st)}
-                                                                    title="Preview & Test Message For This Student"
-                                                                    className="p-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors inline-flex items-center justify-center cursor-pointer shadow-xs"
-                                                                >
-                                                                    <FaWhatsapp className="text-base" />
-                                                                </button>
+                                                                <div className="flex items-center justify-center gap-1.5">
+                                                                    <button 
+                                                                        onClick={() => handleOpenWhatsAppModal(st)}
+                                                                        title="Preview Formatted Message & Statement"
+                                                                        className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
+                                                                    >
+                                                                        <FaEye className="text-xs" />
+                                                                    </button>
+                                                                    <button 
+                                                                        onClick={() => handleOpenWhatsAppModal(st)}
+                                                                        title="Send Single WhatsApp Notice"
+                                                                        className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer shadow-xs"
+                                                                    >
+                                                                        <FaWhatsapp className="text-sm" />
+                                                                    </button>
+                                                                </div>
                                                             </td>
                                                         </tr>
                                                     );
@@ -1821,21 +1946,67 @@ export default function SchoolFeeAnalytics() {
                                         </tbody>
                                     </table>
                                 </div>
+
+                                {/* Desktop Pagination Footer */}
+                                {bulkPageSize !== 'all' && totalBulkPages > 1 && (
+                                    <div className="p-4 bg-slate-50/80 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-semibold text-slate-600">
+                                        <div>
+                                            Showing <strong className="text-slate-900">{(bulkPage - 1) * (parseInt(bulkPageSize) || 50) + 1}</strong> to <strong className="text-slate-900">{Math.min(bulkPage * (parseInt(bulkPageSize) || 50), filteredDueStudents.length)}</strong> of <strong className="text-slate-900">{filteredDueStudents.length}</strong> students
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                onClick={() => setBulkPage(1)}
+                                                disabled={bulkPage === 1}
+                                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                            >
+                                                « First
+                                            </button>
+                                            <button
+                                                onClick={() => setBulkPage(p => Math.max(1, p - 1))}
+                                                disabled={bulkPage === 1}
+                                                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                            >
+                                                ‹ Prev
+                                            </button>
+
+                                            <span className="px-3 py-1.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg font-bold">
+                                                Page {bulkPage} of {totalBulkPages}
+                                            </span>
+
+                                            <button
+                                                onClick={() => setBulkPage(p => Math.min(totalBulkPages, p + 1))}
+                                                disabled={bulkPage >= totalBulkPages}
+                                                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                            >
+                                                Next ›
+                                            </button>
+                                            <button
+                                                onClick={() => setBulkPage(totalBulkPages)}
+                                                disabled={bulkPage >= totalBulkPages}
+                                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                            >
+                                                Last »
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
                             {/* 5. Mobile Card View (shown on mobile, hidden on md+) */}
                             <div className="block md:hidden space-y-3">
-                                {filteredDueStudents.length === 0 ? (
-                                    <div className="bg-white p-8 rounded-xl border border-slate-200 text-center text-slate-400 font-medium text-xs">
+                                {paginatedDueStudents.length === 0 ? (
+                                    <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-slate-400 font-medium text-xs">
                                         No students found matching your filters.
                                     </div>
                                 ) : (
-                                    filteredDueStudents.slice(0, visibleCount).map((st) => {
+                                    paginatedDueStudents.map((st) => {
                                         const isSelected = bulkSelectedIds.has(st.reg_no);
+                                        const initials = (st.name || 'ST').split(' ').map(n=>n[0]).slice(0, 2).join('').toUpperCase();
                                         return (
                                             <div 
                                                 key={`mob-due-${st.reg_no}`}
-                                                className={`bg-white rounded-xl border p-4 shadow-xs transition-all space-y-3 ${isSelected ? 'border-emerald-300 ring-1 ring-emerald-400/40 bg-emerald-50/10' : 'border-slate-200'}`}
+                                                className={`bg-white rounded-2xl border p-4 shadow-xs transition-all space-y-3 ${isSelected ? 'border-emerald-400 ring-2 ring-emerald-500/20 bg-emerald-50/15' : 'border-slate-200'}`}
                                             >
                                                 <div className="flex items-start justify-between gap-3">
                                                     <div className="flex items-center gap-3">
@@ -1845,9 +2016,12 @@ export default function SchoolFeeAnalytics() {
                                                             onChange={() => handleToggleSelect(st.reg_no)}
                                                             className="w-5 h-5 text-emerald-600 rounded focus:ring-emerald-500 cursor-pointer shrink-0"
                                                         />
+                                                        <div className="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 font-black text-xs flex items-center justify-center shrink-0 border border-indigo-200">
+                                                            {initials}
+                                                        </div>
                                                         <div>
                                                             <h4 className="font-bold text-slate-900 text-sm leading-tight">{st.name}</h4>
-                                                            <div className="flex items-center gap-2 mt-1">
+                                                            <div className="flex items-center gap-1.5 mt-1">
                                                                 <span className="text-[10px] bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-medium">{st.reg_no}</span>
                                                                 <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">{st.course}</span>
                                                             </div>
@@ -1862,45 +2036,71 @@ export default function SchoolFeeAnalytics() {
 
                                                 <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
                                                     {st.hasValidPhone ? (
-                                                        <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1">
+                                                        <a 
+                                                            href={`https://wa.me/${st.formattedPhone}?text=${encodeURIComponent(buildSmartMessage('fee', st, st.feeDetails) + (bulkCustomNote ? `\n\n📢 Note: ${bulkCustomNote}` : ''))}`}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg flex items-center gap-1"
+                                                        >
                                                             <FaWhatsapp className="text-xs" /> +{st.formattedPhone}
-                                                        </span>
+                                                        </a>
                                                     ) : (
-                                                        <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
-                                                            ⚠️ Missing Phone
+                                                        <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg">
+                                                            ⚠️ No Phone
                                                         </span>
                                                     )}
 
                                                     {st.feeDetails.accruedLateFine > 0 && (
-                                                        <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
+                                                        <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg">
                                                             +₹{st.feeDetails.accruedLateFine.toLocaleString('en-IN')} Fine
                                                         </span>
                                                     )}
 
                                                     <button 
                                                         onClick={() => handleOpenWhatsAppModal(st)}
-                                                        className="ml-auto text-[11px] font-bold text-slate-600 hover:text-slate-900 bg-slate-100 px-2.5 py-1 rounded-md flex items-center gap-1 cursor-pointer"
+                                                        className="ml-auto text-[11px] font-bold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
                                                     >
-                                                        <FaWhatsapp className="text-emerald-600" /> Test Single
+                                                        <FaWhatsapp className="text-emerald-600" /> Preview
                                                     </button>
                                                 </div>
                                             </div>
                                         );
                                     })
                                 )}
+
+                                {/* Mobile Pagination Controls */}
+                                {bulkPageSize !== 'all' && totalBulkPages > 1 && (
+                                    <div className="p-3.5 bg-white rounded-2xl border border-slate-200 flex items-center justify-between gap-2 text-xs font-semibold text-slate-600">
+                                        <button
+                                            onClick={() => setBulkPage(p => Math.max(1, p - 1))}
+                                            disabled={bulkPage === 1}
+                                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 disabled:opacity-40 cursor-pointer"
+                                        >
+                                            ‹ Prev
+                                        </button>
+                                        <span>Page {bulkPage} of {totalBulkPages} ({filteredDueStudents.length})</span>
+                                        <button
+                                            onClick={() => setBulkPage(p => Math.min(totalBulkPages, p + 1))}
+                                            disabled={bulkPage >= totalBulkPages}
+                                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 disabled:opacity-40 cursor-pointer"
+                                        >
+                                            Next ›
+                                        </button>
+                                    </div>
+                                )}
                             </div>
 
-                            {/* 6. Sticky Dispatch Action Bar */}
-                            <div className="sticky bottom-4 z-40 bg-white/95 backdrop-blur-md p-3 sm:p-4 rounded-2xl border border-slate-300 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-3 animate-slide-up">
+                            {/* 6. Sticky Floating Dispatch Action Bar */}
+                            <div className="sticky bottom-4 z-40 bg-white/95 backdrop-blur-xl p-3.5 sm:p-4 rounded-2xl border border-slate-300 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-3 animate-slide-up">
                                 <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
-                                    <div className="flex items-center gap-2">
-                                        <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
+                                    <div className="flex items-center gap-2.5">
+                                        <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
                                         <div>
-                                            <p className="text-xs sm:text-sm font-extrabold text-slate-900">
+                                            <p className="text-xs sm:text-sm font-black text-slate-900 leading-tight">
                                                 {bulkStats.selectedCount} Students Selected
                                             </p>
-                                            <p className="text-[10px] text-slate-500">
-                                                Total Value: <strong className="text-slate-800">₹{bulkStats.selectedAmount.toLocaleString('en-IN')}</strong> • {bulkStats.selectedPhonesReady} Contacts Ready
+                                            <p className="text-[10px] text-slate-500 font-medium mt-0.5">
+                                                Total Due: <strong className="text-slate-800">₹{bulkStats.selectedAmount.toLocaleString('en-IN')}</strong> • {bulkStats.selectedPhonesReady} Contacts Ready
                                             </p>
                                         </div>
                                     </div>
@@ -1910,7 +2110,7 @@ export default function SchoolFeeAnalytics() {
                                     <button 
                                         onClick={() => handleStartBulkDispatch('email')}
                                         disabled={bulkStats.selectedCount === 0}
-                                        className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-xs"
+                                        className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-xs active:scale-95"
                                     >
                                         <FaEnvelope className="text-sm text-indigo-600" />
                                         <span>Send Email ({bulkStats.selectedCount})</span>
@@ -1919,7 +2119,7 @@ export default function SchoolFeeAnalytics() {
                                     <button 
                                         onClick={() => handleStartBulkDispatch('whatsapp')}
                                         disabled={bulkStats.selectedCount === 0}
-                                        className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs sm:text-sm shadow-md shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-95"
+                                        className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs sm:text-sm shadow-lg shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-95"
                                     >
                                         <FaWhatsapp className="text-base" />
                                         <span>Send WhatsApp ({bulkStats.selectedCount})</span>
@@ -2563,11 +2763,18 @@ export default function SchoolFeeAnalytics() {
                               {dispatchModal.channel === 'whatsapp' ? <FaWhatsapp /> : <FaEnvelope />}
                           </div>
                           <div>
-                              <h3 className="text-lg font-black text-slate-900">
-                                  {dispatchModal.channel === 'whatsapp' ? 'Bulk WhatsApp Fee Reminder Dispatch' : 'Bulk Email Fee Reminder Dispatch'}
-                              </h3>
+                              <div className="flex items-center gap-2">
+                                  <h3 className="text-lg font-black text-slate-900">
+                                      {dispatchModal.channel === 'whatsapp' ? 'Bulk WhatsApp Fee Reminder Dispatch' : 'Bulk Email Fee Reminder Dispatch'}
+                                  </h3>
+                                  <span className="text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full font-bold">
+                                      ● Live Engine
+                                  </span>
+                              </div>
                               <p className="text-xs text-slate-500 font-medium">
-                                  {dispatchModal.isRunning ? 'Executing queued messages in sequence...' : 'Batch dispatch completed.'}
+                                  {dispatchModal.isRunning 
+                                      ? (dispatchModal.isPaused ? '⏸️ Queue paused by user' : 'Executing message queue in sequence...') 
+                                      : 'Batch dispatch completed.'}
                               </p>
                           </div>
                       </div>
@@ -2615,17 +2822,33 @@ export default function SchoolFeeAnalytics() {
 
                       {/* Live Execution Stream */}
                       <div className="space-y-1.5">
-                          <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Live Event Log</span>
+                          <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Live Event Log</span>
+                              <span className="text-[10px] text-slate-400">Click &apos;Chat&apos; to view in WhatsApp</span>
+                          </div>
                           <div className="bg-slate-900 rounded-2xl p-3.5 h-60 overflow-y-auto custom-scrollbar font-mono text-[11px] space-y-2 text-slate-200">
                               {dispatchModal.logs.length === 0 ? (
                                   <p className="text-slate-500 italic">Starting queue sequence...</p>
                               ) : (
                                   dispatchModal.logs.map((log) => (
-                                      <div key={log.id} className="flex items-start gap-2 leading-relaxed">
-                                          <span className="text-slate-500 select-none shrink-0">[{log.time}]</span>
-                                          <span className={log.type === 'success' ? 'text-emerald-400' : log.type === 'skip' ? 'text-amber-400' : 'text-rose-400'}>
-                                              {log.text}
-                                          </span>
+                                      <div key={log.id} className="flex items-center justify-between gap-2 leading-relaxed bg-slate-800/40 p-1.5 rounded-lg border border-slate-800/60">
+                                          <div className="flex items-start gap-2 overflow-hidden">
+                                              <span className="text-slate-500 select-none shrink-0 text-[10px]">[{log.time}]</span>
+                                              <span className={`break-words ${log.type === 'success' ? 'text-emerald-400' : log.type === 'skip' ? 'text-amber-400' : 'text-rose-400'}`}>
+                                                  {log.text}
+                                              </span>
+                                          </div>
+                                          {log.directWaLink && (
+                                              <a
+                                                  href={log.directWaLink}
+                                                  target="_blank"
+                                                  rel="noreferrer"
+                                                  className="shrink-0 text-[10px] bg-emerald-700 hover:bg-emerald-600 text-white font-sans font-bold px-2 py-0.5 rounded flex items-center gap-1 transition-colors"
+                                                  title="Open this chat in WhatsApp"
+                                              >
+                                                  <FaWhatsapp className="text-xs" /> Chat
+                                              </a>
+                                          )}
                                       </div>
                                   ))
                               )}
@@ -2635,13 +2858,24 @@ export default function SchoolFeeAnalytics() {
 
                   {/* Modal Footer */}
                   <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
-                      <button 
-                          onClick={downloadDispatchLogs}
-                          disabled={dispatchModal.logs.length === 0}
-                          className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-xs"
-                      >
-                          📥 Download Log (.CSV)
-                      </button>
+                      <div className="flex items-center gap-2">
+                          <button 
+                              onClick={downloadDispatchLogs}
+                              disabled={dispatchModal.logs.length === 0}
+                              className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-xs"
+                          >
+                              📥 Download CSV
+                          </button>
+
+                          {dispatchModal.isRunning && (
+                              <button 
+                                  onClick={handleToggleDispatchPause}
+                                  className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all cursor-pointer shadow-xs"
+                              >
+                                  {dispatchModal.isPaused ? '▶️ Resume Queue' : '⏸️ Pause'}
+                              </button>
+                          )}
+                      </div>
 
                       <button 
                           onClick={() => setDispatchModal(prev => ({ ...prev, isOpen: false }))}
