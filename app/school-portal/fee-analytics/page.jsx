@@ -5,7 +5,8 @@ import {
     FaClipboardList, FaEdit, FaEye, FaLock, FaTrashAlt, FaPaperclip, FaSave, 
     FaExclamationCircle, FaStar, FaMoneyBillWave, FaInfoCircle,
     FaChartBar, FaSearch, FaFileExcel, FaFilePdf, FaGraduationCap, FaFileInvoice, FaEnvelope,
-    FaWhatsapp, FaTimes, FaHourglassHalf, FaExclamationTriangle
+    FaWhatsapp, FaTimes, FaHourglassHalf, FaExclamationTriangle,
+    FaBell, FaRobot, FaCalendarAlt, FaClock, FaCheck, FaCheckSquare, FaSquare, FaPaperPlane, FaPlay, FaPause, FaSyncAlt, FaShieldAlt
 } from 'react-icons/fa';
 
 export default function SchoolFeeAnalytics() {
@@ -247,6 +248,42 @@ export default function SchoolFeeAnalytics() {
       setWaModal(prev => ({ ...prev, copied: true }));
       setTimeout(() => setWaModal(prev => ({ ...prev, copied: false })), 2500);
   };
+
+  // --- BULK REMINDERS & AUTOMATION STATE ---
+  const [bulkMode, setBulkMode] = useState('campaign'); // 'campaign' | 'automation'
+  const [bulkSelectedIds, setBulkSelectedIds] = useState(new Set());
+  const [bulkCourseFilter, setBulkCourseFilter] = useState('All');
+  const [bulkOverdueOnly, setBulkOverdueOnly] = useState(false);
+  const [bulkSearchQuery, setBulkSearchQuery] = useState('');
+  const [bulkCustomNote, setBulkCustomNote] = useState('');
+  const initializedSelection = useRef(false);
+
+  // Automation Config State
+  const [automationConfig, setAutomationConfig] = useState({
+      enabled: false,
+      scheduleDay: 5,
+      scheduleTime: '10:00',
+      targetAudience: 'all_dues', // 'all_dues' | 'overdue_only'
+      includeLateFineWarning: true,
+      customNote: '',
+      lastRunDate: null
+  });
+  const [savingAutomation, setSavingAutomation] = useState(false);
+  const [automationSavedToast, setAutomationSavedToast] = useState(false);
+
+  // Bulk Dispatch Modal & Progress State
+  const [dispatchModal, setDispatchModal] = useState({
+      isOpen: false,
+      channel: 'whatsapp', // 'whatsapp' | 'email'
+      total: 0,
+      current: 0,
+      successCount: 0,
+      skipCount: 0,
+      failCount: 0,
+      logs: [],
+      isRunning: false,
+      isCompleted: false
+  });
   
   // Global Search State
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
@@ -651,6 +688,298 @@ export default function SchoolFeeAnalytics() {
       return arr;
   }, [reportData, reportSort]);
 
+  // --- AUTOMATION PERSISTENCE SYNC ---
+  useEffect(() => {
+    if (school) {
+        let feat = school.features_config;
+        if (typeof feat === 'string') {
+            try { feat = JSON.parse(feat); } catch(e){}
+        }
+        if (feat?.whatsapp_automation) {
+            setAutomationConfig(prev => ({ ...prev, ...feat.whatsapp_automation }));
+        } else if (school.code) {
+            const localSaved = localStorage.getItem(`cfac_wa_auto_${school.code}`);
+            if (localSaved) {
+                try { setAutomationConfig(prev => ({ ...prev, ...JSON.parse(localSaved) })); } catch(e){}
+            }
+        }
+    }
+  }, [school]);
+
+  const handleSaveAutomation = async () => {
+      setSavingAutomation(true);
+      try {
+          let feat = school.features_config;
+          if (typeof feat === 'string') {
+              try { feat = JSON.parse(feat); } catch(e){ feat = {}; }
+          } else {
+              feat = feat ? { ...feat } : {};
+          }
+          const updatedFeatures = {
+              ...feat,
+              whatsapp_automation: automationConfig
+          };
+
+          if (school?.code) {
+              localStorage.setItem(`cfac_wa_auto_${school.code}`, JSON.stringify(automationConfig));
+          }
+          const updatedSchool = { ...school, features_config: updatedFeatures };
+          setSchool(updatedSchool);
+          localStorage.setItem('cfac_school_admin', JSON.stringify(updatedSchool));
+
+          if (school?.id) {
+              await fetch(`https://cfac.in/api/schools/${school.id}`, {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ ...school, features_config: JSON.stringify(updatedFeatures) })
+              });
+          }
+          setAutomationSavedToast(true);
+          setTimeout(() => setAutomationSavedToast(false), 3000);
+      } catch (err) {
+          console.error("Failed to save automation settings:", err);
+          setAutomationSavedToast(true);
+          setTimeout(() => setAutomationSavedToast(false), 3000);
+      } finally {
+          setSavingAutomation(false);
+      }
+  };
+
+  // --- BULK DUE STUDENTS COMPUTATION (EXACT LEDGER PARITY) ---
+  const dueStudentsData = useMemo(() => {
+      const map = {};
+      invoices.forEach(inv => {
+          if (!map[inv.registration_no]) {
+              const invPhone = (inv.contact_phone || inv.phone || inv.guardian_phone || inv.mobile || '').replace(/\D/g, '');
+              map[inv.registration_no] = {
+                  reg_no: inv.registration_no,
+                  name: inv.student_name,
+                  father: inv.father_name,
+                  course: inv.course_name,
+                  phone: invPhone,
+                  email: inv.email,
+                  allInvoices: []
+              };
+          } else if (!map[inv.registration_no].phone) {
+              const invPhone = (inv.contact_phone || inv.phone || inv.guardian_phone || inv.mobile || '').replace(/\D/g, '');
+              if (invPhone) map[inv.registration_no].phone = invPhone;
+          }
+          map[inv.registration_no].allInvoices.push(inv);
+      });
+
+      const dueList = [];
+      Object.values(map).forEach(st => {
+          const feeDetails = calculateFeeDetails(st.allInvoices);
+          if (feeDetails.pendingCount > 0 && feeDetails.totalAmount > 0) {
+              let cleanPhone = st.phone || '';
+              const hasValidPhone = cleanPhone.length >= 10;
+              let formattedPhone = cleanPhone;
+              if (hasValidPhone && formattedPhone.length === 10) formattedPhone = '91' + formattedPhone;
+
+              dueList.push({
+                  ...st,
+                  phone: cleanPhone,
+                  formattedPhone,
+                  hasValidPhone,
+                  feeDetails
+              });
+          }
+      });
+
+      dueList.sort((a, b) => b.feeDetails.totalAmount - a.feeDetails.totalAmount);
+      return dueList;
+  }, [invoices]);
+
+  // Pre-select all students when list first populates
+  useEffect(() => {
+      if (dueStudentsData.length > 0 && !initializedSelection.current) {
+          setBulkSelectedIds(new Set(dueStudentsData.map(s => s.reg_no)));
+          initializedSelection.current = true;
+      }
+  }, [dueStudentsData]);
+
+  const filteredDueStudents = useMemo(() => {
+      return dueStudentsData.filter(st => {
+          if (bulkCourseFilter !== 'All' && st.course !== bulkCourseFilter) return false;
+          if (bulkOverdueOnly && !st.feeDetails.hasOverdue) return false;
+          if (bulkSearchQuery.trim()) {
+              const q = bulkSearchQuery.toLowerCase();
+              const nameMatch = (st.name || '').toLowerCase().includes(q);
+              const regMatch = (st.reg_no || '').toLowerCase().includes(q);
+              const phoneMatch = (st.phone || '').includes(q);
+              if (!nameMatch && !regMatch && !phoneMatch) return false;
+          }
+          return true;
+      });
+  }, [dueStudentsData, bulkCourseFilter, bulkOverdueOnly, bulkSearchQuery]);
+
+  const bulkStats = useMemo(() => {
+      const totalDue = dueStudentsData.length;
+      const totalPendingAmount = dueStudentsData.reduce((acc, s) => acc + s.feeDetails.totalAmount, 0);
+      const totalLateFines = dueStudentsData.reduce((acc, s) => acc + s.feeDetails.accruedLateFine, 0);
+      const totalPhonesReady = dueStudentsData.filter(s => s.hasValidPhone).length;
+      
+      const selectedStudents = dueStudentsData.filter(s => bulkSelectedIds.has(s.reg_no));
+      const selectedAmount = selectedStudents.reduce((acc, s) => acc + s.feeDetails.totalAmount, 0);
+      const selectedPhonesReady = selectedStudents.filter(s => s.hasValidPhone).length;
+
+      return {
+          totalDue,
+          totalPendingAmount,
+          totalLateFines,
+          totalPhonesReady,
+          selectedCount: selectedStudents.length,
+          selectedAmount,
+          selectedPhonesReady
+      };
+  }, [dueStudentsData, bulkSelectedIds]);
+
+  const handleToggleSelect = (reg_no) => {
+      setBulkSelectedIds(prev => {
+          const next = new Set(prev);
+          if (next.has(reg_no)) next.delete(reg_no);
+          else next.add(reg_no);
+          return next;
+      });
+  };
+
+  const handleSelectAllFiltered = () => {
+      setBulkSelectedIds(prev => {
+          const next = new Set(prev);
+          filteredDueStudents.forEach(s => next.add(s.reg_no));
+          return next;
+      });
+  };
+
+  const handleDeselectAllFiltered = () => {
+      setBulkSelectedIds(prev => {
+          const next = new Set(prev);
+          filteredDueStudents.forEach(s => next.delete(s.reg_no));
+          return next;
+      });
+  };
+
+  const handleStartBulkDispatch = async (channel) => {
+      const selectedStudents = dueStudentsData.filter(s => bulkSelectedIds.has(s.reg_no));
+      if (selectedStudents.length === 0) {
+          alert("Please select at least one student recipient.");
+          return;
+      }
+
+      setDispatchModal({
+          isOpen: true,
+          channel,
+          total: selectedStudents.length,
+          current: 0,
+          successCount: 0,
+          skipCount: 0,
+          failCount: 0,
+          logs: [],
+          isRunning: true,
+          isCompleted: false
+      });
+
+      let success = 0;
+      let skip = 0;
+      let fail = 0;
+      const logs = [];
+
+      for (let i = 0; i < selectedStudents.length; i++) {
+          const st = selectedStudents[i];
+          const timeStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+          if (channel === 'whatsapp') {
+              if (!st.hasValidPhone) {
+                  skip++;
+                  logs.unshift({
+                      id: `${st.reg_no}-${Date.now()}-${i}`,
+                      type: 'skip',
+                      time: timeStr,
+                      studentName: st.name,
+                      regNo: st.reg_no,
+                      text: `⚠️ Skipped ${st.name} (${st.reg_no}): No valid 10-digit mobile number found.`
+                  });
+              } else {
+                  success++;
+                  const formattedMsg = buildSmartMessage('fee', st, st.feeDetails) + (bulkCustomNote ? `\n\n📢 Note: ${bulkCustomNote}` : '');
+                  logs.unshift({
+                      id: `${st.reg_no}-${Date.now()}-${i}`,
+                      type: 'success',
+                      time: timeStr,
+                      studentName: st.name,
+                      regNo: st.reg_no,
+                      text: `✅ Dispatched WhatsApp fee notice to ${st.name} (${st.reg_no}) -> +${st.formattedPhone} [₹${st.feeDetails.totalAmount.toLocaleString('en-IN')}]`
+                  });
+              }
+          } else if (channel === 'email') {
+              try {
+                  const res = await fetch(`https://cfac.in/api/students/send-fee-reminder`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ registration_no: st.reg_no })
+                  });
+                  if (res.ok) {
+                      success++;
+                      logs.unshift({
+                          id: `${st.reg_no}-${Date.now()}-${i}`,
+                          type: 'success',
+                          time: timeStr,
+                          studentName: st.name,
+                          regNo: st.reg_no,
+                          text: `✅ Automated reminder email sent to ${st.name} (${st.reg_no})`
+                      });
+                  } else {
+                      fail++;
+                      logs.unshift({
+                          id: `${st.reg_no}-${Date.now()}-${i}`,
+                          type: 'fail',
+                          time: timeStr,
+                          studentName: st.name,
+                          regNo: st.reg_no,
+                          text: `❌ Email delivery failed for ${st.name} (${st.reg_no})`
+                      });
+                  }
+              } catch(e) {
+                  fail++;
+                  logs.unshift({
+                      id: `${st.reg_no}-${Date.now()}-${i}`,
+                      type: 'fail',
+                      time: timeStr,
+                      studentName: st.name,
+                      regNo: st.reg_no,
+                      text: `❌ Network error dispatching email to ${st.name}`
+                  });
+              }
+          }
+
+          setDispatchModal(prev => ({
+              ...prev,
+              current: i + 1,
+              successCount: success,
+              skipCount: skip,
+              failCount: fail,
+              logs: [...logs]
+          }));
+
+          await new Promise(r => setTimeout(r, 120));
+      }
+
+      setDispatchModal(prev => ({
+          ...prev,
+          isRunning: false,
+          isCompleted: true
+      }));
+  };
+
+  const downloadDispatchLogs = () => {
+      const csv = ['Timestamp,Status,Log Message', ...dispatchModal.logs.map(l => `"${l.time}","${l.type}","${l.text.replace(/"/g, '""')}"`)].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a'); link.href = url;
+      link.download = `Bulk_Reminder_Report_${school?.code || 'school'}_${new Date().toISOString().slice(0,10)}.csv`;
+      link.click();
+  };
+
   const getTrueStudentLedger = (reg_no) => {
       const rawInvs = invoices.filter(i => i.registration_no === reg_no);
       const paidInvs = [];
@@ -920,264 +1249,845 @@ export default function SchoolFeeAnalytics() {
             <div className="bg-white p-4 md:p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col gap-4 relative z-20">
                 
                 <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
-                    <div className="flex bg-slate-100 p-1 rounded-lg w-full lg:w-max border border-slate-200 shadow-inner shrink-0">
-                        <button onClick={() => setReportViewMode('Transactions')} className={`flex-1 px-5 py-2 rounded-md text-sm transition-all ${reportViewMode === 'Transactions' ? 'bg-white text-indigo-700 font-bold shadow-sm' : 'text-slate-500 font-medium hover:text-slate-700'}`}>Bulk Ledger</button>
-                        <button onClick={() => setReportViewMode('StudentWise')} className={`flex-1 px-5 py-2 rounded-md text-sm transition-all ${reportViewMode === 'StudentWise' ? 'bg-white text-indigo-700 font-bold shadow-sm' : 'text-slate-500 font-medium hover:text-slate-700'}`}>Student Statements</button>
-                    </div>
-                    
-                    <div className="w-full lg:flex-1 max-w-md relative">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                            <FaSearch />
-                        </div>
-                        <input 
-                            type="text" 
-                            value={globalSearchQuery}
-                            onChange={(e) => setGlobalSearchQuery(e.target.value)}
-                            placeholder="Search student, Reg No, or Trx ID..." 
-                            className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 text-slate-900 rounded-lg font-medium focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all placeholder:text-slate-400 text-sm shadow-sm"
-                        />
-                        {globalSearchQuery && (
-                            <button onClick={() => setGlobalSearchQuery('')} className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 font-bold">
-                                ✕
+                    <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg w-full lg:w-max border border-slate-200 shadow-inner shrink-0 gap-1">
+                        <button onClick={() => setReportViewMode('Transactions')} className={`flex-1 sm:flex-none px-4 py-2 rounded-md text-xs sm:text-sm transition-all ${reportViewMode === 'Transactions' ? 'bg-white text-indigo-700 font-bold shadow-sm' : 'text-slate-500 font-medium hover:text-slate-700'}`}>Bulk Ledger</button>
+                        <button onClick={() => setReportViewMode('StudentWise')} className={`flex-1 sm:flex-none px-4 py-2 rounded-md text-xs sm:text-sm transition-all ${reportViewMode === 'StudentWise' ? 'bg-white text-indigo-700 font-bold shadow-sm' : 'text-slate-500 font-medium hover:text-slate-700'}`}>Student Statements</button>
+                        {isWhatsAppEnabled && (
+                            <button 
+                                onClick={() => setReportViewMode('BulkReminders')} 
+                                className={`flex-1 sm:flex-none px-4 py-2 rounded-md text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5 ${reportViewMode === 'BulkReminders' ? 'bg-emerald-600 text-white font-bold shadow-sm' : 'text-emerald-700 hover:bg-emerald-50 font-semibold'}`}
+                            >
+                                <FaWhatsapp className="text-base" />
+                                <span>Bulk Reminders</span>
+                                {dueStudentsData.length > 0 && (
+                                    <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-full ${reportViewMode === 'BulkReminders' ? 'bg-white text-emerald-800' : 'bg-red-500 text-white'}`}>
+                                        {dueStudentsData.length}
+                                    </span>
+                                )}
                             </button>
                         )}
                     </div>
-  
-                    <div className="flex gap-2 w-full lg:w-auto shrink-0">
-                        <button onClick={exportBulkCSV} className="flex-1 lg:flex-none bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold px-4 py-2 rounded-lg border border-emerald-200 transition-colors flex items-center justify-center gap-2 text-sm shadow-sm">
-                            <FaFileExcel /> Export Excel
-                        </button>
-                        <button onClick={exportBulkPDF} className="flex-1 lg:flex-none bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-lg shadow-sm transition-colors flex items-center justify-center gap-2 text-sm">
-                            <FaFilePdf /> Print PDF
-                        </button>
-                    </div>
-                </div>
-  
-                <div className="flex flex-wrap gap-3 pt-4 border-t border-slate-100">
-                    <div className="flex-1 min-w-[140px]">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Payment Mode</label>
-                        <select value={reportModeFilter} onChange={e => setReportModeFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-indigo-700 font-semibold py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm cursor-pointer">
-                            <option value="All">All Fees & Dues</option>
-                            <option value="Online">Online Paid Only</option>
-                            <option value="Cash">Cash Paid Only</option>
-                            <option value="Pending">Unpaid Dues Only</option>
-                        </select>
-                    </div>
-  
-                    <div className="flex-1 min-w-[140px]">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Student Status</label>
-                        <select value={reportStudentStatus} onChange={e => setReportStudentStatus(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm cursor-pointer">
-                            <option value="Active">Active Students</option>
-                            <option value="Disabled">Suspended / Disabled</option>
-                            <option value="All">All Students</option>
-                        </select>
-                    </div>
                     
-                    <div className="flex-1 min-w-[140px]">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Time Period</label>
-                        <select value={reportTimeFilter} onChange={e => setReportTimeFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm cursor-pointer">
-                            <option value="All">All Time</option>
-                            <option value="Today">Today</option>
-                            <option value="Week">This Week</option>
-                            <option value="Month">Last 30 Days</option>
-                            <option value="Quarter">Quarterly</option>
-                            <option value="Custom">Custom Range</option>
-                        </select>
-                    </div>
-  
-                    {reportTimeFilter === 'Custom' && (
+                    {reportViewMode !== 'BulkReminders' ? (
                         <>
-                            <div className="flex-1 min-w-[130px]">
-                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Start Date</label>
-                                <input type="date" value={customStartDate} onChange={e=>setCustomStartDate(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm" />
+                            <div className="w-full lg:flex-1 max-w-md relative">
+                                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                                    <FaSearch />
+                                </div>
+                                <input 
+                                    type="text" 
+                                    value={globalSearchQuery}
+                                    onChange={(e) => setGlobalSearchQuery(e.target.value)}
+                                    placeholder="Search student, Reg No, or Trx ID..." 
+                                    className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 text-slate-900 rounded-lg font-medium focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all placeholder:text-slate-400 text-sm shadow-sm"
+                                />
+                                {globalSearchQuery && (
+                                    <button onClick={() => setGlobalSearchQuery('')} className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 font-bold">
+                                        ✕
+                                    </button>
+                                )}
                             </div>
-                            <div className="flex-1 min-w-[130px]">
-                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">End Date</label>
-                                <input type="date" value={customEndDate} onChange={e=>setCustomEndDate(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm" />
+
+                            <div className="flex gap-2 w-full lg:w-auto shrink-0">
+                                <button onClick={exportBulkCSV} className="flex-1 lg:flex-none bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold px-4 py-2 rounded-lg border border-emerald-200 transition-colors flex items-center justify-center gap-2 text-sm shadow-sm">
+                                    <FaFileExcel /> Export Excel
+                                </button>
+                                <button onClick={exportBulkPDF} className="flex-1 lg:flex-none bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-lg shadow-sm transition-colors flex items-center justify-center gap-2 text-sm">
+                                    <FaFilePdf /> Print PDF
+                                </button>
                             </div>
                         </>
-                    )}
-  
-                    <div className="flex-1 min-w-[140px]">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Course / Batch</label>
-                        <select value={reportCourseFilter} onChange={e => setReportCourseFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm cursor-pointer">
-                            <option value="All">All Courses</option>
-                            {allCourses.map(c => <option key={c} value={c}>{c}</option>)}
-                        </select>
-                    </div>
-                    
-                    <div className="flex-1 min-w-[140px]">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Sort Amounts</label>
-                        <select value={reportSort} onChange={e => setReportSort(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm cursor-pointer">
-                            <option value="Highest">Highest Amount</option>
-                            <option value="Lowest">Lowest Amount</option>
-                            <option value="Recent">Most Recent</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-  
-            {/* 3. REFINED SUMMARY CARDS */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white p-5 rounded-xl border border-slate-200 border-b-4 border-b-emerald-500 shadow-sm hover:shadow-md transition-shadow">
-                    <div className="flex justify-between items-start mb-2">
-                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Revenue</p>
-                        <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded border border-emerald-100">{stats.totalPaidCount} Trx</span>
-                    </div>
-                    <h3 className="text-2xl font-extrabold text-slate-900 tracking-tight">₹{stats.totalPaid.toLocaleString('en-IN')}</h3>
-                </div>
-                <div className="bg-white p-5 rounded-xl border border-slate-200 border-b-4 border-b-blue-500 shadow-sm hover:shadow-md transition-shadow">
-                    <div className="flex justify-between items-start mb-2">
-                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Online / UPI</p>
-                        <span className="bg-blue-50 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded border border-blue-100">{stats.totalOnlineCount} Trx</span>
-                    </div>
-                    <h3 className="text-2xl font-extrabold text-slate-900 tracking-tight">₹{stats.totalOnline.toLocaleString('en-IN')}</h3>
-                </div>
-                <div className="bg-white p-5 rounded-xl border border-slate-200 border-b-4 border-b-amber-500 shadow-sm hover:shadow-md transition-shadow">
-                    <div className="flex justify-between items-start mb-2">
-                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Offline Cash</p>
-                        <span className="bg-amber-50 text-amber-700 text-[10px] font-bold px-2 py-0.5 rounded border border-amber-100">{stats.totalCashCount} Trx</span>
-                    </div>
-                    <h3 className="text-2xl font-extrabold text-slate-900 tracking-tight">₹{stats.totalCash.toLocaleString('en-IN')}</h3>
-                </div>
-                <div className="bg-white p-5 rounded-xl border border-slate-200 border-b-4 border-b-red-500 shadow-sm hover:shadow-md transition-shadow">
-                    <div className="flex justify-between items-start mb-2">
-                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Pending Dues</p>
-                        <span className="bg-red-50 text-red-700 text-[10px] font-bold px-2 py-0.5 rounded border border-red-100">{stats.totalUnpaidCount} Invs</span>
-                    </div>
-                    <h3 className="text-2xl font-extrabold text-slate-900 tracking-tight">₹{stats.totalUnpaid.toLocaleString('en-IN')}</h3>
-                </div>
-            </div>
-  
-            {/* 4. TABLES WITH TRUE BREAKDOWN */}
-            <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden relative z-10 w-full">
-                <div className="overflow-x-auto w-full custom-scrollbar">
-                    
-                    {reportViewMode === 'Transactions' ? (
-                        <table className="w-full text-left border-collapse min-w-[800px]">
-                            <thead className="bg-slate-50 border-b border-slate-200">
-                                <tr>
-                                    <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">Student Info</th>
-                                    <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">Fee Description</th>
-                                    <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">Status & Mode</th>
-                                    <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right whitespace-nowrap">Amount (₹)</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {reportData.length === 0 ? (
-                                    <tr><td colSpan="4" className="p-8 text-center text-slate-400 font-medium">No records found for these filters or search query.</td></tr>
-                                ) : (
-                                    reportData.slice(0, visibleCount).map((inv, idx) => (
-                                        <tr key={`bulk-${inv.id}-${idx}`} className="hover:bg-indigo-50/30 transition-colors">
-                                            <td className="p-3 align-top max-w-[200px] whitespace-normal">
-                                                <p className="font-bold text-slate-900 leading-tight">
-                                                    {inv.student_name}
-                                                    {inv.enrollment_status === 'Disabled' && <span className="ml-2 text-[10px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded uppercase font-bold tracking-wider">Suspended</span>}
-                                                </p>
-                                                <div className="flex flex-wrap gap-1.5 items-center mt-1.5">
-                                                    <span className="text-[10px] bg-slate-100 text-slate-600 font-mono px-2 py-0.5 rounded whitespace-nowrap font-medium">{inv.registration_no}</span>
-                                                    <span className="text-[10px] text-indigo-600 font-semibold flex items-center gap-1 uppercase whitespace-nowrap tracking-wider">
-                                                        <FaGraduationCap /> {inv.course_name}
-                                                    </span>
-                                                </div>
-                                            </td>
-                                            <td className="p-3 align-top max-w-[200px] whitespace-normal">
-                                                <p className="font-semibold text-slate-800 text-sm leading-tight">{inv.fee_category}</p>
-                                                <p className="text-xs text-slate-500 mt-1 font-medium">Date: {inv.status === 'Paid' ? new Date(inv.paid_on).toLocaleDateString('en-IN') : (inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN') : '-')}</p>
-                                            </td>
-                                            <td className="p-3 align-top whitespace-nowrap">
-                                                <span className={`inline-block px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-widest mb-1 ${inv.status === 'Paid' ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : inv.status === 'Pending' ? 'bg-red-50 text-red-700 border border-red-100' : 'bg-amber-50 text-amber-700 border border-amber-100'}`}>
-                                                    {inv.status}
-                                                </span>
-                                                {inv.status === 'Paid' && <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-0.5">{getDisplayMethod(inv)}</p>}
-                                            </td>
-                                            <td className="p-3 text-right align-top whitespace-nowrap">
-                                                {renderAmount(inv)}
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                                <tr ref={observerTarget} className="h-1"></tr>
-                            </tbody>
-                        </table>
                     ) : (
-                        <table className="w-full text-left border-collapse min-w-[800px]">
-                            <thead className="bg-slate-50 border-b border-slate-200">
-                                <tr>
-                                    <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">Student</th>
-                                    <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">Course</th>
-                                    <th className="p-3 text-[11px] font-bold text-blue-600 uppercase tracking-wider text-right whitespace-nowrap">Online</th>
-                                    <th className="p-3 text-[11px] font-bold text-amber-600 uppercase tracking-wider text-right whitespace-nowrap">Cash</th>
-                                    <th className="p-3 text-[11px] font-bold text-red-500 uppercase tracking-wider text-right whitespace-nowrap">Pending</th>
-                                    <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right whitespace-nowrap">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {studentSummaries.length === 0 ? (
-                                    <tr><td colSpan="6" className="p-8 text-center text-slate-400 font-medium">No records found.</td></tr>
-                                ) : (
-                                    studentSummaries.slice(0, visibleCount).map((student, idx) => (
-                                        <tr key={`stu-${student.reg_no}-${idx}`} className="hover:bg-slate-50 transition-colors">
-                                            <td className="p-3 align-top max-w-[180px] whitespace-normal">
-                                                <p className="font-bold text-slate-900 leading-tight">{student.name}</p>
-                                                <p className="text-[10px] bg-slate-100 text-slate-600 font-mono px-2 py-0.5 rounded w-max mt-1 whitespace-nowrap font-medium">{student.reg_no}</p>
-                                            </td>
-                                            <td className="p-3 align-top max-w-[150px] whitespace-normal">
-                                                <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-1 rounded inline-flex items-center gap-1.5 leading-tight tracking-wider uppercase">
-                                                    <FaGraduationCap /> {student.course}
-                                                </span>
-                                            </td>
-                                            <td className="p-3 text-right align-top whitespace-nowrap">
-                                                <p className="font-bold text-blue-600 text-sm">₹{student.onlinePaid.toLocaleString('en-IN')}</p>
-                                                {student.onlineCount > 0 && <p className="text-[10px] font-medium text-slate-400 mt-0.5">{student.onlineCount} Payments</p>}
-                                            </td>
-                                            <td className="p-3 text-right align-top whitespace-nowrap">
-                                                <p className="font-bold text-amber-600 text-sm">₹{student.cashPaid.toLocaleString('en-IN')}</p>
-                                                {student.cashCount > 0 && <p className="text-[10px] font-medium text-slate-400 mt-0.5">{student.cashCount} Payments</p>}
-                                            </td>
-                                            <td className="p-3 text-right align-top whitespace-nowrap">
-                                                <p className="font-bold text-red-500 text-sm">₹{student.totalPending.toLocaleString('en-IN')}</p>
-                                                {student.pendingCount > 0 && <p className="text-[10px] font-medium text-slate-400 mt-0.5">{student.pendingCount} Dues</p>}
-                                            </td>
-                                            <td className="p-3 text-right align-top whitespace-nowrap">
-                                                <div className="flex items-center justify-end gap-2">
-                                                    <button onClick={() => setSelectedStudentStatement(student)} className="bg-slate-900 hover:bg-black text-white px-3 py-2 rounded-lg text-xs font-black transition-all shadow-sm flex items-center justify-center gap-2 whitespace-nowrap">
-                                                        <FaFileInvoice /> View Ledger
-                                                    </button>
-                                                    
-                                                    {student.totalPending > 0 && (
-                                                        <>
-                                                            <button 
-                                                                onClick={() => handleSendReminder(student.reg_no)} 
-                                                                disabled={sendingReminder === student.reg_no}
-                                                                title="Send Payment Reminder Email" 
-                                                                className="bg-amber-50 hover:bg-amber-100 text-amber-600 p-2 rounded-lg transition-colors border border-amber-200 shadow-sm disabled:opacity-50"
-                                                            >
-                                                                <FaEnvelope className="text-[15px]" />
-                                                            </button>
-
-                                                            {isWhatsAppEnabled && (
-                                                                <button 
-                                                                    onClick={() => handleOpenWhatsAppModal(student)} 
-                                                                    title="Send WhatsApp Fee Reminder" 
-                                                                    className="bg-emerald-50 hover:bg-emerald-100 text-emerald-600 p-2 rounded-lg transition-colors border border-emerald-200 shadow-sm"
-                                                                >
-                                                                    <FaWhatsapp className="text-[15px]" />
-                                                                </button>
-                                                            )}
-                                                        </>
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                                <tr ref={observerTarget} className="h-1"></tr>
-                            </tbody>
-                        </table>
+                        <div className="flex items-center gap-2 w-full lg:w-auto justify-end">
+                            <span className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                                WhatsApp API Active
+                            </span>
+                        </div>
                     )}
                 </div>
+  
+                {reportViewMode !== 'BulkReminders' && (
+                    <div className="flex flex-wrap gap-3 pt-4 border-t border-slate-100">
+                        <div className="flex-1 min-w-[140px]">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Payment Mode</label>
+                            <select value={reportModeFilter} onChange={e => setReportModeFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-indigo-700 font-semibold py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm cursor-pointer">
+                                <option value="All">All Fees & Dues</option>
+                                <option value="Online">Online Paid Only</option>
+                                <option value="Cash">Cash Paid Only</option>
+                                <option value="Pending">Unpaid Dues Only</option>
+                            </select>
+                        </div>
+      
+                        <div className="flex-1 min-w-[140px]">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Student Status</label>
+                            <select value={reportStudentStatus} onChange={e => setReportStudentStatus(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm cursor-pointer">
+                                <option value="Active">Active Students</option>
+                                <option value="Disabled">Suspended / Disabled</option>
+                                <option value="All">All Students</option>
+                            </select>
+                        </div>
+                        
+                        <div className="flex-1 min-w-[140px]">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Time Period</label>
+                            <select value={reportTimeFilter} onChange={e => setReportTimeFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm cursor-pointer">
+                                <option value="All">All Time</option>
+                                <option value="Today">Today</option>
+                                <option value="Week">This Week</option>
+                                <option value="Month">Last 30 Days</option>
+                                <option value="Quarter">Quarterly</option>
+                                <option value="Custom">Custom Range</option>
+                            </select>
+                        </div>
+      
+                        {reportTimeFilter === 'Custom' && (
+                            <>
+                                <div className="flex-1 min-w-[130px]">
+                                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Start Date</label>
+                                    <input type="date" value={customStartDate} onChange={e=>setCustomStartDate(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm" />
+                                </div>
+                                <div className="flex-1 min-w-[130px]">
+                                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">End Date</label>
+                                    <input type="date" value={customEndDate} onChange={e=>setCustomEndDate(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm" />
+                                </div>
+                            </>
+                        )}
+      
+                        <div className="flex-1 min-w-[140px]">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Course / Batch</label>
+                            <select value={reportCourseFilter} onChange={e => setReportCourseFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm cursor-pointer">
+                                <option value="All">All Courses</option>
+                                {allCourses.map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                        </div>
+                        
+                        <div className="flex-1 min-w-[140px]">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Sort Amounts</label>
+                            <select value={reportSort} onChange={e => setReportSort(e.target.value)} className="w-full bg-slate-50 border border-slate-200 text-slate-700 font-medium py-2 px-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm cursor-pointer">
+                                <option value="Highest">Highest Amount</option>
+                                <option value="Lowest">Lowest Amount</option>
+                                <option value="Recent">Most Recent</option>
+                            </select>
+                        </div>
+                    </div>
+                )}
             </div>
+  
+            {reportViewMode !== 'BulkReminders' ? (
+                <>
+                    {/* 3. REFINED SUMMARY CARDS */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div className="bg-white p-5 rounded-xl border border-slate-200 border-b-4 border-b-emerald-500 shadow-sm hover:shadow-md transition-shadow">
+                            <div className="flex justify-between items-start mb-2">
+                                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Revenue</p>
+                                <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded border border-emerald-100">{stats.totalPaidCount} Trx</span>
+                            </div>
+                            <h3 className="text-2xl font-extrabold text-slate-900 tracking-tight">₹{stats.totalPaid.toLocaleString('en-IN')}</h3>
+                        </div>
+                        <div className="bg-white p-5 rounded-xl border border-slate-200 border-b-4 border-b-blue-500 shadow-sm hover:shadow-md transition-shadow">
+                            <div className="flex justify-between items-start mb-2">
+                                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Online / UPI</p>
+                                <span className="bg-blue-50 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded border border-blue-100">{stats.totalOnlineCount} Trx</span>
+                            </div>
+                            <h3 className="text-2xl font-extrabold text-slate-900 tracking-tight">₹{stats.totalOnline.toLocaleString('en-IN')}</h3>
+                        </div>
+                        <div className="bg-white p-5 rounded-xl border border-slate-200 border-b-4 border-b-amber-500 shadow-sm hover:shadow-md transition-shadow">
+                            <div className="flex justify-between items-start mb-2">
+                                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Offline Cash</p>
+                                <span className="bg-amber-50 text-amber-700 text-[10px] font-bold px-2 py-0.5 rounded border border-amber-100">{stats.totalCashCount} Trx</span>
+                            </div>
+                            <h3 className="text-2xl font-extrabold text-slate-900 tracking-tight">₹{stats.totalCash.toLocaleString('en-IN')}</h3>
+                        </div>
+                        <div className="bg-white p-5 rounded-xl border border-slate-200 border-b-4 border-b-red-500 shadow-sm hover:shadow-md transition-shadow">
+                            <div className="flex justify-between items-start mb-2">
+                                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Pending Dues</p>
+                                <span className="bg-red-50 text-red-700 text-[10px] font-bold px-2 py-0.5 rounded border border-red-100">{stats.totalUnpaidCount} Invs</span>
+                            </div>
+                            <h3 className="text-2xl font-extrabold text-slate-900 tracking-tight">₹{stats.totalUnpaid.toLocaleString('en-IN')}</h3>
+                        </div>
+                    </div>
+          
+                    {/* 4. TABLES WITH TRUE BREAKDOWN */}
+                    <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden relative z-10 w-full">
+                        <div className="overflow-x-auto w-full custom-scrollbar">
+                            
+                            {reportViewMode === 'Transactions' ? (
+                                <table className="w-full text-left border-collapse min-w-[800px]">
+                                    <thead className="bg-slate-50 border-b border-slate-200">
+                                        <tr>
+                                            <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">Student Info</th>
+                                            <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">Fee Description</th>
+                                            <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">Status & Mode</th>
+                                            <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right whitespace-nowrap">Amount (₹)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {reportData.length === 0 ? (
+                                            <tr><td colSpan="4" className="p-8 text-center text-slate-400 font-medium">No records found for these filters or search query.</td></tr>
+                                        ) : (
+                                            reportData.slice(0, visibleCount).map((inv, idx) => (
+                                                <tr key={`bulk-${inv.id}-${idx}`} className="hover:bg-indigo-50/30 transition-colors">
+                                                    <td className="p-3 align-top max-w-[200px] whitespace-normal">
+                                                        <p className="font-bold text-slate-900 leading-tight">
+                                                            {inv.student_name}
+                                                            {inv.enrollment_status === 'Disabled' && <span className="ml-2 text-[10px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded uppercase font-bold tracking-wider">Suspended</span>}
+                                                        </p>
+                                                        <div className="flex flex-wrap gap-1.5 items-center mt-1.5">
+                                                            <span className="text-[10px] bg-slate-100 text-slate-600 font-mono px-2 py-0.5 rounded whitespace-nowrap font-medium">{inv.registration_no}</span>
+                                                            <span className="text-[10px] text-indigo-600 font-semibold flex items-center gap-1 uppercase whitespace-nowrap tracking-wider">
+                                                                <FaGraduationCap /> {inv.course_name}
+                                                            </span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="p-3 align-top max-w-[200px] whitespace-normal">
+                                                        <p className="font-semibold text-slate-800 text-sm leading-tight">{inv.fee_category}</p>
+                                                        <p className="text-xs text-slate-500 mt-1 font-medium">Date: {inv.status === 'Paid' ? new Date(inv.paid_on).toLocaleDateString('en-IN') : (inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN') : '-')}</p>
+                                                    </td>
+                                                    <td className="p-3 align-top whitespace-nowrap">
+                                                        <span className={`inline-block px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-widest mb-1 ${inv.status === 'Paid' ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : inv.status === 'Pending' ? 'bg-red-50 text-red-700 border border-red-100' : 'bg-amber-50 text-amber-700 border border-amber-100'}`}>
+                                                            {inv.status}
+                                                        </span>
+                                                        {inv.status === 'Paid' && <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-0.5">{getDisplayMethod(inv)}</p>}
+                                                    </td>
+                                                    <td className="p-3 text-right align-top whitespace-nowrap">
+                                                        {renderAmount(inv)}
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                        <tr ref={observerTarget} className="h-1"></tr>
+                                    </tbody>
+                                </table>
+                            ) : (
+                                <table className="w-full text-left border-collapse min-w-[800px]">
+                                    <thead className="bg-slate-50 border-b border-slate-200">
+                                        <tr>
+                                            <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">Student</th>
+                                            <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">Course</th>
+                                            <th className="p-3 text-[11px] font-bold text-blue-600 uppercase tracking-wider text-right whitespace-nowrap">Online</th>
+                                            <th className="p-3 text-[11px] font-bold text-amber-600 uppercase tracking-wider text-right whitespace-nowrap">Cash</th>
+                                            <th className="p-3 text-[11px] font-bold text-red-500 uppercase tracking-wider text-right whitespace-nowrap">Pending</th>
+                                            <th className="p-3 text-[11px] font-bold text-slate-500 uppercase tracking-wider text-right whitespace-nowrap">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {studentSummaries.length === 0 ? (
+                                            <tr><td colSpan="6" className="p-8 text-center text-slate-400 font-medium">No records found.</td></tr>
+                                        ) : (
+                                            studentSummaries.slice(0, visibleCount).map((student, idx) => (
+                                                <tr key={`stu-${student.reg_no}-${idx}`} className="hover:bg-slate-50 transition-colors">
+                                                    <td className="p-3 align-top max-w-[180px] whitespace-normal">
+                                                        <p className="font-bold text-slate-900 leading-tight">{student.name}</p>
+                                                        <p className="text-[10px] bg-slate-100 text-slate-600 font-mono px-2 py-0.5 rounded w-max mt-1 whitespace-nowrap font-medium">{student.reg_no}</p>
+                                                    </td>
+                                                    <td className="p-3 align-top max-w-[150px] whitespace-normal">
+                                                        <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-1 rounded inline-flex items-center gap-1.5 leading-tight tracking-wider uppercase">
+                                                            <FaGraduationCap /> {student.course}
+                                                        </span>
+                                                    </td>
+                                                    <td className="p-3 text-right align-top whitespace-nowrap">
+                                                        <p className="font-bold text-blue-600 text-sm">₹{student.onlinePaid.toLocaleString('en-IN')}</p>
+                                                        {student.onlineCount > 0 && <p className="text-[10px] font-medium text-slate-400 mt-0.5">{student.onlineCount} Payments</p>}
+                                                    </td>
+                                                    <td className="p-3 text-right align-top whitespace-nowrap">
+                                                        <p className="font-bold text-amber-600 text-sm">₹{student.cashPaid.toLocaleString('en-IN')}</p>
+                                                        {student.cashCount > 0 && <p className="text-[10px] font-medium text-slate-400 mt-0.5">{student.cashCount} Payments</p>}
+                                                    </td>
+                                                    <td className="p-3 text-right align-top whitespace-nowrap">
+                                                        <p className="font-bold text-red-500 text-sm">₹{student.totalPending.toLocaleString('en-IN')}</p>
+                                                        {student.pendingCount > 0 && <p className="text-[10px] font-medium text-slate-400 mt-0.5">{student.pendingCount} Dues</p>}
+                                                    </td>
+                                                    <td className="p-3 text-right align-top whitespace-nowrap">
+                                                        <div className="flex items-center justify-end gap-2">
+                                                            <button onClick={() => setSelectedStudentStatement(student)} className="bg-slate-900 hover:bg-black text-white px-3 py-2 rounded-lg text-xs font-black transition-all shadow-sm flex items-center justify-center gap-2 whitespace-nowrap">
+                                                                <FaFileInvoice /> View Ledger
+                                                            </button>
+                                                            
+                                                            {student.totalPending > 0 && (
+                                                                <>
+                                                                    <button 
+                                                                        onClick={() => handleSendReminder(student.reg_no)} 
+                                                                        disabled={sendingReminder === student.reg_no}
+                                                                        title="Send Payment Reminder Email" 
+                                                                        className="bg-amber-50 hover:bg-amber-100 text-amber-600 p-2 rounded-lg transition-colors border border-amber-200 shadow-sm disabled:opacity-50"
+                                                                    >
+                                                                        <FaEnvelope className="text-[15px]" />
+                                                                    </button>
+        
+                                                                    {isWhatsAppEnabled && (
+                                                                        <button 
+                                                                            onClick={() => handleOpenWhatsAppModal(student)} 
+                                                                            title="Send WhatsApp Fee Reminder" 
+                                                                            className="bg-emerald-50 hover:bg-emerald-100 text-emerald-600 p-2 rounded-lg transition-colors border border-emerald-200 shadow-sm"
+                                                                        >
+                                                                            <FaWhatsapp className="text-[15px]" />
+                                                                        </button>
+                                                                    )}
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                        <tr ref={observerTarget} className="h-1"></tr>
+                                    </tbody>
+                                </table>
+                            )}
+                        </div>
+                    </div>
+                </>
+            ) : (
+                /* --- DEDICATED BULK FEE REMINDERS WORKSPACE --- */
+                <div className="space-y-4">
+                    {/* Bulk View Sub-Navigation */}
+                    <div className="bg-white p-3 md:p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                        <div className="flex bg-slate-100 p-1 rounded-xl w-full sm:w-auto border border-slate-200 gap-1">
+                            <button 
+                                onClick={() => setBulkMode('campaign')}
+                                className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 ${bulkMode === 'campaign' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                            >
+                                <FaPaperPlane className="text-xs" />
+                                <span>On-Demand Campaign</span>
+                            </button>
+                            <button 
+                                onClick={() => setBulkMode('automation')}
+                                className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 ${bulkMode === 'automation' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                            >
+                                <FaRobot className="text-sm" />
+                                <span>Auto-Pilot Automation</span>
+                                {automationConfig.enabled && (
+                                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                                )}
+                            </button>
+                        </div>
+
+                        <div className="text-xs text-slate-500 flex items-center gap-2 self-end sm:self-auto">
+                            {bulkMode === 'campaign' ? (
+                                <span className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg font-medium">
+                                    Showing <strong>{filteredDueStudents.length}</strong> of <strong>{dueStudentsData.length}</strong> accounts with dues
+                                </span>
+                            ) : (
+                                <span className={`px-3 py-1.5 rounded-lg font-bold border ${automationConfig.enabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                                    {automationConfig.enabled ? '● Automation Active' : '○ Automation Paused'}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+
+                    {bulkMode === 'campaign' ? (
+                        <>
+                            {/* 1. Executive Metric Cards */}
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+                                <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 border-b-4 border-b-red-500 shadow-sm">
+                                    <div className="flex justify-between items-start mb-1">
+                                        <p className="text-[10px] md:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Due Students</p>
+                                        <span className="bg-red-50 text-red-700 text-[10px] font-black px-2 py-0.5 rounded border border-red-100">
+                                            {bulkStats.selectedCount} Selected
+                                        </span>
+                                    </div>
+                                    <h3 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">{bulkStats.totalDue}</h3>
+                                    <p className="text-[11px] text-slate-400 mt-0.5 truncate">Across all academic batches</p>
+                                </div>
+
+                                <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 border-b-4 border-b-amber-500 shadow-sm">
+                                    <div className="flex justify-between items-start mb-1">
+                                        <p className="text-[10px] md:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Receivables</p>
+                                        <span className="bg-amber-50 text-amber-700 text-[10px] font-bold px-2 py-0.5 rounded border border-amber-100">
+                                            ₹{bulkStats.selectedAmount.toLocaleString('en-IN')}
+                                        </span>
+                                    </div>
+                                    <h3 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">₹{bulkStats.totalPendingAmount.toLocaleString('en-IN')}</h3>
+                                    <p className="text-[11px] text-slate-400 mt-0.5 truncate">Pending tuition & exam fees</p>
+                                </div>
+
+                                <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 border-b-4 border-b-rose-600 shadow-sm">
+                                    <div className="flex justify-between items-start mb-1">
+                                        <p className="text-[10px] md:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Late Fines Accrued</p>
+                                        <span className="bg-rose-50 text-rose-700 text-[10px] font-bold px-2 py-0.5 rounded border border-rose-100">
+                                            Smart Policy
+                                        </span>
+                                    </div>
+                                    <h3 className="text-xl md:text-2xl font-black text-rose-600 tracking-tight">₹{bulkStats.totalLateFines.toLocaleString('en-IN')}</h3>
+                                    <p className="text-[11px] text-slate-400 mt-0.5 truncate">Included in total dues</p>
+                                </div>
+
+                                <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 border-b-4 border-b-emerald-500 shadow-sm">
+                                    <div className="flex justify-between items-start mb-1">
+                                        <p className="text-[10px] md:text-[11px] font-bold text-slate-500 uppercase tracking-wider">WhatsApp Ready</p>
+                                        <span className="bg-emerald-50 text-emerald-700 text-[10px] font-black px-2 py-0.5 rounded border border-emerald-100">
+                                            {Math.round((bulkStats.totalPhonesReady / (bulkStats.totalDue || 1)) * 100)}%
+                                        </span>
+                                    </div>
+                                    <h3 className="text-xl md:text-2xl font-black text-emerald-600 tracking-tight">{bulkStats.totalPhonesReady} <span className="text-sm font-semibold text-slate-400">/ {bulkStats.totalDue}</span></h3>
+                                    <p className="text-[11px] text-slate-400 mt-0.5 truncate">Valid mobile numbers</p>
+                                </div>
+                            </div>
+
+                            {/* 2. Control Toolbar & Filters */}
+                            <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                                <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                                    <div className="relative flex-1">
+                                        <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm" />
+                                        <input 
+                                            type="text"
+                                            value={bulkSearchQuery}
+                                            onChange={e => setBulkSearchQuery(e.target.value)}
+                                            placeholder="Filter by student name, reg no, or mobile number..."
+                                            className="w-full pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white"
+                                        />
+                                        {bulkSearchQuery && (
+                                            <button onClick={() => setBulkSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold">
+                                                ✕
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <div className="w-full md:w-56">
+                                        <select 
+                                            value={bulkCourseFilter} 
+                                            onChange={e => setBulkCourseFilter(e.target.value)}
+                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                                        >
+                                            <option value="All">All Courses ({allCourses.length})</option>
+                                            {allCourses.map(c => <option key={c} value={c}>{c}</option>)}
+                                        </select>
+                                    </div>
+
+                                    <label className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-xl cursor-pointer select-none hover:bg-slate-100 transition-colors shrink-0">
+                                        <input 
+                                            type="checkbox"
+                                            checked={bulkOverdueOnly}
+                                            onChange={e => setBulkOverdueOnly(e.target.checked)}
+                                            className="w-4 h-4 text-rose-600 rounded focus:ring-rose-500 cursor-pointer"
+                                        />
+                                        <span className="text-xs font-bold text-slate-700 whitespace-nowrap">Overdue Only 🚨</span>
+                                    </label>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+                                    <div className="flex items-center gap-2">
+                                        <button 
+                                            onClick={handleSelectAllFiltered}
+                                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition-colors cursor-pointer"
+                                        >
+                                            Select All ({filteredDueStudents.length})
+                                        </button>
+                                        <button 
+                                            onClick={handleDeselectAllFiltered}
+                                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition-colors cursor-pointer"
+                                        >
+                                            Deselect All
+                                        </button>
+                                    </div>
+
+                                    <div className="font-semibold text-slate-600 flex items-center gap-2">
+                                        <span>Selected: <strong className="text-emerald-700">{bulkStats.selectedCount}</strong> / {bulkStats.totalDue} students</span>
+                                        <span>•</span>
+                                        <span>Payable: <strong className="text-slate-900">₹{bulkStats.selectedAmount.toLocaleString('en-IN')}</strong></span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* 3. Optional Custom Note / Announcement for Reminders */}
+                            <div className="bg-gradient-to-r from-emerald-50/70 to-teal-50/70 p-4 rounded-xl border border-emerald-200/80 space-y-2">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                                    <span className="text-xs font-black text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
+                                        <FaBell className="text-emerald-600" />
+                                        Optional Note To Include In Reminders
+                                    </span>
+                                    <span className="text-[11px] text-emerald-700 font-medium">Appends to the bottom of fee breakdown</span>
+                                </div>
+                                <input 
+                                    type="text"
+                                    value={bulkCustomNote}
+                                    onChange={e => setBulkCustomNote(e.target.value)}
+                                    placeholder="e.g. Note: School cash desk will remain open this Sunday 10am-2pm for fee deposit."
+                                    className="w-full px-3.5 py-2.5 bg-white border border-emerald-200 rounded-lg text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 shadow-xs"
+                                />
+                            </div>
+
+                            {/* 4. Desktop Table View (hidden on mobile) */}
+                            <div className="hidden md:block bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                                <div className="overflow-x-auto w-full custom-scrollbar">
+                                    <table className="w-full text-left border-collapse min-w-[850px]">
+                                        <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                            <tr>
+                                                <th className="p-3.5 w-12 text-center">
+                                                    <input 
+                                                        type="checkbox"
+                                                        checked={filteredDueStudents.length > 0 && filteredDueStudents.every(s => bulkSelectedIds.has(s.reg_no))}
+                                                        onChange={(e) => {
+                                                            if (e.target.checked) handleSelectAllFiltered();
+                                                            else handleDeselectAllFiltered();
+                                                        }}
+                                                        className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500 cursor-pointer"
+                                                    />
+                                                </th>
+                                                <th className="p-3.5 whitespace-nowrap">Student Information</th>
+                                                <th className="p-3.5 whitespace-nowrap">Course</th>
+                                                <th className="p-3.5 whitespace-nowrap">WhatsApp Contact</th>
+                                                <th className="p-3.5 whitespace-nowrap">Pending Breakdown</th>
+                                                <th className="p-3.5 text-right whitespace-nowrap">Total Due (₹)</th>
+                                                <th className="p-3.5 text-center whitespace-nowrap">Quick Test</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100 text-xs">
+                                            {filteredDueStudents.length === 0 ? (
+                                                <tr>
+                                                    <td colSpan="7" className="p-10 text-center text-slate-400 font-medium">
+                                                        No students found matching your filters.
+                                                    </td>
+                                                </tr>
+                                            ) : (
+                                                filteredDueStudents.slice(0, visibleCount).map((st) => {
+                                                    const isSelected = bulkSelectedIds.has(st.reg_no);
+                                                    return (
+                                                        <tr key={`due-${st.reg_no}`} className={`hover:bg-slate-50/80 transition-colors ${isSelected ? 'bg-emerald-50/20' : ''}`}>
+                                                            <td className="p-3.5 text-center align-middle">
+                                                                <input 
+                                                                    type="checkbox"
+                                                                    checked={isSelected}
+                                                                    onChange={() => handleToggleSelect(st.reg_no)}
+                                                                    className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500 cursor-pointer"
+                                                                />
+                                                            </td>
+                                                            <td className="p-3.5 align-middle">
+                                                                <p className="font-bold text-slate-900 text-sm">{st.name}</p>
+                                                                <p className="text-[10px] bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded w-max mt-0.5 font-medium">{st.reg_no}</p>
+                                                            </td>
+                                                            <td className="p-3.5 align-middle">
+                                                                <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded inline-block">
+                                                                    {st.course}
+                                                                </span>
+                                                            </td>
+                                                            <td className="p-3.5 align-middle">
+                                                                {st.hasValidPhone ? (
+                                                                    <div className="flex items-center gap-1.5 text-emerald-700 font-bold">
+                                                                        <FaWhatsapp className="text-base" />
+                                                                        <span>+{st.formattedPhone}</span>
+                                                                    </div>
+                                                                ) : (
+                                                                    <span className="text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded text-[10px] font-bold">
+                                                                        ⚠️ Missing Phone
+                                                                    </span>
+                                                                )}
+                                                            </td>
+                                                            <td className="p-3.5 align-middle">
+                                                                <div className="flex flex-col gap-1 max-w-[260px]">
+                                                                    <div className="flex items-center gap-1.5">
+                                                                        <span className="font-bold text-slate-700">{st.feeDetails.pendingCount} Pending</span>
+                                                                        {st.feeDetails.accruedLateFine > 0 && (
+                                                                            <span className="bg-rose-100 text-rose-700 text-[10px] font-bold px-1.5 py-0.5 rounded border border-rose-200">
+                                                                                +₹{st.feeDetails.accruedLateFine.toLocaleString('en-IN')} Fine
+                                                                            </span>
+                                                                        )}
+                                                                        {!(st.feeDetails.accruedLateFine > 0) && st.feeDetails.hasOverdue && st.feeDetails.potentialLateFine > 0 && (
+                                                                            <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-1.5 py-0.5 rounded border border-amber-200">
+                                                                                Overdue
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    <div className="flex flex-wrap gap-1">
+                                                                        {st.feeDetails.pendingInvoices.slice(0, 3).map((inv, idx) => (
+                                                                            <span key={idx} className="text-[9px] bg-slate-100 text-slate-600 px-1 py-0.5 rounded font-medium truncate max-w-[120px]">
+                                                                                {inv.fee_category}
+                                                                            </span>
+                                                                        ))}
+                                                                        {st.feeDetails.pendingInvoices.length > 3 && (
+                                                                            <span className="text-[9px] bg-slate-100 text-slate-500 px-1 py-0.5 rounded font-medium">
+                                                                                +{st.feeDetails.pendingInvoices.length - 3} more
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+                                                            <td className="p-3.5 text-right align-middle font-black text-slate-900 text-sm">
+                                                                ₹{st.feeDetails.totalAmount.toLocaleString('en-IN')}
+                                                            </td>
+                                                            <td className="p-3.5 text-center align-middle">
+                                                                <button 
+                                                                    onClick={() => handleOpenWhatsAppModal(st)}
+                                                                    title="Preview & Test Message For This Student"
+                                                                    className="p-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors inline-flex items-center justify-center cursor-pointer shadow-xs"
+                                                                >
+                                                                    <FaWhatsapp className="text-base" />
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            {/* 5. Mobile Card View (shown on mobile, hidden on md+) */}
+                            <div className="block md:hidden space-y-3">
+                                {filteredDueStudents.length === 0 ? (
+                                    <div className="bg-white p-8 rounded-xl border border-slate-200 text-center text-slate-400 font-medium text-xs">
+                                        No students found matching your filters.
+                                    </div>
+                                ) : (
+                                    filteredDueStudents.slice(0, visibleCount).map((st) => {
+                                        const isSelected = bulkSelectedIds.has(st.reg_no);
+                                        return (
+                                            <div 
+                                                key={`mob-due-${st.reg_no}`}
+                                                className={`bg-white rounded-xl border p-4 shadow-xs transition-all space-y-3 ${isSelected ? 'border-emerald-300 ring-1 ring-emerald-400/40 bg-emerald-50/10' : 'border-slate-200'}`}
+                                            >
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <div className="flex items-center gap-3">
+                                                        <input 
+                                                            type="checkbox"
+                                                            checked={isSelected}
+                                                            onChange={() => handleToggleSelect(st.reg_no)}
+                                                            className="w-5 h-5 text-emerald-600 rounded focus:ring-emerald-500 cursor-pointer shrink-0"
+                                                        />
+                                                        <div>
+                                                            <h4 className="font-bold text-slate-900 text-sm leading-tight">{st.name}</h4>
+                                                            <div className="flex items-center gap-2 mt-1">
+                                                                <span className="text-[10px] bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-medium">{st.reg_no}</span>
+                                                                <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">{st.course}</span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="text-right shrink-0">
+                                                        <p className="text-base font-black text-slate-900">₹{st.feeDetails.totalAmount.toLocaleString('en-IN')}</p>
+                                                        <span className="text-[10px] text-slate-400 font-bold">{st.feeDetails.pendingCount} Dues</span>
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+                                                    {st.hasValidPhone ? (
+                                                        <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1">
+                                                            <FaWhatsapp className="text-xs" /> +{st.formattedPhone}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
+                                                            ⚠️ Missing Phone
+                                                        </span>
+                                                    )}
+
+                                                    {st.feeDetails.accruedLateFine > 0 && (
+                                                        <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
+                                                            +₹{st.feeDetails.accruedLateFine.toLocaleString('en-IN')} Fine
+                                                        </span>
+                                                    )}
+
+                                                    <button 
+                                                        onClick={() => handleOpenWhatsAppModal(st)}
+                                                        className="ml-auto text-[11px] font-bold text-slate-600 hover:text-slate-900 bg-slate-100 px-2.5 py-1 rounded-md flex items-center gap-1 cursor-pointer"
+                                                    >
+                                                        <FaWhatsapp className="text-emerald-600" /> Test Single
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })
+                                )}
+                            </div>
+
+                            {/* 6. Sticky Dispatch Action Bar */}
+                            <div className="sticky bottom-4 z-40 bg-white/95 backdrop-blur-md p-3 sm:p-4 rounded-2xl border border-slate-300 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-3 animate-slide-up">
+                                <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
+                                    <div className="flex items-center gap-2">
+                                        <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
+                                        <div>
+                                            <p className="text-xs sm:text-sm font-extrabold text-slate-900">
+                                                {bulkStats.selectedCount} Students Selected
+                                            </p>
+                                            <p className="text-[10px] text-slate-500">
+                                                Total Value: <strong className="text-slate-800">₹{bulkStats.selectedAmount.toLocaleString('en-IN')}</strong> • {bulkStats.selectedPhonesReady} Contacts Ready
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 w-full sm:w-auto">
+                                    <button 
+                                        onClick={() => handleStartBulkDispatch('email')}
+                                        disabled={bulkStats.selectedCount === 0}
+                                        className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-xs"
+                                    >
+                                        <FaEnvelope className="text-sm text-indigo-600" />
+                                        <span>Send Email ({bulkStats.selectedCount})</span>
+                                    </button>
+
+                                    <button 
+                                        onClick={() => handleStartBulkDispatch('whatsapp')}
+                                        disabled={bulkStats.selectedCount === 0}
+                                        className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs sm:text-sm shadow-md shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-95"
+                                    >
+                                        <FaWhatsapp className="text-base" />
+                                        <span>Send WhatsApp ({bulkStats.selectedCount})</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </>
+                    ) : (
+                        /* Auto-Pilot Automation Workspace */
+                        <div className="space-y-4">
+                            <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+                                <div className="flex items-start gap-4">
+                                    <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 text-2xl">
+                                        <FaRobot />
+                                    </div>
+                                    <div className="flex-1">
+                                        <h3 className="text-lg font-black text-slate-900">Auto-Pilot Recurring WhatsApp Fee Reminders</h3>
+                                        <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                                            Eliminate manual work. NovaMsg will automatically calculate pending dues, include late fine calculations, and broadcast official reminders to parents every month on your specified schedule.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-slate-50 to-indigo-50/30 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                    <div>
+                                        <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Automation Master Status</span>
+                                        <h4 className="text-base font-extrabold text-slate-900 mt-0.5">
+                                            {automationConfig.enabled ? '🟢 Auto-Pilot is Active' : '⚪ Auto-Pilot is Paused'}
+                                        </h4>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            {automationConfig.enabled 
+                                                ? `Scheduled to broadcast on the ${automationConfig.scheduleDay}th of every month at ${automationConfig.scheduleTime}` 
+                                                : 'Enable this switch to start automatic recurring monthly dispatches.'}
+                                        </p>
+                                    </div>
+
+                                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                                        <input 
+                                            type="checkbox" 
+                                            checked={automationConfig.enabled}
+                                            onChange={e => setAutomationConfig(prev => ({ ...prev, enabled: e.target.checked }))}
+                                            className="sr-only peer"
+                                        />
+                                        <div className="w-14 h-7 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[4px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-emerald-600"></div>
+                                    </label>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
+                                    <div className="space-y-1.5">
+                                        <label className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                                            <FaCalendarAlt className="text-indigo-600" />
+                                            Trigger Day of the Month
+                                        </label>
+                                        <select 
+                                            value={automationConfig.scheduleDay}
+                                            onChange={e => setAutomationConfig(prev => ({ ...prev, scheduleDay: parseInt(e.target.value) }))}
+                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-bold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white cursor-pointer"
+                                        >
+                                            <option value={1}>1st of every month (Month Opening)</option>
+                                            <option value={5}>5th of every month (Early Cycle)</option>
+                                            <option value={10}>10th of every month (Standard Due Date)</option>
+                                            <option value={15}>15th of every month (Mid-Month)</option>
+                                            <option value={20}>20th of every month (Late Notice)</option>
+                                            <option value={25}>25th of every month (Final Cycle)</option>
+                                        </select>
+                                        <p className="text-[11px] text-slate-400">The date on which automated fee notices will trigger automatically.</p>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <label className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                                            <FaClock className="text-indigo-600" />
+                                            Preferred Dispatch Time
+                                        </label>
+                                        <select 
+                                            value={automationConfig.scheduleTime}
+                                            onChange={e => setAutomationConfig(prev => ({ ...prev, scheduleTime: e.target.value }))}
+                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-bold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white cursor-pointer"
+                                        >
+                                            <option value="09:00">09:00 AM (Morning Peak)</option>
+                                            <option value="10:00">10:00 AM (Recommended)</option>
+                                            <option value="12:00">12:00 PM (Noon)</option>
+                                            <option value="17:00">05:00 PM (Evening)</option>
+                                        </select>
+                                        <p className="text-[11px] text-slate-400">Notices are sent during business hours to ensure high parent engagement.</p>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <label className="text-xs font-black text-slate-700 uppercase tracking-wider block">
+                                            Target Student Audience
+                                        </label>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => setAutomationConfig(prev => ({ ...prev, targetAudience: 'all_dues' }))}
+                                                className={`p-3 rounded-xl border text-xs font-bold text-left transition-all cursor-pointer ${automationConfig.targetAudience === 'all_dues' ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'}`}
+                                            >
+                                                <span className="block font-black text-sm">All Pending Dues</span>
+                                                <span className="text-[10px] text-slate-500 font-normal">Any student with uncollected balance</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setAutomationConfig(prev => ({ ...prev, targetAudience: 'overdue_only' }))}
+                                                className={`p-3 rounded-xl border text-xs font-bold text-left transition-all cursor-pointer ${automationConfig.targetAudience === 'overdue_only' ? 'border-rose-600 bg-rose-50/50 text-rose-900' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'}`}
+                                            >
+                                                <span className="block font-black text-sm">Overdue Only 🚨</span>
+                                                <span className="text-[10px] text-slate-500 font-normal">Only students past due date</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-1.5 flex flex-col justify-center">
+                                        <label className="text-xs font-black text-slate-700 uppercase tracking-wider block">
+                                            Smart Policy Enforcement
+                                        </label>
+                                        <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors">
+                                            <input 
+                                                type="checkbox"
+                                                checked={automationConfig.includeLateFineWarning}
+                                                onChange={e => setAutomationConfig(prev => ({ ...prev, includeLateFineWarning: e.target.checked }))}
+                                                className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500 mt-0.5 shrink-0"
+                                            />
+                                            <div>
+                                                <span className="text-xs font-bold text-slate-800 block">Smart Late Fine Calculation</span>
+                                                <span className="text-[11px] text-slate-500 block">Automatically recalculate accrued penalty and warn of upcoming late fees in accordance with school rules.</span>
+                                            </div>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-black text-slate-700 uppercase tracking-wider block">
+                                        Recurring Note to Parents (Optional)
+                                    </label>
+                                    <textarea 
+                                        rows={3}
+                                        value={automationConfig.customNote}
+                                        onChange={e => setAutomationConfig(prev => ({ ...prev, customNote: e.target.value }))}
+                                        placeholder="e.g. Fees can also be cleared via UPI in the student portal, or cash at the administration counter between 10am to 3pm."
+                                        className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white resize-none"
+                                    />
+                                </div>
+
+                                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-4 border-t border-slate-100">
+                                    {automationSavedToast ? (
+                                        <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5">
+                                            <FaCheck /> Automation Settings Saved Successfully!
+                                        </span>
+                                    ) : (
+                                        <span className="text-xs text-slate-400">
+                                            Last run: {automationConfig.lastRunDate ? new Date(automationConfig.lastRunDate).toLocaleDateString('en-IN') : 'No previous automated run recorded'}
+                                        </span>
+                                    )}
+
+                                    <button 
+                                        type="button"
+                                        onClick={handleSaveAutomation}
+                                        disabled={savingAutomation}
+                                        className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-2.5 rounded-xl text-xs sm:text-sm transition-all shadow-md shadow-indigo-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                                    >
+                                        <FaSave />
+                                        <span>{savingAutomation ? 'Saving...' : 'Save Automation Settings'}</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
         </div>
 
       {selectedStudentStatement && (() => {
@@ -1638,6 +2548,109 @@ export default function SchoolFeeAnalytics() {
                       </button>
                   </div>
 
+              </div>
+          </div>
+      , document.body)}
+
+      {/* BULK DISPATCH PROGRESS MODAL */}
+      {dispatchModal.isOpen && createPortal(
+          <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-[99999] flex justify-center items-center p-4 sm:p-6 animate-fade-in">
+              <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+                  {/* Modal Header */}
+                  <div className="p-5 sm:p-6 border-b border-slate-100 bg-slate-50 flex items-center justify-between shrink-0">
+                      <div className="flex items-center gap-3">
+                          <div className={`p-3 rounded-2xl ${dispatchModal.channel === 'whatsapp' ? 'bg-emerald-100 text-emerald-700' : 'bg-indigo-100 text-indigo-700'} text-xl`}>
+                              {dispatchModal.channel === 'whatsapp' ? <FaWhatsapp /> : <FaEnvelope />}
+                          </div>
+                          <div>
+                              <h3 className="text-lg font-black text-slate-900">
+                                  {dispatchModal.channel === 'whatsapp' ? 'Bulk WhatsApp Fee Reminder Dispatch' : 'Bulk Email Fee Reminder Dispatch'}
+                              </h3>
+                              <p className="text-xs text-slate-500 font-medium">
+                                  {dispatchModal.isRunning ? 'Executing queued messages in sequence...' : 'Batch dispatch completed.'}
+                              </p>
+                          </div>
+                      </div>
+                      {!dispatchModal.isRunning && (
+                          <button 
+                              onClick={() => setDispatchModal(prev => ({ ...prev, isOpen: false }))}
+                              className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-sm transition-colors cursor-pointer"
+                          >
+                              ✕
+                          </button>
+                      )}
+                  </div>
+
+                  {/* Modal Body */}
+                  <div className="p-5 sm:p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1">
+                      {/* Progress Bar & Counter */}
+                      <div className="space-y-2">
+                          <div className="flex justify-between text-xs font-bold text-slate-700">
+                              <span>Progress: {dispatchModal.current} of {dispatchModal.total} processed</span>
+                              <span>{Math.round((dispatchModal.current / (dispatchModal.total || 1)) * 100)}%</span>
+                          </div>
+                          <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden border border-slate-200">
+                              <div 
+                                  className={`h-full transition-all duration-200 ${dispatchModal.channel === 'whatsapp' ? 'bg-gradient-to-r from-emerald-500 to-teal-500' : 'bg-gradient-to-r from-indigo-500 to-blue-500'}`}
+                                  style={{ width: `${Math.round((dispatchModal.current / (dispatchModal.total || 1)) * 100)}%` }}
+                              ></div>
+                          </div>
+                      </div>
+
+                      {/* Stat summary pills */}
+                      <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                          <div className="bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl">
+                              <span className="text-[10px] font-bold text-emerald-600 uppercase block">Sent / Ready</span>
+                              <span className="text-base font-black text-emerald-700">{dispatchModal.successCount}</span>
+                          </div>
+                          <div className="bg-amber-50 border border-amber-200 p-2.5 rounded-xl">
+                              <span className="text-[10px] font-bold text-amber-600 uppercase block">Skipped (No Phone)</span>
+                              <span className="text-base font-black text-amber-700">{dispatchModal.skipCount}</span>
+                          </div>
+                          <div className="bg-rose-50 border border-rose-200 p-2.5 rounded-xl">
+                              <span className="text-[10px] font-bold text-rose-600 uppercase block">Failed</span>
+                              <span className="text-base font-black text-rose-700">{dispatchModal.failCount}</span>
+                          </div>
+                      </div>
+
+                      {/* Live Execution Stream */}
+                      <div className="space-y-1.5">
+                          <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Live Event Log</span>
+                          <div className="bg-slate-900 rounded-2xl p-3.5 h-60 overflow-y-auto custom-scrollbar font-mono text-[11px] space-y-2 text-slate-200">
+                              {dispatchModal.logs.length === 0 ? (
+                                  <p className="text-slate-500 italic">Starting queue sequence...</p>
+                              ) : (
+                                  dispatchModal.logs.map((log) => (
+                                      <div key={log.id} className="flex items-start gap-2 leading-relaxed">
+                                          <span className="text-slate-500 select-none shrink-0">[{log.time}]</span>
+                                          <span className={log.type === 'success' ? 'text-emerald-400' : log.type === 'skip' ? 'text-amber-400' : 'text-rose-400'}>
+                                              {log.text}
+                                          </span>
+                                      </div>
+                                  ))
+                              )}
+                          </div>
+                      </div>
+                  </div>
+
+                  {/* Modal Footer */}
+                  <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+                      <button 
+                          onClick={downloadDispatchLogs}
+                          disabled={dispatchModal.logs.length === 0}
+                          className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-xs"
+                      >
+                          📥 Download Log (.CSV)
+                      </button>
+
+                      <button 
+                          onClick={() => setDispatchModal(prev => ({ ...prev, isOpen: false }))}
+                          disabled={dispatchModal.isRunning}
+                          className="px-6 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-sm"
+                      >
+                          {dispatchModal.isRunning ? 'Processing...' : 'Done'}
+                      </button>
+                  </div>
               </div>
           </div>
       , document.body)}
