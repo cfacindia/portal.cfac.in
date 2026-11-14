@@ -7,6 +7,7 @@ export default function DashboardLayout({ children }) {
   const [mounted, setMounted] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [user, setUser] = useState(null);
+  const [pendingWhatsAppCount, setPendingWhatsAppCount] = useState(0);
 
   // --- PASSWORD CHANGE MODAL STATE ---
   const [isPwdModalOpen, setIsPwdModalOpen] = useState(false);
@@ -110,6 +111,14 @@ export default function DashboardLayout({ children }) {
         console.error("Failed to parse user data");
       }
     }
+
+    // Check live pending WhatsApp activation requests
+    fetch('https://cfac.in/api/admin/pending-whatsapp-apps')
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data)) setPendingWhatsAppCount(data.length);
+      })
+      .catch(() => {});
   }, []);
 
   const isPathActive = (path) => {
@@ -564,6 +573,17 @@ export default function DashboardLayout({ children }) {
 		  
 		  <a href="/dashboard/gateway-approvals" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/gateway-approvals'))}`}>
              <span className={getIconClasses(isPathActive('/dashboard/gateway-approvals'))}>💰</span> Payment Gateway Management
+          </a>
+
+		  <a href="/dashboard/whatsapp-requests" className={`flex items-center justify-between px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/whatsapp-requests'))}`}>
+             <div className="flex items-center">
+               <span className={getIconClasses(isPathActive('/dashboard/whatsapp-requests'))}>⚡</span> WhatsApp Activations
+             </div>
+             {pendingWhatsAppCount > 0 && (
+               <span className="bg-amber-400 text-slate-900 text-[10px] font-black px-2 py-0.5 rounded-full shadow-sm animate-pulse">
+                 {pendingWhatsAppCount}
+               </span>
+             )}
           </a>
 		  
 		  <a href="/dashboard/forms" className={`flex items-center px-4 py-3 rounded-xl transition-all duration-300 font-bold text-sm group ${getMenuClasses(isPathActive('/dashboard/forms'))}`}>
