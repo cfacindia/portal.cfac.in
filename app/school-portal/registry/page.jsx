@@ -97,6 +97,19 @@ export default function SchoolStudentRegistry() {
         const parsedSchool = JSON.parse(stored);
         setSchool(parsedSchool);
         
+        fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+            .then(r => r.json())
+            .then(liveSchool => {
+                if (liveSchool) {
+                    let feat = liveSchool.features_config;
+                    if (typeof feat === 'string') {
+                        try { feat = JSON.parse(feat); } catch(e){}
+                    }
+                    setSchool(prev => ({ ...(prev || parsedSchool), ...liveSchool, features_config: feat }));
+                }
+            })
+            .catch(() => {});
+        
         const regConfig = parsedSchool.features_config?.student_registry || {};
         setPermissions({
             download_report: regConfig.download_report !== false,
@@ -1132,6 +1145,12 @@ if (diffDays < 0) {
 
     const isAllVisibleSelected = displayStudents.length > 0 && displayStudents.every(s => selectedStudents.has(s.id));
 
+    const isWhatsAppEnabled = Boolean(
+        school?.whatsapp_status === 'active' ||
+        school?.features_config?.whatsapp_status === 'active' ||
+        school?.features_config?.whatsapp_crm?.enabled === true
+    );
+
     return (
         <div className="max-w-7xl mx-auto space-y-6 animate-fade-in font-sans pb-12 relative transition-all duration-300">
             
@@ -1346,13 +1365,15 @@ if (diffDays < 0) {
                                                     </button>
                                                 )}
 
-                                                <button 
-                                                    onClick={() => handleOpenWhatsAppReminder(student)} 
-                                                    className="p-2 rounded-lg transition-all duration-300 hover:scale-105 active:scale-95 text-sm shadow-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-200" 
-                                                    title="Send WhatsApp Notice / Fee Reminder"
-                                                >
-                                                    <FaWhatsapp className="text-emerald-600 text-lg" />
-                                                </button>
+                                                {isWhatsAppEnabled && (
+                                                    <button 
+                                                        onClick={() => handleOpenWhatsAppReminder(student)} 
+                                                        className="p-2 rounded-lg transition-all duration-300 hover:scale-105 active:scale-95 text-sm shadow-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-200" 
+                                                        title="Send WhatsApp Notice / Fee Reminder"
+                                                    >
+                                                        <FaWhatsapp className="text-emerald-600 text-lg" />
+                                                    </button>
+                                                )}
                                             </div>
 
                                             {student.enrollment_status === 'Disabled' && student.disabled_at && (
@@ -1538,7 +1559,7 @@ if (diffDays < 0) {
                                             <p className="text-[10px] font-bold text-slate-400 uppercase">Phone Number</p>
                                             <p className="font-bold text-slate-800">{viewStudent.contact_phone || '-'}</p>
                                         </div>
-                                        {viewStudent.contact_phone && (
+                                        {isWhatsAppEnabled && viewStudent.contact_phone && (
                                             <button
                                                 type="button"
                                                 onClick={() => handleOpenWhatsAppReminder(viewStudent)}

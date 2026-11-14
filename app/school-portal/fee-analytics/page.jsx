@@ -275,8 +275,27 @@ export default function SchoolFeeAnalytics() {
     }
     
     setSchool(parsedSchool);
+    fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+        .then(r => r.json())
+        .then(liveSchool => {
+            if (liveSchool) {
+                let feat = liveSchool.features_config;
+                if (typeof feat === 'string') {
+                    try { feat = JSON.parse(feat); } catch(e){}
+                }
+                setSchool(prev => ({ ...(prev || parsedSchool), ...liveSchool, features_config: feat }));
+            }
+        })
+        .catch(() => {});
+
     fetchInvoices(parsedSchool);
   }, []);
+
+  const isWhatsAppEnabled = Boolean(
+      school?.whatsapp_status === 'active' ||
+      school?.features_config?.whatsapp_status === 'active' ||
+      school?.features_config?.whatsapp_crm?.enabled === true
+  );
 
   const fetchInvoices = async (currentSchool) => {
     const cached = sessionStorage.getItem('cfac_inv_cache');
@@ -1137,13 +1156,15 @@ export default function SchoolFeeAnalytics() {
                                                                 <FaEnvelope className="text-[15px]" />
                                                             </button>
 
-                                                            <button 
-                                                                onClick={() => handleOpenWhatsAppModal(student)} 
-                                                                title="Send WhatsApp Fee Reminder" 
-                                                                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-600 p-2 rounded-lg transition-colors border border-emerald-200 shadow-sm"
-                                                            >
-                                                                <FaWhatsapp className="text-[15px]" />
-                                                            </button>
+                                                            {isWhatsAppEnabled && (
+                                                                <button 
+                                                                    onClick={() => handleOpenWhatsAppModal(student)} 
+                                                                    title="Send WhatsApp Fee Reminder" 
+                                                                    className="bg-emerald-50 hover:bg-emerald-100 text-emerald-600 p-2 rounded-lg transition-colors border border-emerald-200 shadow-sm"
+                                                                >
+                                                                    <FaWhatsapp className="text-[15px]" />
+                                                                </button>
+                                                            )}
                                                         </>
                                                     )}
                                                 </div>
@@ -1240,12 +1261,14 @@ export default function SchoolFeeAnalytics() {
                                                 <FaEnvelope /> {sendingReminder === selectedStudentStatement.reg_no ? 'Sending...' : 'Email'}
                                             </button>
 
-                                            <button 
-                                                onClick={() => handleOpenWhatsAppModal({ ...selectedStudentStatement, totalPending: trueLedger.totalPending })}
-                                                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center gap-1.5 border border-emerald-200 shadow-sm cursor-pointer"
-                                            >
-                                                <FaWhatsapp className="text-emerald-600 text-sm" /> WhatsApp Reminder
-                                            </button>
+                                            {isWhatsAppEnabled && (
+                                                <button 
+                                                    onClick={() => handleOpenWhatsAppModal({ ...selectedStudentStatement, totalPending: trueLedger.totalPending })}
+                                                    className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center gap-1.5 border border-emerald-200 shadow-sm cursor-pointer"
+                                                >
+                                                    <FaWhatsapp className="text-emerald-600 text-sm" /> WhatsApp Reminder
+                                                </button>
+                                            )}
                                         </div>
                                     )}
                                 </div>
