@@ -114,6 +114,7 @@ export default function PendingWhatsAppRequests() {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
+                    tenant_id: `cfac_${school.code}`,
                     waba_id: null,
                     phone_number_id: null,
                     allocated_credits: Number(allocatedCredits)
@@ -121,7 +122,8 @@ export default function PendingWhatsAppRequests() {
             });
 
             if (!cfacRes.ok) {
-                throw new Error("CFAC API approval returned error status.");
+                const errData = await cfacRes.json().catch(() => ({}));
+                throw new Error(errData.error || "CFAC API approval returned error status.");
             }
 
             // 2. Call NovaMsg Backend to provision multi-tenant database & wallet
@@ -148,7 +150,7 @@ export default function PendingWhatsAppRequests() {
 
         } catch (error) {
             console.error("Workspace approval error:", error);
-            showToast("Error approving workspace. Check server logs.", "error");
+            showToast(`Error: ${error.message || "Failed to approve workspace"}`, "error");
         } finally {
             setProcessingCode(null);
         }
@@ -159,14 +161,18 @@ export default function PendingWhatsAppRequests() {
         setProcessingCode(schoolCode);
 
         try {
-            // Revoke in CFAC features config
-            const res = await fetch(`${CFAC_API}/schools/${schoolCode}/features`, {
+            // Try deactivate-whatsapp endpoint first, fallback to features update
+            let res = await fetch(`${CFAC_API}/schools/${schoolCode}/deactivate-whatsapp`, {
                 method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    whatsapp_status: 'inactive'
-                })
+                headers: { 'Content-Type': 'application/json' }
             });
+            if (!res.ok) {
+                res = await fetch(`${CFAC_API}/schools/${schoolCode}/features`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ whatsapp_status: 'inactive' })
+                });
+            }
 
             showToast(`WhatsApp access deactivated for ${schoolName}.`, "info");
             await loadData();
