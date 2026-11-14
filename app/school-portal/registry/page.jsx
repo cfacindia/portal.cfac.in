@@ -6,7 +6,8 @@ import {
     FaSearch, FaEye, FaEdit, FaPause, FaPlay, FaMoneyBillWave, FaExclamationCircle, 
     FaStar, FaInfoCircle, FaPaperclip, FaLock, FaTrashAlt, FaCheckCircle, 
     FaExclamationTriangle, FaCheck, FaSave, FaHourglassHalf, FaPhoneAlt, FaEnvelope, 
-    FaClipboardList, FaUserEdit, FaFileInvoiceDollar, FaCamera, FaClipboardCheck, FaLayerGroup
+    FaClipboardList, FaUserEdit, FaFileInvoiceDollar, FaCamera, FaClipboardCheck, FaLayerGroup,
+    FaWhatsapp
 } from 'react-icons/fa';
 
 export default function SchoolStudentRegistry() {
@@ -63,6 +64,16 @@ export default function SchoolStudentRegistry() {
 	
 	const [bulkConcessionModal, setBulkConcessionModal] = useState({ isOpen: false, new_amount: '', remarks: '' });
     const [isBulkAdjusting, setIsBulkAdjusting] = useState(false);
+
+    // --- WHATSAPP REMINDER STATE ---
+    const [whatsappModal, setWhatsappModal] = useState({
+        isOpen: false,
+        student: null,
+        phone: '',
+        messageType: 'fee',
+        customMessage: '',
+        copied: false
+    });
 
     useEffect(() => {
         setMounted(true);
@@ -917,6 +928,67 @@ if (diffDays < 0) {
         } catch(e){}
     };
 
+    // --- WHATSAPP REMINDER HANDLERS ---
+    const handleOpenWhatsAppReminder = (student) => {
+        const phone = (student.phone || student.contact_number || student.guardian_phone || student.mobile || '').replace(/\D/g, '');
+        const schoolName = school?.name || 'Our Institute';
+        const studentName = student.name || 'Student';
+        const regNo = student.registration_no || student.reg_no || '';
+        const course = student.course || '';
+
+        const defaultFeeMsg = `Dear Parent, greetings from ${schoolName}.\n\nThis is a gentle reminder regarding the pending tuition fee for ${studentName}${regNo ? ` (Reg: ${regNo})` : ''} - Course: ${course}.\n\nKindly clear the pending dues at your earliest convenience to maintain an uninterrupted academic record.\n\nThank you,\n${schoolName}`;
+
+        setWhatsappModal({
+            isOpen: true,
+            student,
+            phone,
+            messageType: 'fee',
+            customMessage: defaultFeeMsg,
+            copied: false
+        });
+    };
+
+    const handleWhatsAppTypeChange = (type) => {
+        if (!whatsappModal.student) return;
+        const student = whatsappModal.student;
+        const schoolName = school?.name || 'Our Institute';
+        const studentName = student.name || 'Student';
+        const regNo = student.registration_no || student.reg_no || '';
+        const course = student.course || '';
+
+        let msg = '';
+        if (type === 'fee') {
+            msg = `Dear Parent, greetings from ${schoolName}.\n\nThis is a gentle reminder regarding the pending tuition fee for ${studentName}${regNo ? ` (Reg: ${regNo})` : ''} - Course: ${course}.\n\nKindly clear the pending dues at your earliest convenience to maintain an uninterrupted academic record.\n\nThank you,\n${schoolName}`;
+        } else if (type === 'notice') {
+            msg = `Dear Parent, greetings from ${schoolName}.\n\nImportant announcement regarding ${studentName} (${course}): Classes and sessions are scheduled as per the academic calendar. Please ensure regular attendance.\n\nWarm regards,\n${schoolName}`;
+        } else if (type === 'schedule') {
+            msg = `Dear Parent, greetings from ${schoolName}.\n\nNotice regarding the upcoming academic assessment/examination for ${studentName} (${course}). Please review the syllabus and schedule.\n\nThank you,\n${schoolName}`;
+        }
+
+        setWhatsappModal(prev => ({
+            ...prev,
+            messageType: type,
+            customMessage: msg
+        }));
+    };
+
+    const handleSendDirectWhatsApp = () => {
+        if (!whatsappModal.phone) {
+            alert("No valid contact phone number found for this student/parent.");
+            return;
+        }
+        let cleanNumber = whatsappModal.phone;
+        if (cleanNumber.length === 10) cleanNumber = '91' + cleanNumber;
+        const encodedText = encodeURIComponent(whatsappModal.customMessage);
+        window.open(`https://wa.me/${cleanNumber}?text=${encodedText}`, '_blank');
+    };
+
+    const handleCopyWhatsAppText = () => {
+        navigator.clipboard.writeText(whatsappModal.customMessage);
+        setWhatsappModal(prev => ({ ...prev, copied: true }));
+        setTimeout(() => setWhatsappModal(prev => ({ ...prev, copied: false })), 2500);
+    };
+
     if (loading) return <div className="py-20 text-center text-blue-600 font-bold animate-pulse transition-all duration-300">Loading Student Registry...</div>;
 
     const isAllVisibleSelected = displayStudents.length > 0 && displayStudents.every(s => selectedStudents.has(s.id));
@@ -1134,6 +1206,14 @@ if (diffDays < 0) {
                                                         <FaMoneyBillWave className={student.enrollment_status === 'Pending' || student.enrollment_status === 'Disabled' ? 'text-slate-400' : 'text-emerald-600 text-lg'} />
                                                     </button>
                                                 )}
+
+                                                <button 
+                                                    onClick={() => handleOpenWhatsAppReminder(student)} 
+                                                    className="p-2 rounded-lg transition-all duration-300 hover:scale-105 active:scale-95 text-sm shadow-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-200" 
+                                                    title="Send WhatsApp Notice / Fee Reminder"
+                                                >
+                                                    <FaWhatsapp className="text-emerald-600 text-lg" />
+                                                </button>
                                             </div>
 
                                             {student.enrollment_status === 'Disabled' && student.disabled_at && (
@@ -2089,6 +2169,143 @@ if (diffDays < 0) {
         </div>
     </div>
 , document.body)}
+
+    {/* ========================================================================= */}
+    {/* WHATSAPP REMINDER & NOTICE MODAL                                          */}
+    {/* ========================================================================= */}
+    {mounted && whatsappModal.isOpen && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in transition-all duration-300 font-sans">
+            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden transform scale-95 sm:scale-100 transition-transform duration-300 ease-out border border-slate-200 flex flex-col max-h-[92vh]">
+                
+                {/* Header */}
+                <div className="bg-gradient-to-r from-emerald-600 to-teal-700 p-5 flex justify-between items-center text-white shrink-0 shadow-sm">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-2xl shadow-inner">
+                            <FaWhatsapp className="text-white" />
+                        </div>
+                        <div>
+                            <h3 className="font-black text-lg leading-tight">Send WhatsApp Message</h3>
+                            <p className="text-[11px] text-emerald-100 font-medium mt-0.5">Instant Notice & Fee Reminder Delivery</p>
+                        </div>
+                    </div>
+                    <button 
+                        onClick={() => setWhatsappModal(prev => ({ ...prev, isOpen: false }))} 
+                        className="w-8 h-8 bg-black/10 hover:bg-black/20 rounded-full font-bold transition-all duration-300 hover:scale-110 active:scale-95 flex items-center justify-center text-white"
+                    >
+                        <FaTimes />
+                    </button>
+                </div>
+
+                <div className="p-6 overflow-y-auto custom-scrollbar space-y-4">
+                    
+                    {/* Student Info Card */}
+                    {whatsappModal.student && (
+                        <div className="bg-slate-50 border border-slate-200/80 p-3.5 rounded-2xl flex items-center justify-between">
+                            <div>
+                                <h4 className="font-extrabold text-slate-900 text-sm">{whatsappModal.student.name}</h4>
+                                <div className="flex items-center gap-2 mt-1">
+                                    <span className="bg-white border border-slate-200 text-slate-700 text-[10px] font-mono font-bold px-2 py-0.5 rounded">
+                                        {whatsappModal.student.registration_no || whatsappModal.student.reg_no || 'N/A'}
+                                    </span>
+                                    <span className="text-[10px] text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded uppercase">
+                                        {whatsappModal.student.course}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Template Type Selector */}
+                    <div>
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1.5">Select Message Template</label>
+                        <div className="grid grid-cols-3 gap-2">
+                            <button
+                                type="button"
+                                onClick={() => handleWhatsAppTypeChange('fee')}
+                                className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border text-center ${
+                                    whatsappModal.messageType === 'fee'
+                                        ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs'
+                                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                }`}
+                            >
+                                💰 Fee Due
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleWhatsAppTypeChange('notice')}
+                                className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border text-center ${
+                                    whatsappModal.messageType === 'notice'
+                                        ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs'
+                                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                }`}
+                            >
+                                📢 Notice
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleWhatsAppTypeChange('schedule')}
+                                className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border text-center ${
+                                    whatsappModal.messageType === 'schedule'
+                                        ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs'
+                                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                }`}
+                            >
+                                📅 Exam / Class
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Phone Number Field */}
+                    <div>
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Guardian / Student WhatsApp Number</label>
+                        <div className="relative">
+                            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">+91</span>
+                            <input 
+                                type="text"
+                                value={whatsappModal.phone}
+                                onChange={(e) => setWhatsappModal(prev => ({ ...prev, phone: e.target.value.replace(/\D/g, '') }))}
+                                placeholder="10-digit mobile number"
+                                className="w-full pl-12 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm text-slate-800 focus:outline-none focus:border-emerald-500 focus:bg-white"
+                            />
+                        </div>
+                    </div>
+
+                    {/* Message Body */}
+                    <div>
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Message Preview (Editable)</label>
+                        <textarea
+                            rows={5}
+                            value={whatsappModal.customMessage}
+                            onChange={(e) => setWhatsappModal(prev => ({ ...prev, customMessage: e.target.value }))}
+                            className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-medium text-xs text-slate-800 focus:outline-none focus:border-emerald-500 focus:bg-white leading-relaxed resize-none custom-scrollbar"
+                        />
+                    </div>
+
+                </div>
+
+                {/* Footer Actions */}
+                <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center gap-2 shrink-0">
+                    <button
+                        type="button"
+                        onClick={handleCopyWhatsAppText}
+                        className="py-2.5 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                        {whatsappModal.copied ? "✅ Copied" : "📋 Copy"}
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={handleSendDirectWhatsApp}
+                        className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                    >
+                        <FaWhatsapp className="text-base" />
+                        <span>Send via WhatsApp</span>
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    , document.body)}
 
         </div>
     );

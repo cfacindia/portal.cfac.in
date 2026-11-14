@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom';
 import { 
     FaClipboardList, FaEdit, FaEye, FaLock, FaTrashAlt, FaPaperclip, FaSave, 
     FaExclamationCircle, FaStar, FaMoneyBillWave, FaInfoCircle,
-    FaChartBar, FaSearch, FaFileExcel, FaFilePdf, FaGraduationCap, FaFileInvoice, FaEnvelope 
+    FaChartBar, FaSearch, FaFileExcel, FaFilePdf, FaGraduationCap, FaFileInvoice, FaEnvelope,
+    FaWhatsapp, FaTimes 
 } from 'react-icons/fa';
 
 export default function SchoolFeeAnalytics() {
@@ -50,6 +51,53 @@ export default function SchoolFeeAnalytics() {
       } finally {
           setSendingReminder(null);
       }
+  };
+
+  // --- WHATSAPP REMINDER STATE & HANDLERS ---
+  const [waModal, setWaModal] = useState({
+      isOpen: false,
+      student: null,
+      phone: '',
+      dueAmount: 0,
+      customMessage: '',
+      copied: false
+  });
+
+  const handleOpenWhatsAppModal = (student) => {
+      const phone = (student.phone || student.contact_number || student.mobile || student.guardian_phone || '').replace(/\D/g, '');
+      const due = student.totalPending || 0;
+      const schoolName = school?.name || 'Our Institute';
+      const studentName = student.name || 'Student';
+      const regNo = student.reg_no || student.registration_no || '';
+      const course = student.course || '';
+
+      const msg = `Dear Parent, greetings from ${schoolName}.\n\nThis is a gentle reminder that the academic fee dues amounting to ₹${due.toLocaleString('en-IN')} for ${studentName}${regNo ? ` (Reg: ${regNo})` : ''} - Course: ${course} are currently pending.\n\nKindly clear the dues at your earliest convenience to maintain an uninterrupted student record.\n\nThank you,\n${schoolName}`;
+
+      setWaModal({
+          isOpen: true,
+          student,
+          phone,
+          dueAmount: due,
+          customMessage: msg,
+          copied: false
+      });
+  };
+
+  const handleSendWaDirect = () => {
+      if (!waModal.phone) {
+          alert("No phone number registered for this student/parent.");
+          return;
+      }
+      let clean = waModal.phone;
+      if (clean.length === 10) clean = '91' + clean;
+      const encoded = encodeURIComponent(waModal.customMessage);
+      window.open(`https://wa.me/${clean}?text=${encoded}`, '_blank');
+  };
+
+  const handleCopyWaText = () => {
+      navigator.clipboard.writeText(waModal.customMessage);
+      setWaModal(prev => ({ ...prev, copied: true }));
+      setTimeout(() => setWaModal(prev => ({ ...prev, copied: false })), 2500);
   };
   
   // Global Search State
@@ -926,14 +974,24 @@ export default function SchoolFeeAnalytics() {
                                                     </button>
                                                     
                                                     {student.totalPending > 0 && (
-                                                        <button 
-                                                            onClick={() => handleSendReminder(student.reg_no)} 
-                                                            disabled={sendingReminder === student.reg_no}
-                                                            title="Send Payment Reminder Email" 
-                                                            className="bg-amber-50 hover:bg-amber-100 text-amber-600 p-2 rounded-lg transition-colors border border-amber-200 shadow-sm disabled:opacity-50"
-                                                        >
-                                                            <FaEnvelope className="text-[15px]" />
-                                                        </button>
+                                                        <>
+                                                            <button 
+                                                                onClick={() => handleSendReminder(student.reg_no)} 
+                                                                disabled={sendingReminder === student.reg_no}
+                                                                title="Send Payment Reminder Email" 
+                                                                className="bg-amber-50 hover:bg-amber-100 text-amber-600 p-2 rounded-lg transition-colors border border-amber-200 shadow-sm disabled:opacity-50"
+                                                            >
+                                                                <FaEnvelope className="text-[15px]" />
+                                                            </button>
+
+                                                            <button 
+                                                                onClick={() => handleOpenWhatsAppModal(student)} 
+                                                                title="Send WhatsApp Fee Reminder" 
+                                                                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-600 p-2 rounded-lg transition-colors border border-emerald-200 shadow-sm"
+                                                            >
+                                                                <FaWhatsapp className="text-[15px]" />
+                                                            </button>
+                                                        </>
                                                     )}
                                                 </div>
                                             </td>
@@ -1020,13 +1078,22 @@ export default function SchoolFeeAnalytics() {
                                 <div className="flex justify-between items-center border-b-2 border-slate-200 pb-2 mb-4">
                                     <h4 className="font-black text-slate-800 text-sm uppercase tracking-widest">Pending & Unpaid Dues</h4>
                                     {trueLedger.totalPending > 0 && (
-                                        <button 
-                                            onClick={() => handleSendReminder(selectedStudentStatement.reg_no)}
-                                            disabled={sendingReminder === selectedStudentStatement.reg_no}
-                                            className="bg-amber-50 hover:bg-amber-100 text-amber-700 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center gap-2 border border-amber-200 shadow-sm disabled:opacity-50"
-                                        >
-                                            <FaEnvelope /> {sendingReminder === selectedStudentStatement.reg_no ? 'Sending...' : 'Send Reminder'}
-                                        </button>
+                                        <div className="flex items-center gap-2">
+                                            <button 
+                                                onClick={() => handleSendReminder(selectedStudentStatement.reg_no)}
+                                                disabled={sendingReminder === selectedStudentStatement.reg_no}
+                                                className="bg-amber-50 hover:bg-amber-100 text-amber-700 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center gap-1.5 border border-amber-200 shadow-sm disabled:opacity-50"
+                                            >
+                                                <FaEnvelope /> {sendingReminder === selectedStudentStatement.reg_no ? 'Sending...' : 'Email'}
+                                            </button>
+
+                                            <button 
+                                                onClick={() => handleOpenWhatsAppModal({ ...selectedStudentStatement, totalPending: trueLedger.totalPending })}
+                                                className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center gap-1.5 border border-emerald-200 shadow-sm cursor-pointer"
+                                            >
+                                                <FaWhatsapp className="text-emerald-600 text-sm" /> WhatsApp Reminder
+                                            </button>
+                                        </div>
                                     )}
                                 </div>
                                 <table className="w-full text-left mb-8 border-collapse bg-white rounded-xl shadow-sm overflow-hidden">
@@ -1176,6 +1243,105 @@ export default function SchoolFeeAnalytics() {
           }
           return null;
       })()}
+
+      {/* WHATSAPP FEE REMINDER MODAL */}
+      {waModal.isOpen && typeof document !== 'undefined' && createPortal(
+          <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in transition-all duration-300 font-sans">
+              <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden transform scale-95 sm:scale-100 transition-transform duration-300 ease-out border border-slate-200 flex flex-col max-h-[92vh]">
+                  
+                  {/* Header */}
+                  <div className="bg-gradient-to-r from-emerald-600 to-teal-700 p-5 flex justify-between items-center text-white shrink-0 shadow-sm">
+                      <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-2xl shadow-inner">
+                              <FaWhatsapp className="text-white" />
+                          </div>
+                          <div>
+                              <h3 className="font-black text-lg leading-tight">Send WhatsApp Fee Reminder</h3>
+                              <p className="text-[11px] text-emerald-100 font-medium mt-0.5">Direct Parent Fee Communication</p>
+                          </div>
+                      </div>
+                      <button 
+                          onClick={() => setWaModal(prev => ({ ...prev, isOpen: false }))} 
+                          className="w-8 h-8 bg-black/10 hover:bg-black/20 rounded-full font-bold transition-all duration-300 hover:scale-110 active:scale-95 flex items-center justify-center text-white"
+                      >
+                          <FaTimes />
+                      </button>
+                  </div>
+
+                  <div className="p-6 overflow-y-auto custom-scrollbar space-y-4">
+                      
+                      {/* Student Info Card */}
+                      {waModal.student && (
+                          <div className="bg-slate-50 border border-slate-200/80 p-3.5 rounded-2xl flex items-center justify-between">
+                              <div>
+                                  <h4 className="font-extrabold text-slate-900 text-sm">{waModal.student.name}</h4>
+                                  <div className="flex items-center gap-2 mt-1">
+                                      <span className="bg-white border border-slate-200 text-slate-700 text-[10px] font-mono font-bold px-2 py-0.5 rounded">
+                                          {waModal.student.reg_no || waModal.student.registration_no || 'N/A'}
+                                      </span>
+                                      <span className="text-[10px] text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded uppercase">
+                                          {waModal.student.course}
+                                      </span>
+                                  </div>
+                              </div>
+                              <div className="text-right">
+                                  <span className="text-[10px] font-bold text-slate-400 block uppercase tracking-wider">Pending Dues</span>
+                                  <span className="text-base font-black text-red-600">₹{waModal.dueAmount.toLocaleString('en-IN')}</span>
+                              </div>
+                          </div>
+                      )}
+
+                      {/* Phone Number Field */}
+                      <div>
+                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Parent / Student WhatsApp Number</label>
+                          <div className="relative">
+                              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">+91</span>
+                              <input 
+                                  type="text"
+                                  value={waModal.phone}
+                                  onChange={(e) => setWaModal(prev => ({ ...prev, phone: e.target.value.replace(/\D/g, '') }))}
+                                  placeholder="10-digit mobile number"
+                                  className="w-full pl-12 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm text-slate-800 focus:outline-none focus:border-emerald-500 focus:bg-white"
+                              />
+                          </div>
+                      </div>
+
+                      {/* Message Body */}
+                      <div>
+                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Message Preview (Editable)</label>
+                          <textarea
+                              rows={5}
+                              value={waModal.customMessage}
+                              onChange={(e) => setWaModal(prev => ({ ...prev, customMessage: e.target.value }))}
+                              className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-medium text-xs text-slate-800 focus:outline-none focus:border-emerald-500 focus:bg-white leading-relaxed resize-none custom-scrollbar"
+                          />
+                      </div>
+
+                  </div>
+
+                  {/* Footer Actions */}
+                  <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center gap-2 shrink-0">
+                      <button
+                          type="button"
+                          onClick={handleCopyWaText}
+                          className="py-2.5 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                          {waModal.copied ? "✅ Copied" : "📋 Copy"}
+                      </button>
+
+                      <button
+                          type="button"
+                          onClick={handleSendWaDirect}
+                          className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                      >
+                          <FaWhatsapp className="text-base" />
+                          <span>Send WhatsApp Reminder</span>
+                      </button>
+                  </div>
+
+              </div>
+          </div>
+      , document.body)}
     </div>
   );
 }

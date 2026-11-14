@@ -26,6 +26,7 @@ export default function SchoolFeatures() {
       payment_gateway: { enabled: true },
       academic_syllabus: { enabled: false },
       financial_statement: { enabled: false }, // ADDED: Disabled by default for all schools
+      whatsapp_crm: { enabled: false }, // WhatsApp API & Fee Reminders: Disabled by default for all schools
       national_art_olympiad: { 
         enabled: false, 
         school_portal: false, 
@@ -81,16 +82,29 @@ export default function SchoolFeatures() {
   const handleMainToggle = (moduleKey) => {
       // Safely grab the current module, or create a blank one if it's brand new to the database
       const currentModule = formData.features_config?.[moduleKey] || {};
+      const newEnabled = !currentModule.enabled;
+      
+      const updatedConfig = { 
+          ...formData.features_config, 
+          [moduleKey]: { 
+              ...currentModule, 
+              enabled: newEnabled 
+          } 
+      };
+
+      if (moduleKey === 'whatsapp_crm') {
+          updatedConfig.whatsapp_status = newEnabled ? 'active' : 'inactive';
+          if (newEnabled && !updatedConfig.whatsapp_config) {
+              updatedConfig.whatsapp_config = {
+                  nova_tenant_id: `cfac_${formData.code}`,
+                  activated_on: new Date().toISOString()
+              };
+          }
+      }
       
       setFormData({
           ...formData,
-          features_config: { 
-              ...formData.features_config, 
-              [moduleKey]: { 
-                  ...currentModule, 
-                  enabled: !currentModule.enabled 
-              } 
-          }
+          features_config: updatedConfig
       });
   };
 
@@ -371,6 +385,7 @@ export default function SchoolFeatures() {
                               </div>
 
                               {[
+                                  { key: 'whatsapp_crm', label: 'WhatsApp API & Fee Reminders', desc: 'Direct WhatsApp notices, fee reminders, and CRM', icon: '💬' },
                                   { key: 'financial_statement', label: 'CFAC Ledger Statement', desc: 'Official Head Office Accounts', icon: '📜' }, // ADDED WITH CLEAR DESCRIPTION
                                   { key: 'payment_gateway', label: 'Fee Gateway Setup', icon: '⚙️' },
                                   { key: 'enroll_students', label: 'Enroll Students', icon: '📝' },
