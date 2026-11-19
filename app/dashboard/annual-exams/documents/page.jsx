@@ -11,7 +11,8 @@ import {
   MdPublic,
   MdCheckCircleOutline,
   MdLink,
-  MdOpenInNew
+  MdOpenInNew,
+  MdEdit 
 } from 'react-icons/md';
 
 export default function DocumentVault() {
@@ -23,15 +24,18 @@ export default function DocumentVault() {
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [uploadMode, setUploadMode] = useState('file'); // 'file' or 'link'
+  const [uploadMode, setUploadMode] = useState('file'); 
+  const [editId, setEditId] = useState(null); 
   
   const [formData, setFormData] = useState({
       title: '',
       description: '',
       category: 'External',
-      linkUrl: '' // New state for URL
+      linkUrl: '' 
   });
   const [selectedFile, setSelectedFile] = useState(null);
+
+  const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://cfac.in';
 
   useEffect(() => {
     fetchDocuments();
@@ -40,7 +44,7 @@ export default function DocumentVault() {
   const fetchDocuments = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`https://cfac.in/api/exam-ops/documents`);
+      const res = await fetch(`${API_BASE}/api/exam-ops/documents`);
       if (res.ok) setDocuments(await res.json());
     } catch (err) {
       console.error("Failed to load documents", err);
@@ -49,44 +53,87 @@ export default function DocumentVault() {
     }
   };
 
-  const openUploadModal = () => {
-      setFormData({
-          title: '',
-          description: '',
-          category: activeTab,
-          linkUrl: ''
-      });
+  const openUploadModal = (doc = null) => {
+      if (doc && doc.id) {
+          setEditId(doc.id);
+          const isLink = doc.file_path && doc.file_path.startsWith('http');
+          setUploadMode(isLink ? 'link' : 'file');
+          setFormData({
+              title: doc.title || '',
+              description: doc.description || '',
+              category: doc.category || activeTab,
+              linkUrl: isLink ? doc.file_path : ''
+          });
+      } else {
+          setEditId(null);
+          setUploadMode('file');
+          setFormData({
+              title: '',
+              description: '',
+              category: activeTab,
+              linkUrl: ''
+          });
+      }
       setSelectedFile(null);
-      setUploadMode('file');
       setIsModalOpen(true);
   };
 
   const handleFileUpload = async (e) => {
       e.preventDefault();
       
-      if (uploadMode === 'file' && !selectedFile) return alert("Please select a file to upload.");
+      if (!editId && uploadMode === 'file' && !selectedFile) return alert("Please select a file to upload.");
       if (uploadMode === 'link' && !formData.linkUrl) return alert("Please enter a valid URL.");
       
       setSaving(true);
       const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
 
-      const payload = new FormData();
-      payload.append('title', formData.title);
-      payload.append('description', formData.description);
-      payload.append('category', formData.category);
-      payload.append('upload_mode', uploadMode);
-      payload.append('admin_name', currentUser.name || currentUser.full_name || 'Admin');
-      
-      if (uploadMode === 'link') {
-          payload.append('link_url', formData.linkUrl);
-      } else {
-          payload.append('vault_file', selectedFile);
+      // --- PHP BRIDGE UPLOAD LOGIC ---
+      let finalFilePath = formData.linkUrl;
+      let originalFileName = '';
+
+      if (uploadMode === 'file' && selectedFile) {
+          const phpFormData = new FormData();
+          phpFormData.append('file', selectedFile);
+
+          try {
+              // Points to a dedicated vault uploader so files don't mix with student photos
+              const uploadRes = await fetch('https://portal.cfac.in/upload_vault.php', {
+                  method: 'POST',
+                  body: phpFormData
+              });
+              const uploadData = await uploadRes.json();
+
+              if (!uploadData.success) {
+                  setSaving(false);
+                  return alert(uploadData.error || 'PHP Upload failed.');
+              }
+              finalFilePath = uploadData.url; 
+              originalFileName = selectedFile.name; 
+          } catch (uploadErr) {
+              setSaving(false);
+              return alert('Network error connecting to PHP bridge.');
+          }
       }
+      
+      // Construct the JSON payload for the Node.js backend
+      const payload = {
+          title: formData.title,
+          description: formData.description,
+          category: formData.category,
+          upload_mode: uploadMode,
+          admin_name: currentUser.name || currentUser.full_name || 'Admin',
+          link_url: finalFilePath, 
+          original_file_name: originalFileName 
+      };
+
+      const url = editId ? `${API_BASE}/api/exam-ops/documents/${editId}/json` : `${API_BASE}/api/exam-ops/documents/json`;
+      const method = editId ? 'PUT' : 'POST';
 
       try {
-          const res = await fetch('https://cfac.in/api/exam-ops/documents', {
-              method: 'POST',
-              body: payload
+          const res = await fetch(url, { 
+              method, 
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload) 
           });
 
           if (res.ok) {
@@ -97,7 +144,7 @@ export default function DocumentVault() {
               alert("Failed to save document record.");
           }
       } catch (err) {
-          alert("Network error during upload.");
+          alert("Network error during document registry save.");
       } finally {
           setSaving(false);
       }
@@ -106,7 +153,7 @@ export default function DocumentVault() {
   const handleDelete = async (id) => {
       if (!confirm("Are you sure you want to permanently delete this document/link?")) return;
       try {
-          const res = await fetch(`https://cfac.in/api/exam-ops/documents/${id}`, { method: 'DELETE' });
+          const res = await fetch(`${API_BASE}/api/exam-ops/documents/${id}`, { method: 'DELETE' });
           if (res.ok) fetchDocuments();
       } catch (err) {
           alert("Network error.");
@@ -129,7 +176,7 @@ export default function DocumentVault() {
         </div>
 
         <button 
-            onClick={openUploadModal}
+            onClick={() => openUploadModal(null)}
             className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition-colors shadow-sm"
         >
             <MdUploadFile className="text-lg" /> Upload / Add Link
@@ -189,7 +236,7 @@ export default function DocumentVault() {
                       displayedDocs.map((doc) => {
                           const isLink = doc.file_path && doc.file_path.startsWith('http');
                           const fileExt = isLink ? 'LINK' : doc.file_name.split('.').pop().toUpperCase();
-                          const targetUrl = isLink ? doc.file_path : `https://cfac.in${doc.file_path}`;
+                          const targetUrl = isLink ? doc.file_path : `${API_BASE}${doc.file_path}`;
 
                           return (
                               <tr key={doc.id} className="hover:bg-slate-50/70 transition-colors group">
@@ -225,6 +272,15 @@ export default function DocumentVault() {
                                           >
                                               {isLink ? <><MdOpenInNew className="text-base" /> Open</> : <><MdFileDownload className="text-base" /> Download</>}
                                           </a>
+                                          
+                                          <button 
+                                              onClick={() => openUploadModal(doc)}
+                                              className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50 transition-all shadow-sm"
+                                              title="Edit Record"
+                                          >
+                                              <MdEdit className="text-lg" />
+                                          </button>
+
                                           <button 
                                               onClick={() => handleDelete(doc.id)}
                                               className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-300 hover:bg-red-50 transition-all shadow-sm"
@@ -249,7 +305,7 @@ export default function DocumentVault() {
               <div className="w-full max-w-md bg-white h-full shadow-2xl relative z-10 flex flex-col animate-fade-in border-l border-slate-200">
                   <div className="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0">
                       <div>
-                          <h3 className="text-lg font-black text-slate-900">Add Resource</h3>
+                          <h3 className="text-lg font-black text-slate-900">{editId ? 'Edit Resource' : 'Add Resource'}</h3>
                           <p className="text-xs font-semibold text-slate-500 mt-1">Upload files or share external links</p>
                       </div>
                       <button onClick={() => setIsModalOpen(false)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-500 transition-colors shadow-sm">
@@ -324,13 +380,14 @@ export default function DocumentVault() {
                                       id="vault_file"
                                       onChange={e => setSelectedFile(e.target.files[0])}
                                       className="hidden"
+                                      accept=".pdf,.csv,.jpg,.jpeg,.png,.docx"
                                   />
                                   <label htmlFor="vault_file" className="cursor-pointer flex flex-col items-center w-full">
                                       <div className={`w-12 h-12 rounded-full flex items-center justify-center mb-3 ${selectedFile ? 'bg-emerald-100 text-emerald-600' : 'bg-white border border-slate-200 text-slate-400 shadow-sm'}`}>
                                           {selectedFile ? <MdCheckCircleOutline className="text-2xl" /> : <MdUploadFile className="text-2xl" />}
                                       </div>
                                       <span className={`text-sm font-bold ${selectedFile ? 'text-emerald-700' : 'text-blue-600'}`}>
-                                          {selectedFile ? 'File Selected' : 'Click to Browse Files'}
+                                          {selectedFile ? 'File Selected' : (editId ? 'Click to Browse (Optional)' : 'Click to Browse Files')}
                                       </span>
                                       <span className="text-[10px] font-bold text-slate-400 mt-1">Supports PDF, CSV, JPG, PNG, DOCX</span>
                                   </label>
@@ -371,7 +428,7 @@ export default function DocumentVault() {
                           disabled={saving}
                           className="py-3 rounded-xl font-bold text-sm text-white bg-blue-600 hover:bg-blue-700 shadow-md transition-all disabled:opacity-50 flex justify-center items-center gap-2 border border-transparent"
                       >
-                          {saving ? 'Saving...' : 'Save Resource'}
+                          {saving ? 'Saving...' : (editId ? 'Update Resource' : 'Save Resource')}
                       </button>
                   </div>
               </div>

@@ -85,37 +85,53 @@ export default function SchoolRegistrationForm() {
             const allFiles = [...personalFiles, ...orgFiles];
             let uploadedFileUrls = [];
             
+            // --- UPDATED PHP BRIDGE LOGIC ---
             if (allFiles.length > 0) {
                 for (let file of allFiles) {
-                    const fileData = new FormData(); fileData.append('photo', file); 
-                    const uploadRes = await fetch('https://cfac.in/api/upload', { method: 'POST', body: fileData });
-                    if (uploadRes.ok) { const data = await uploadRes.json(); uploadedFileUrls.push(data.photo_url); }
+                    const fileData = new FormData(); 
+                    fileData.append('file', file); // upload.php expects the key 'file', not 'photo'
+                    
+                    const uploadRes = await fetch('https://portal.cfac.in/upload.php', { 
+                        method: 'POST', 
+                        body: fileData 
+                    });
+                    
+                    if (uploadRes.ok) { 
+                        const data = await uploadRes.json(); 
+                        if (data.success) {
+                            uploadedFileUrls.push(data.url); 
+                        } else {
+                            throw new Error(data.error || "A file failed to upload via the bridge.");
+                        }
+                    } else {
+                        throw new Error("Network error connecting to the upload bridge.");
+                    }
                 }
             }
 
             const response = await fetch('https://cfac.in/api/applications/submit', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ 
-        form_type: 'Institution Registration', 
-        applicant_email: formData.officialEmail, 
-        applicant_phone: formData.contactNo, 
-        form_data: { ...formData, subjects: selectedSubjects, uploaded_documents: uploadedFileUrls }, 
-        requires_payment: requiresPayment, 
-        amount: feeAmount 
-    })
-});
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 
+                    form_type: 'Institution Registration', 
+                    applicant_email: formData.officialEmail, 
+                    applicant_phone: formData.contactNo, 
+                    form_data: { ...formData, subjects: selectedSubjects, uploaded_documents: uploadedFileUrls }, 
+                    requires_payment: requiresPayment, 
+                    amount: feeAmount 
+                })
+            });
 
-const result = await response.json();
-if (!result.success) throw new Error(result.error);
+            const result = await response.json();
+            if (!result.success) throw new Error(result.error);
 
-// 🚀 IF PAYMENT IS WAIVED, SKIP RAZORPAY ENTIRELY
-if (!result.requires_payment) {
-    window.location.href = "/registration-success";
-    return;
-}
+            // 🚀 IF PAYMENT IS WAIVED, SKIP RAZORPAY ENTIRELY
+            if (!result.requires_payment) {
+                window.location.href = "/registration-success";
+                return;
+            }
 
-const res = await loadRazorpayScript();
-if (!res) throw new Error("Razorpay SDK failed to load.");
+            const res = await loadRazorpayScript();
+            if (!res) throw new Error("Razorpay SDK failed to load.");
 
             const options = {
                 key: result.key_id, amount: result.amount, currency: result.currency, name: "CFAC Foundation", description: "Institutional Registration Fee", image: "https://cfac.in/logo%202.png", order_id: result.order_id,

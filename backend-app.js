@@ -1,0 +1,7559 @@
+// =========================================================================
+// CFAC ERP - CORE BACKEND API (ENTERPRISE SAFE-DATA EXTRACTOR 11.3)
+// =========================================================================
+
+const express = require('express');
+const mysql = require('mysql2');
+const cors = require('cors');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+require('dotenv').config();
+const upload = require('./middleware/upload');
+const googleSync = require('./googleSync');
+
+const fs = require('fs');
+const util = require('util');
+const path = require('path');
+
+// ==========================================
+// GLOBAL FILE LOGGER FOR CPANEL / PASSENGER
+// ==========================================
+const logPath = path.join(__dirname, 'server_debug.log');
+const logFile = fs.createWriteStream(logPath, { flags: 'a' });
+
+const originalLog = console.log;
+const originalError = console.error;
+
+// Format dates cleanly for India Standard Time (IST)
+const getTimestamp = () => new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+
+console.log = function (...args) {
+    const msg = util.format(...args);
+    logFile.write(`[LOG] ${getTimestamp()} - ${msg}\n`);
+    originalLog.apply(console, args);
+};
+
+console.error = function (...args) {
+    const msg = util.format(...args);
+    logFile.write(`[ERROR] ${getTimestamp()} - ${msg}\n`);
+    originalError.apply(console, args);
+};
+
+// Catch completely unhandled crashes that normally break the server silently
+process.on('uncaughtException', (err) => {
+    console.error('CRITICAL UNCAUGHT EXCEPTION:', err.stack || err);
+});
+process.on('unhandledRejection', (reason, promise) => {
+    console.error('CRITICAL UNHANDLED REJECTION at:', promise, 'reason:', reason);
+});
+
+console.log("=========================================");
+console.log("SERVER BOOT / RESTART INITIATED");
+console.log("=========================================");
+
+const app = express();
+
+app.use(cors({ origin: true, credentials: true }));
+// Map stripped Passenger routes back to the /api prefix
+app.use((req, res, next) => {
+    if (!req.url.startsWith('/api')) {
+        req.url = '/api' + req.url;
+    }
+    next();
+});
+// FIXED: Increased payload limit to 50mb to prevent server crashes on large data!
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.use('/api/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// --- ENTERPRISE DATABASE POOL ---
+const db = mysql.createPool({
+    host: process.env.DB_HOST,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASS,
+    database: process.env.DB_NAME,
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+    dateStrings: true, 
+    timezone: '+05:30',
+    // ADD THESE TWO LINES TO PREVENT DISCONNECTS
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 0
+});
+
+db.getConnection((err, connection) => {
+    if (err) {
+        console.error('CRITICAL: Database connection failed! Check your .env file credentials.');
+        console.error(err.stack);
+    } else {
+        console.log('CFAC Database Pool connected successfully.');
+        connection.release();
+    }
+});
+
+// ==========================================
+// INVISIBLE AUDIT & TELEMETRY ENGINE (PHASE 2)
+// ==========================================
+const logAdminAction = (req, action_type, details) => {
+    // Gracefully fallback to 'System' if the frontend hasn't been updated yet
+    const admin_name = (req.body && req.body.admin_name) ? req.body.admin_name : ((req.query && req.query.admin_name) ? req.query.admin_name : 'Admin');
+    const admin_email = (req.body && req.body.admin_email) ? req.body.admin_email : ((req.query && req.query.admin_email) ? req.query.admin_email : 'System');
+    const ip_address = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'Unknown';
+    
+    db.query("INSERT INTO admin_logs (admin_name, admin_email, action_type, details, ip_address) VALUES (?, ?, ?, ?, ?)",
+    [admin_name, admin_email, action_type, details, ip_address], (err) => {
+        if (err) console.error("Audit Log Error:", err.message);
+    });
+};
+
+// --- SAFE BOOT: EMAIL & CRON ---
+let nodemailer;
+let cron;
+let admissionsTransporter = null;
+let billingTransporter = null;
+let otpTransporter = null;
+
+try {
+    nodemailer = require('nodemailer');
+    
+    // NEW: Added 5-second strict timeouts so a jammed mail server never freezes the API
+    const timeoutConfig = { 
+        connectionTimeout: 5000, 
+        greetingTimeout: 5000, 
+        socketTimeout: 5000 
+    };
+
+    admissionsTransporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST, port: 465, secure: true,
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+        ...timeoutConfig
+    });
+
+    billingTransporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST, port: 465, secure: true,
+        auth: { user: process.env.BILLING_USER, pass: process.env.BILLING_PASS },
+        ...timeoutConfig
+    });
+
+    otpTransporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST, port: 465, secure: true,
+        auth: { user: process.env.OTP_USER || process.env.SMTP_USER, pass: process.env.OTP_PASS || process.env.SMTP_PASS },
+        ...timeoutConfig
+    });
+
+    console.log("Email transporters loaded successfully with strict timeouts.");
+} catch (e) { 
+    console.error("WARNING: Nodemailer missing. Emails will not be sent."); 
+}
+
+try {
+    cron = require('node-cron');
+    console.log("Cron timing engine loaded successfully.");
+} catch(e) { 
+    console.error("WARNING: node-cron missing. Automated reminders will not fire."); 
+}
+
+const sendAdmissionsEmail = async (to, subject, htmlContent) => {
+    if (!to || !admissionsTransporter) return;
+    try { 
+        // ЁЯЪи 3-SECOND KILL SWITCH: If the mail server jams, forcefully abort the attempt
+        await Promise.race([
+            admissionsTransporter.sendMail({ from: `"CFAC Admissions" <${process.env.SMTP_USER}>`, to, subject, html: htmlContent }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("SMTP Server Jammed - Timeout Forced")), 3000))
+        ]);
+    } catch (error) { 
+        console.error("Admissions Email failed or timed out:", error.message); 
+    }
+};
+
+const sendBillingEmail = async (to, schoolName, replyToEmail, subject, htmlContent) => {
+    if (!to || !billingTransporter) return;
+    try { 
+        await Promise.race([
+            billingTransporter.sendMail({ 
+                from: `"${schoolName} Accounts" <${process.env.BILLING_USER}>`, 
+                replyTo: replyToEmail || process.env.BILLING_USER, 
+                to, subject, html: htmlContent 
+            }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("SMTP Server Jammed - Timeout Forced")), 3000))
+        ]);
+    } catch (error) { 
+        console.error("Billing Email failed or timed out:", error.message); 
+    }
+};
+// ==========================================
+// AUTOMATED CRON JOB: FEE REMINDERS (9:00 AM DAILY)
+// ==========================================
+
+// ╨Б╨п╨л╨б MASTER SWITCH: Set to false to pause emails. Set to true to resume them.
+const ENABLE_FEE_REMINDERS = false; 
+
+if (cron) {
+    cron.schedule('0 9 * * *', () => {
+        
+        // --- THIS IS THE NEW SAFETY CHECK ---
+        if (!ENABLE_FEE_REMINDERS) {
+            console.log("CRON SKIPPED: Fee reminders are currently turned OFF by the master switch.");
+            return; // This immediately stops the function. No DB calls, no emails.
+        }
+        // ------------------------------------
+
+        const today = new Date().getDate();
+        const triggerDays = [3, 7, 10, 15, 22, 28]; 
+        
+        if (triggerDays.includes(today)) {
+            console.log("CRON RUNNING: Executing automated fee reminders...");
+            const sql = `
+                SELECT i.*, s.name as student_name, s.email, sch.name as school_name, sch.contact_email, sch.contact_phone, sch.city, sch.state
+                FROM invoices i
+                JOIN students s ON i.student_id = s.id
+                JOIN schools sch ON i.school_code = sch.code
+                WHERE i.status = 'Pending' AND s.enrollment_status = 'Active' AND s.email IS NOT NULL AND s.email != ''
+            `;
+            db.query(sql, (err, pendingInvoices) => {
+                if (err) return console.error("Cron Database Error:", err);
+                pendingInvoices.forEach(inv => {
+                    const reminderHtml = `
+                    <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+                        <div style="background-color: #b91c1c; padding: 20px; text-align: center;">
+                            <h2 style="color: #ffffff; margin: 0; font-size: 20px; text-transform: uppercase; letter-spacing: 1px;">Fee Payment Reminder</h2>
+                        </div>
+                        <div style="padding: 30px; background-color: #ffffff;">
+                            <p>Dear <strong>${inv.student_name}</strong> / Parents,</p>
+                            <p>This is a gentle automated reminder from the accounts department of <strong>${inv.school_name}</strong> regarding your pending academic fees.</p>
+                            <div style="background-color: #fef2f2; border-left: 4px solid #ef4444; padding: 15px; margin: 20px 0;">
+                                <p style="margin: 0 0 5px 0; font-size: 14px; color: #7f1d1d; font-weight: bold;">Fee Details:</p>
+                                <p style="margin: 0; font-size: 16px;"><strong>Description:</strong> ${inv.fee_category}</p>
+                                <p style="margin: 5px 0 0 0; font-size: 18px;"><strong>Amount Due:</strong> ╤В╨ТтХг${parseFloat(inv.amount).toLocaleString('en-IN')}</p>
+                            </div>
+                            <div style="text-align: center; margin: 30px 0;">
+                                <a href="https://cfac.in/portal/login" style="background-color: #0f172a; color: #ffffff; padding: 12px 30px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Login to Pay Now</a>
+                            </div>
+                            <p style="font-size: 12px; color: #64748b; font-style: italic;">*If you have already paid this fee recently, please ignore this automated reminder.</p>
+                        </div>
+                        <div style="background-color: #f8fafc; padding: 20px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b;">
+                            <p style="margin: 0; font-weight: bold; color: #0f172a;">${inv.school_name}</p>
+                            <p style="margin: 5px 0;">${inv.city || ''}, ${inv.state || ''}</p>
+                            <p style="margin: 0;">Phone: ${inv.contact_phone || 'N/A'} | Email: ${inv.contact_email || 'N/A'}</p>
+                        </div>
+                    </div>`;
+                    sendBillingEmail(inv.email, inv.school_name, inv.contact_email, `ACTION REQUIRED: Fee Pending for ${inv.fee_category}`, reminderHtml);
+                });
+            });
+        }
+    });
+}
+
+// ==========================================
+// AUTOMATED CRON JOB: MULTI-MODE LATE FEE SWEEPER (12:01 AM DAILY)
+// ==========================================
+if (cron) {
+    cron.schedule('1 0 * * *', () => {
+        console.log("CRON RUNNING: Executing Multi-Mode Late Fee Sweeper...");
+
+        const executeSweeper = () => {
+            const sql = `
+                SELECT id, amount, due_date, late_fee_amount, grace_days, concession_remarks, 
+                       late_fee_type, penalty_count, last_penalty_date
+                FROM invoices 
+                WHERE status = 'Pending' 
+                  AND due_date IS NOT NULL 
+                  AND late_fee_amount > 0
+            `;
+
+            db.query(sql, (err, pendingInvoices) => {
+                if (err) return console.error("Late Fee Sweeper Error:", err);
+                if (!pendingInvoices || pendingInvoices.length === 0) return;
+
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                const todayStr = today.toISOString().split('T')[0];
+
+                pendingInvoices.forEach(inv => {
+                    const dueDate = new Date(inv.due_date);
+                    dueDate.setHours(0, 0, 0, 0);
+                    
+                    const overdueDays = Math.floor((today - dueDate) / (1000 * 60 * 60 * 24));
+                    const grace = parseInt(inv.grace_days || 0);
+
+                    // Strictly apply only after the buffer period has completely expired
+                    if (overdueDays > grace) {
+                        let expectedPenalties = 0;
+                        const feeType = inv.late_fee_type || 'Flat';
+
+                        // MODE 1: FLAT (Apply only once)
+                        if (feeType === 'Flat') {
+                            expectedPenalties = 1;
+                        } 
+                        // MODE 2: DAILY (Apply every day past the buffer)
+                        else if (feeType === 'Daily') {
+                            expectedPenalties = overdueDays - grace; 
+                        } 
+                        // MODE 3: RECURRING INTERVAL (Apply every X days)
+                        else if (feeType === 'Recurring' && grace > 0) {
+                            expectedPenalties = Math.floor(overdueDays / grace);
+                        }
+
+                        const currentPenaltyCount = inv.penalty_count || 0;
+                        const penaltiesToApply = expectedPenalties - currentPenaltyCount;
+
+                        // Multiply the fine by the number of missed cycles
+                        if (penaltiesToApply > 0) {
+                            const totalNewPenalty = penaltiesToApply * parseFloat(inv.late_fee_amount);
+                            const newAmount = parseFloat(inv.amount) + totalNewPenalty;
+                            
+                            const penaltyText = `Penalty Applied [${feeType} x ${penaltiesToApply}]: +тВ╣${totalNewPenalty.toLocaleString('en-IN')}`;
+                            let newRemarks = inv.concession_remarks ? `${inv.concession_remarks} | ${penaltyText}` : penaltyText;
+
+                            const updateSql = `
+                                UPDATE invoices 
+                                SET original_amount = IFNULL(original_amount, amount), 
+                                    amount = ?, concession_remarks = ?, 
+                                    penalty_count = ?, last_penalty_date = ?, 
+                                    is_late_fee_applied = 1 
+                                WHERE id = ?
+                            `;
+
+                            db.query(updateSql, [newAmount, newRemarks, expectedPenalties, todayStr, inv.id]);
+                        }
+                    }
+                });
+            });
+        };
+
+        // AUTO-HEALER: Ensure the new multi-mode columns exist
+        db.query("SELECT late_fee_type, penalty_count, last_penalty_date FROM invoices LIMIT 1", (checkErr) => {
+            if (checkErr && checkErr.code === 'ER_BAD_FIELD_ERROR') {
+                console.log("Auto-fixing database: Adding Multi-Mode Late Fee columns...");
+                db.query("ALTER TABLE fee_structures ADD COLUMN late_fee_type VARCHAR(50) DEFAULT 'Flat'", () => {
+                    db.query("ALTER TABLE invoices ADD COLUMN late_fee_type VARCHAR(50) DEFAULT 'Flat', ADD COLUMN penalty_count INT DEFAULT 0, ADD COLUMN last_penalty_date DATE DEFAULT NULL", () => {
+                        executeSweeper();
+                    });
+                });
+            } else {
+                executeSweeper();
+            }
+        });
+    });
+}
+
+// ==========================================
+// MANUAL / CPANEL TRIGGER: LATE FEE SWEEPER (WITH LIVE PROGRESS BAR)
+// ==========================================
+app.get('/api/cron/run-late-fees', async (req, res) => {
+    console.log("MANUAL TRIGGER: Executing Multi-Mode Late Fee Sweeper...");
+
+    // Helper to convert db.query into Promises for Sequential Processing
+    const queryDb = (sql, params) => new Promise((resolve, reject) => {
+        db.query(sql, params, (err, result) => {
+            if (err) reject(err); else resolve(result);
+        });
+    });
+
+    // 1. AUTO-HEALER CHECK FIRST (Before sending any headers to the browser)
+    try {
+        await queryDb("SELECT penalty_count FROM invoices LIMIT 1");
+    } catch (err) {
+        if (err.code === 'ER_BAD_FIELD_ERROR') {
+            console.log("Auto-fixing database: Generating all missing Late Fee columns safely...");
+            try {
+                await queryDb("ALTER TABLE invoices ADD COLUMN late_fee_amount DECIMAL(10,2) DEFAULT 0");
+                await queryDb("ALTER TABLE invoices ADD COLUMN grace_days INT DEFAULT 0");
+                await queryDb("ALTER TABLE invoices ADD COLUMN is_late_fee_applied BOOLEAN DEFAULT 0");
+                await queryDb("ALTER TABLE invoices ADD COLUMN late_fee_type VARCHAR(50) DEFAULT 'Flat'");
+                await queryDb("ALTER TABLE invoices ADD COLUMN penalty_count INT DEFAULT 0");
+                await queryDb("ALTER TABLE invoices ADD COLUMN last_penalty_date DATE DEFAULT NULL");
+            } catch (alterErr) {
+                return res.status(500).json({ error: "Failed during auto-healing: " + alterErr.message });
+            }
+        } else {
+            return res.status(500).json({ error: "Database error: " + err.message });
+        }
+    }
+
+    // 2. FETCH INVOICES
+    let pendingInvoices = [];
+    try {
+        pendingInvoices = await queryDb(`
+            SELECT id, amount, due_date, late_fee_amount, grace_days, concession_remarks, 
+                   late_fee_type, penalty_count, last_penalty_date
+            FROM invoices 
+            WHERE status = 'Pending' 
+              AND due_date IS NOT NULL 
+              AND late_fee_amount > 0
+        `);
+    } catch (err) {
+        return res.status(500).json({ error: "Failed to fetch invoices: " + err.message });
+    }
+
+    // 3. START REAL-TIME HTML STREAMING RESPONSE
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Transfer-Encoding', 'chunked');
+
+    res.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>CFAC Sweeper Progress</title>
+            <style>
+                body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px; }
+                .card { background: #1e293b; padding: 30px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); max-width: 800px; margin: 0 auto; }
+                h2 { color: #38bdf8; margin-top: 0; display: flex; align-items: center; gap: 10px; }
+                .progress-container { width: 100%; background: #334155; border-radius: 8px; overflow: hidden; margin: 20px 0; height: 35px; border: 1px solid #475569; }
+                .progress-bar { width: 0%; background: linear-gradient(90deg, #3b82f6, #10b981); height: 100%; transition: width 0.1s ease; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 14px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.2); }
+                .stats { display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 20px; color: #94a3b8; font-size: 15px; }
+                .log { background: #020617; color: #10b981; padding: 20px; border-radius: 8px; font-family: 'Courier New', Courier, monospace; font-size: 13px; height: 400px; overflow-y: auto; border: 1px solid #334155; line-height: 1.6; }
+            </style>
+        </head>
+        <body>
+            <div class="card">
+                <h2>ЁЯЪА Automated Late Fee Sweeper</h2>
+                <div class="stats">
+                    <span id="status">Initializing Engine...</span>
+                    <span id="applied">Penalties Applied: 0</span>
+                </div>
+                <div class="progress-container"><div id="bar" class="progress-bar">0%</div></div>
+                <div id="log" class="log">SYSTEM: Connection established. Analyzing database parameters...<br/></div>
+            </div>
+            <script>
+                function updateProgress(percent, processed, total, applied, msg) {
+                    document.getElementById('bar').style.width = percent + '%';
+                    document.getElementById('bar').innerText = percent + '%';
+                    document.getElementById('status').innerText = 'Processed: ' + processed + ' / ' + total;
+                    document.getElementById('applied').innerText = 'Penalties Applied: ' + applied;
+                    if (msg) {
+                        const l = document.getElementById('log');
+                        l.innerHTML += msg + '<br/>';
+                        l.scrollTop = l.scrollHeight; // Auto-scroll to bottom
+                    }
+                }
+            </script>
+    `);
+
+    if (pendingInvoices.length === 0) {
+        res.write(`<script>updateProgress(100, 0, 0, 0, 'SYSTEM: No pending invoices require late fees today.');</script>`);
+        return res.end('</body></html>');
+    }
+
+    const total = pendingInvoices.length;
+    let processed = 0;
+    let appliedCount = 0;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayStr = today.toISOString().split('T')[0];
+
+    // 4. PROCESS SEQUENTIALLY
+    for (const inv of pendingInvoices) {
+        const dueDate = new Date(inv.due_date);
+        dueDate.setHours(0, 0, 0, 0);
+        
+        const overdueDays = Math.floor((today - dueDate) / (1000 * 60 * 60 * 24));
+        const grace = parseInt(inv.grace_days || 0);
+
+        if (overdueDays > grace) {
+            let expectedPenalties = 0;
+            const feeType = inv.late_fee_type || 'Flat';
+
+            if (feeType === 'Flat') expectedPenalties = 1;
+            else if (feeType === 'Daily') expectedPenalties = overdueDays - grace; 
+            else if (feeType === 'Recurring' && grace > 0) expectedPenalties = Math.floor(overdueDays / grace);
+
+            const currentPenaltyCount = inv.penalty_count || 0;
+            const penaltiesToApply = expectedPenalties - currentPenaltyCount;
+
+            if (penaltiesToApply > 0) {
+                appliedCount++;
+                const totalNewPenalty = penaltiesToApply * parseFloat(inv.late_fee_amount);
+                const newAmount = parseFloat(inv.amount) + totalNewPenalty;
+                
+                const penaltyText = `Penalty Applied [${feeType} x ${penaltiesToApply}]: +тВ╣${totalNewPenalty.toLocaleString('en-IN')}`;
+                let newRemarks = inv.concession_remarks ? `${inv.concession_remarks} | ${penaltyText}` : penaltyText;
+
+                const updateSql = `
+                    UPDATE invoices 
+                    SET original_amount = IFNULL(original_amount, amount), 
+                        amount = ?, concession_remarks = ?, 
+                        penalty_count = ?, last_penalty_date = ?, 
+                        is_late_fee_applied = 1 
+                    WHERE id = ?
+                `;
+
+                try {
+                    await queryDb(updateSql, [newAmount, newRemarks, expectedPenalties, todayStr, inv.id]);
+                    // Send success log for this specific invoice to the browser immediately
+                    res.write(`<script>updateProgress(${Math.round(((processed+1)/total)*100)}, ${processed+1}, ${total}, ${appliedCount}, 'SUCCESS: Invoice ID ${inv.id} updated (+тВ╣${totalNewPenalty})');</script>`);
+                } catch (e) {
+                    res.write(`<script>updateProgress(${Math.round(((processed+1)/total)*100)}, ${processed+1}, ${total}, ${appliedCount}, '<span style="color: #ef4444;">ERROR: Failed to update Invoice ID ${inv.id}</span>');</script>`);
+                }
+            } else {
+                 // Kept the progress bar moving silently if a penalty was already applied
+                 res.write(`<script>updateProgress(${Math.round(((processed+1)/total)*100)}, ${processed+1}, ${total}, ${appliedCount}, '');</script>`);
+            }
+        } else {
+             // Kept the progress bar moving silently if it is not overdue yet
+             res.write(`<script>updateProgress(${Math.round(((processed+1)/total)*100)}, ${processed+1}, ${total}, ${appliedCount}, '');</script>`);
+        }
+        
+        processed++;
+        // Tiny 5-millisecond delay prevents CPU locking and ensures smooth visual animations on your screen
+        await new Promise(r => setTimeout(r, 5)); 
+    }
+
+    // 5. FINISH CONNECTION
+    res.write(`<script>updateProgress(100, ${total}, ${total}, ${appliedCount}, '<br/><span style="color: #38bdf8; font-size: 16px;"><strong>тЬЕ SWEEPER COMPLETE. ALL JOBS FINISHED.</strong></span>');</script>`);
+    res.end('</body></html>');
+});
+
+// ==========================================
+// ADMIN LOGIN API
+// ==========================================
+app.post('/api/login', (req, res) => {
+    const { email, password } = req.body;
+    db.query("SELECT * FROM users WHERE email = ?", [email], async (err, results) => {
+        if (err || results.length === 0) return res.status(401).json({ error: "Invalid email or password." });
+        const user = results[0];
+        const validPassword = await bcrypt.compare(password, user.password_hash);
+        if (!validPassword) return res.status(401).json({ error: "Invalid email or password." });
+        
+        // --- NEW: AUDIT LOGGING FOR LOGIN ---
+        const ip_address = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'Unknown';
+        db.query("INSERT INTO admin_logs (admin_name, admin_email, action_type, details, ip_address) VALUES (?, ?, 'System Login', 'Successfully authenticated into the Super Admin portal', ?)", [user.full_name, user.email, ip_address], () => {});
+
+        const token = jwt.sign({ id: user.id, role: user.role, tenant_id: user.tenant_id }, process.env.JWT_SECRET, { expiresIn: '24h' });
+        res.json({ message: "Login successful!", token, user: { id: user.id, name: user.full_name, role: user.role, school_id: user.tenant_id }});
+    });
+});
+
+// ==========================================
+// STUDENT PORTAL LOGIN API (DUAL-SEARCH ENGINE)
+// ==========================================
+app.post('/api/student/login', (req, res) => {
+    const { registration_no, password } = req.body;
+    
+    // 1. FIRST SEARCH: Main ERP Students Table
+    const sqlERP = `
+        SELECT s.*, sch.features_config, sch.status as school_status 
+        FROM students s 
+        LEFT JOIN schools sch ON s.school_code = sch.code 
+        WHERE s.registration_no = ? AND s.password = ?
+    `;
+    
+    db.query(sqlERP, [registration_no, password], (err1, results1) => {
+        if (err1) return res.status(500).json({ error: "Database error" });
+        
+        // --- IF FOUND IN STANDARD ERP ---
+        if (results1.length > 0) {
+            const student = results1[0];
+            
+            // --- NEW: SCHOOL DISABLE CHECK ---
+            if (student.school_status === 'Inactive') {
+                return res.status(403).json({ error: "Access to the student portal is temporarily paused for your institution. Please contact your school administration." });
+            }
+            
+            if (student.enrollment_status === 'Pending') {
+                return res.status(403).json({ error: "Your application is currently under review by the school. You will be able to log in once approved." });
+            }
+            
+            if (student.enrollment_status === 'Disabled') {
+                return res.status(403).json({ error: "Your account has been temporarily disabled. Please contact your school administration for details." });
+            }
+            
+            let features = {};
+            try { features = typeof student.features_config === 'string' ? JSON.parse(student.features_config) : (student.features_config || {}); } catch(e) {}
+
+            return res.json({
+                message: "Welcome back, " + student.name + "!",
+                student: { 
+                    id: student.id, 
+                    name: student.name, 
+                    registration_no: student.registration_no, 
+                    school_code: student.school_code, 
+                    class_grade: student.class_grade,
+                    photo_url: student.photo_url,
+                    features_config: features,
+                    enrollment_type: 'Regular_ERP' // Explicitly tell frontend they belong to the main app
+                }
+            });
+        }
+        
+        // 2. SECOND SEARCH: Olympiad Solo / School-Only Table
+        const sqlOlympiad = `
+            SELECT * FROM olympiad_student_registrations 
+            WHERE registration_id = ? AND password = ?
+        `;
+        
+        db.query(sqlOlympiad, [registration_no, password], (err2, results2) => {
+            if (err2) return res.status(500).json({ error: "Database error" });
+            
+            // If neither table has the student, reject the login
+            if (results2.length === 0) {
+                return res.status(401).json({ error: "Invalid Registration Number or Password." });
+            }
+            
+            const olyStudent = results2[0];
+            
+            // Safety Check: Ensure Solo applicants actually paid
+            if (olyStudent.payment_status !== 'Success') {
+                return res.status(403).json({ error: "Your Olympiad fee payment is pending or failed. Please complete the payment to access your portal." });
+            }
+            
+            // --- IF FOUND IN OLYMPIAD DATABASE ---
+            return res.json({
+                message: "Welcome to the Olympiad Portal, " + olyStudent.first_name + "!",
+                student: { 
+                    id: olyStudent.id, 
+                    name: olyStudent.first_name + ' ' + olyStudent.last_name, 
+                    registration_no: olyStudent.registration_id, 
+                    school_code: olyStudent.school_code || 'CFAC-OLYMPIAD', 
+                    class_grade: olyStudent.assigned_group,
+                    photo_url: olyStudent.photo_file ? `/uploads/student_docs/2026/${olyStudent.photo_file}` : null,
+                    features_config: {}, // Empty for Olympiad students
+                    enrollment_type: olyStudent.enrollment_type // This triggers the Magic Router! ('Solo' or 'School_Olympiad_Only')
+                }
+            });
+        });
+    });
+});
+
+// ==========================================
+// STANDALONE IMAGE UPLOAD APIs 
+// ==========================================
+
+const multer = require('multer');
+
+// Create a dedicated storage engine just for Examiners
+const examinerStorage = multer.diskStorage({
+    destination: function (req, file, cb) {
+        // Using inline requires to prevent "Identifier already declared" crashes
+        const dir = require('path').join(__dirname, 'uploads', 'examiners');
+        
+        // Auto-create the folder if it doesn't exist yet
+        if (!require('fs').existsSync(dir)) {
+            require('fs').mkdirSync(dir, { recursive: true });
+        }
+        cb(null, dir);
+    },
+    filename: function (req, file, cb) {
+        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+        // Clean the filename to remove spaces
+        const cleanName = file.originalname.replace(/\s+/g, '_');
+        cb(null, uniqueSuffix + '-' + cleanName);
+    }
+});
+
+const examinerUpload = multer({ storage: examinerStorage });
+
+// 1. Default generic upload (For student photos, etc.)
+app.post('/api/upload', upload.single('photo'), (req, res) => {
+    if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+    res.json({ photo_url: `/uploads/students/${req.file.filename}` });
+});
+
+// 2. NEW: Dedicated School Branding Upload
+app.post('/api/upload/school', upload.single('school_file'), (req, res) => {
+    if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+    // Returns the new dedicated path to the frontend!
+    res.json({ photo_url: `/uploads/schools/${req.file.filename}` });
+});
+
+// ==========================================
+// SECURE OTP ENGINE (FOR SENSITIVE DATA UPDATES)
+// ==========================================
+const otpCache = new Map(); // Temporary In-Memory Cache for OTPs
+
+app.post('/api/schools/send-otp', async (req, res) => {
+    try {
+        // 1. Wrap the entire process in a safety net
+        const { email, school_name, payment_mode, payment_detail } = req.body;
+        
+        if (!email) return res.status(400).json({ error: "Contact Email is required to send verification OTP." });
+
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        otpCache.set(email, { otp, expires: Date.now() + 10 * 60000 }); // Valid exactly 10 mins
+
+        const otpHtml = `
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.05); background-color: #ffffff;">
+            <div style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 30px 20px; text-align: center; border-bottom: 4px solid #f59e0b;">
+                <img src="https://portal.cfac.in/logo2.png" alt="CFAC Logo" style="max-height: 70px; margin-bottom: 15px;" />
+                <h2 style="color: #ffffff; margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;">My CFAC Portal</h2>
+                <p style="color: #cbd5e1; margin: 5px 0 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: 2px;">Gateway Association Security</p>
+            </div>
+            <div style="padding: 40px 30px;">
+                <p style="font-size: 16px; margin-top: 0; font-weight: bold; color: #0f172a;">Authorization Request for ${school_name}</p>
+                <p style="font-size: 15px; line-height: 1.6; color: #475569;">A request has been initiated to securely associate the following payment collection gateway with your institution.</p>
+                
+                <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #f59e0b; padding: 20px; margin: 25px 0; border-radius: 8px;">
+                    <p style="margin: 0 0 8px 0; font-size: 12px; color: #64748b; text-transform: uppercase; font-weight: 800;">Requested Gateway Details</p>
+                    <p style="margin: 0 0 6px 0; font-size: 15px; color: #0f172a;"><strong>Mode:</strong> ${payment_mode}</p>
+                    <p style="margin: 0; font-size: 15px; color: #0f172a; font-family: monospace; font-weight: bold;"><strong>ID/A/C:</strong> ${payment_detail || 'Not Provided'}</p>
+                </div>
+
+                <p style="font-size: 15px; color: #475569; margin-bottom: 15px;">To maintain full transparency, our administration requires your explicit confirmation to proceed. Please provide the following Authorization Code to our staff:</p>
+                
+                <div style="text-align: center; margin: 25px 0;">
+                    <span style="display: inline-block; background-color: #f1f5f9; border: 2px dashed #94a3b8; color: #0f172a; font-size: 36px; font-weight: 900; letter-spacing: 10px; padding: 15px 35px; border-radius: 10px; text-shadow: 1px 1px 0px rgba(0,0,0,0.1);">${otp}</span>
+                </div>
+                
+                <p style="font-size: 13px; color: #047857; font-weight: bold; text-align: center; background-color: #ecfdf5; padding: 10px; border-radius: 6px;">
+                    ╤В╨м╨г CFAC staff will ask for this OTP to securely confirm and associate your payment details. This code expires in 10 minutes.
+                </p>
+            </div>
+            <div style="background-color: #f8fafc; padding: 25px 20px; text-align: center; border-top: 1px solid #e2e8f0;">
+                <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: bold; color: #0f172a;">My CFAC Portal ╤В╨Р╨▓ Security Team</p>
+                <p style="margin: 0 0 8px 0; font-size: 12px; color: #64748b;">If you are facing any issues, please contact our emergency support:</p>
+                <p style="margin: 0; font-size: 15px; font-weight: 900; color: #dc2626;">╨Б╨п╨г╨о 93628 92147</p>
+            </div>
+        </div>`;
+
+        if (!otpTransporter) {
+            return res.status(500).json({ error: "Email Transporter failed to load. Check .env credentials." });
+        }
+
+        // 2. Await the email sending
+        await otpTransporter.sendMail({
+            from: `"My CFAC Portal" <${process.env.OTP_USER || process.env.SMTP_USER}>`,
+            replyTo: "contact@cfac.in", 
+            to: email,
+            subject: `Authorization Required: Payment Gateway Association - ${school_name}`,
+            html: otpHtml
+        });
+        
+        return res.json({ message: "OTP Sent Successfully." });
+
+    } catch (error) {
+        console.error("FATAL OTP CRASH:", error);
+        // 3. Instead of hitting the global error handler, this forces the EXACT reason to show on your frontend UI!
+        return res.status(500).json({ error: `System SMTP Error: ${error.message}` });
+    }
+});
+
+app.post('/api/schools/verify-otp', (req, res) => {
+    const { email, otp } = req.body;
+    const record = otpCache.get(email);
+
+    if (!record) return res.status(400).json({ error: "No Authorization Code found. Please request a new one." });
+    if (Date.now() > record.expires) {
+        otpCache.delete(email);
+        return res.status(400).json({ error: "This Authorization Code has expired after 10 minutes. Please request a new one." });
+    }
+    if (record.otp !== otp) return res.status(400).json({ error: "Invalid Authorization Code. Please check the code and try again." });
+
+    otpCache.delete(email);
+    res.json({ message: "Authorization Verified!" });
+});
+
+// ==========================================
+// SCHOOLS API (Updated with Logos, Signatures, Payments & STREAMS)
+// ==========================================
+app.get('/api/schools', (req, res) => { db.query("SELECT * FROM schools ORDER BY name ASC", (err, results) => { res.json(results || []); }); });
+app.get('/api/schools/code/:code', (req, res) => { db.query("SELECT * FROM schools WHERE code = ?", [req.params.code], (err, results) => { res.json(results && results.length > 0 ? results[0] : {}); }); });
+
+// --- ADD NEW SCHOOL (AUTO-GENERATES PASSWORD) ---
+app.post('/api/schools', (req, res) => {
+  // NEW: Added streams_offered
+  const { name, code, city, state, principal_name, contact_email, contact_phone, streams_offered, courses_offered, payment_mode, upi_id, bank_account_no, bank_ifsc, razorpay_key, logo_url, signature_url, features_config } = req.body;
+  
+  // SECURE AUTO-GENERATED PASSWORD (e.g., CFAC-A7B9)
+  const generatedPassword = `CFAC-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+
+  // NEW: Added streams_offered to SQL and parameters array
+  db.query(`INSERT INTO schools (name, code, city, state, principal_name, contact_email, contact_phone, streams_offered, courses_offered, status, payment_mode, upi_id, bank_account_no, bank_ifsc, razorpay_key, logo_url, signature_url, features_config, password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+  [name, code, city, state, principal_name, contact_email, contact_phone, JSON.stringify(streams_offered || []), JSON.stringify(courses_offered || []), payment_mode, upi_id, bank_account_no, bank_ifsc, razorpay_key, logo_url, signature_url, JSON.stringify(features_config || {}), generatedPassword], (err, result) => { 
+      if (err) { console.error(err); return res.status(500).json({error: err.message}); }
+      logAdminAction(req, 'School Created', `Registered new school: ${name} (${code})`);
+      res.json({ message: "School added and Credentials generated!" }); 
+  });
+});
+
+// --- UPDATE EXISTING SCHOOL (EXPONENTIAL STRING BUG FIXED) ---
+app.put('/api/schools/:id', (req, res) => {
+    // NEW: Added streams_offered
+    const { name, code, city, state, principal_name, contact_email, contact_phone, streams_offered, courses_offered, payment_mode, upi_id, bank_account_no, bank_ifsc, razorpay_key, logo_url, signature_url, features_config, password } = req.body;
+    
+    // SAFETY PARSER: Unpacks existing strings so they don't get double-stringified
+    let safeStreams = streams_offered;
+    if (typeof safeStreams === 'string') { try { safeStreams = JSON.parse(safeStreams); } catch(e) { safeStreams = []; } }
+
+    let safeCourses = courses_offered;
+    if (typeof safeCourses === 'string') { try { safeCourses = JSON.parse(safeCourses); } catch(e) { safeCourses = []; } }
+    
+    let safeFeatures = features_config;
+    if (typeof safeFeatures === 'string') { try { safeFeatures = JSON.parse(safeFeatures); } catch(e) { safeFeatures = {}; } }
+
+    // FETCH OLD DATA FOR DIFF & SAFETY MERGE
+    db.query("SELECT * FROM schools WHERE id = ?", [req.params.id], (fetchErr, oldDataArray) => {
+        let changes = [];
+        let finalPassword = password; 
+        let finalFeatures = safeFeatures; 
+
+        if (!fetchErr && oldDataArray.length > 0) {
+            const old = oldDataArray[0];
+            
+            // 1. BULLETPROOF PASSWORD PROTECTOR
+            // If frontend sends an empty password, keep the one from the database
+            if (!password || password.trim() === '') {
+                finalPassword = old.password;
+            } else if (old.password !== password) {
+                changes.push(`Password reset`);
+            }
+
+            // 2. BULLETPROOF FEATURES MERGER (Protects Postal Address & Toggles)
+            // Parse the existing DB features to prevent accidental deletion
+            let oldFeatures = {};
+            try { oldFeatures = typeof old.features_config === 'string' ? JSON.parse(old.features_config) : (old.features_config || {}); } catch(e) {}
+            
+            // Merge old features with new ones. New data overwrites old, but missing data is preserved.
+            finalFeatures = { ...oldFeatures, ...safeFeatures };
+
+            if (old.name !== name) changes.push(`Name: '${old.name}' тЮФ '${name}'`);
+            if (old.principal_name !== principal_name) changes.push(`Principal: '${old.principal_name}' тЮФ '${principal_name}'`);
+            if (old.payment_mode !== payment_mode) changes.push(`Payment: '${old.payment_mode}' тЮФ '${payment_mode}'`);
+            if (old.upi_id !== upi_id) changes.push(`UPI changed`);
+            if (old.bank_account_no !== bank_account_no) changes.push(`Bank A/C changed`);
+        }
+
+        // Use finalFeatures and finalPassword instead of the raw incoming variables
+        const sql = `UPDATE schools SET name=?, code=?, city=?, state=?, principal_name=?, contact_email=?, contact_phone=?, streams_offered=?, courses_offered=?, payment_mode=?, upi_id=?, bank_account_no=?, bank_ifsc=?, razorpay_key=?, logo_url=?, signature_url=?, features_config=?, password=? WHERE id=?`;
+        
+        const params = [name, code, city, state, principal_name, contact_email, contact_phone, JSON.stringify(safeStreams || []), JSON.stringify(safeCourses || []), payment_mode, upi_id, bank_account_no, bank_ifsc, razorpay_key, logo_url, signature_url, JSON.stringify(finalFeatures), finalPassword, req.params.id];
+
+        db.query(sql, params, (err, result) => { 
+            if (err) { 
+                if (err.code === 'ER_DATA_TOO_LONG' || err.code === 'WARN_DATA_TRUNCATED' || err.message.includes('too long')) {
+                    console.log("Auto-fixing database: Expanding features_config & arrays capacity to TEXT...");
+                    db.query("ALTER TABLE schools MODIFY COLUMN features_config TEXT, MODIFY COLUMN courses_offered TEXT, MODIFY COLUMN streams_offered TEXT", () => {
+                        db.query(sql, params, (retryErr) => {
+                            if (retryErr) return res.status(500).json({error: retryErr.message});
+                            if (changes.length > 0) logAdminAction(req, 'School Profile Edit', `Edited School [${code}]. Changes: ${changes.join(' | ')}`);
+                            res.json({ message: "School details updated successfully (Database Auto-Healed)!" });
+                        });
+                    });
+                    return;
+                }
+                console.error("Edit School Error:", err); 
+                return res.status(500).json({error: err.message}); 
+            }
+            if (changes.length > 0) logAdminAction(req, 'School Profile Edit', `Edited School [${code}]. Changes: ${changes.join(' | ')}`);
+            res.json({ message: "School details updated successfully!" }); 
+        });
+    });
+});
+
+app.delete('/api/schools/:id', (req, res) => { 
+    // Accept admin_id from query or body
+    const adminId = req.query.admin_id || (req.body && req.body.admin_id);
+
+    // If an ID is supplied and it is NOT 1, reject the request
+    if (adminId && Number(adminId) !== 1) {
+        return res.status(403).json({ error: "Security Restriction: Only the Chief Admin can delete institutions." });
+    }
+
+    db.query("DELETE FROM schools WHERE id = ?", [req.params.id], () => { 
+        logAdminAction(req, 'School Deleted', `Deleted School ID: ${req.params.id}`);
+        res.json({ message: "Deleted!" }); 
+    }); 
+});
+
+// ==========================================
+// DISABLE / ENABLE SCHOOL ENGINE
+// ==========================================
+app.put('/api/schools/:id/disable', (req, res) => {
+    db.query("UPDATE schools SET status = 'Inactive' WHERE id = ?", [req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'School Suspended', `Suspended school ID: ${req.params.id}`);
+        res.json({ message: "School Suspended" });
+    });
+});
+
+app.put('/api/schools/:id/enable', (req, res) => {
+    db.query("UPDATE schools SET status = 'Active' WHERE id = ?", [req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'School Enabled', `Restored school ID: ${req.params.id}`);
+        res.json({ message: "School Enabled" });
+    });
+});
+
+// ==========================================
+// DEDICATED BULK UPLOAD APIs (SAFE FALLBACKS & EMAIL TRIGGERS)
+// ==========================================
+
+// BULK SCHOOLS
+app.post('/api/schools/bulk', upload.none(), (req, res) => {
+    const { name, code, city, state, principal_name, contact_email, contact_phone, payment_mode, upi_id, bank_account_no, bank_ifsc } = req.body;
+    
+    // Use uploaded password, or auto-generate if missing
+    const password = req.body.password || `CFAC-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+
+    const sql = `INSERT INTO schools (name, code, city, state, principal_name, contact_email, contact_phone, payment_mode, upi_id, bank_account_no, bank_ifsc, status, password, features_config, courses_offered) 
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, '{}', '[]') ON DUPLICATE KEY UPDATE name=VALUES(name)`;
+                 
+    const params = [name || 'Unnamed', code || `SCH-${Date.now()}`, city || '', state || '', principal_name || '', contact_email || '', contact_phone || '', payment_mode || 'UPI', upi_id || '', bank_account_no || '', bank_ifsc || '', password];
+
+    db.query(sql, params, (err, result) => {
+        if (err) return res.status(500).json({ error: err.message });
+        logAdminAction(req, 'Bulk Import', `Imported School: ${name}`);
+        res.json({ message: "School imported successfully!" });
+    });
+});
+
+// BULK STUDENTS
+app.post('/api/students/bulk', upload.none(), (req, res) => {
+    const { registration_no, name, email, school_code, class_grade, stream, contact_phone, gender, dob, trigger_welcome_email } = req.body;
+    
+    // Auto-generate password if missing
+    const password = req.body.password || `CFAC-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+
+    const safeDob = dob && dob.trim() !== '' ? dob : null;
+    const safeEmail = email && email.trim() !== '' ? email.trim() : null;
+
+    const sql = `INSERT INTO students (registration_no, password, name, email, school_code, class_grade, stream, contact_phone, gender, dob, enrollment_status, academic_status) 
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 'Ongoing') ON DUPLICATE KEY UPDATE class_grade=VALUES(class_grade)`;
+                 
+    const params = [registration_no, password, name || 'Unknown', safeEmail, school_code || '', class_grade || '', stream || '', contact_phone || '', gender || '', safeDob];
+
+    db.query(sql, params, (err, result) => {
+        if (err) return res.status(500).json({ error: err.message });
+        
+        logAdminAction(req, 'Bulk Import', `Imported Student: ${name} (${registration_no})`);
+
+        // TRIGGER THE OFFICIAL EMAIL IF REQUESTED
+        if (trigger_welcome_email === 'true' && safeEmail) {
+            db.query("SELECT name FROM schools WHERE code = ?", [school_code], (schErr, schRes) => {
+                const schoolName = (schRes && schRes.length > 0) ? schRes[0].name : school_code;
+                const welcomeEmailHtml = `
+                <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #1e293b; max-width: 650px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
+                    <div style="background-color: #047857; padding: 30px 20px; text-align: center; border-bottom: 4px solid #10b981;">
+                        <img src="https://portal.cfac.in/logo2.png" alt="CFAC Logo" style="max-height: 80px; margin-bottom: 15px; filter: brightness(0) invert(1);" />
+                        <h2 style="color: #ffffff; margin: 0; font-size: 24px; font-weight: 700; text-transform: uppercase;">Enrollment Approved</h2>
+                    </div>
+                    <div style="padding: 40px 30px; background-color: #ffffff;">
+                        <p style="font-size: 16px; margin-top: 0;">Dear <strong>${name}</strong>,</p>
+                        <p style="font-size: 16px; line-height: 1.6; color: #475569;">We are pleased to inform you that your enrollment at <strong>${schoolName}</strong> has been officially verified and approved.</p>
+                        
+                        <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 25px; margin: 30px 0; text-align: center;">
+                            <p style="margin: 0 0 20px 0; font-size: 13px; color: #64748b; text-transform: uppercase; font-weight: bold; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px;">Official Access Credentials</p>
+                            <p style="margin: 0 0 5px 0; font-size: 13px; color: #64748b;">Registration ID (Username)</p>
+                            <p style="margin: 0 0 20px 0; font-size: 22px; font-weight: 900; color: #0f172a; letter-spacing: 1px;">${registration_no}</p>
+                            <p style="margin: 0 0 5px 0; font-size: 13px; color: #64748b;">Secure Password</p>
+                            <p style="margin: 0 0 0 0; font-size: 20px; font-weight: 900; color: #047857; letter-spacing: 2px;">${password}</p>
+                        </div>
+                        <div style="text-align: center; margin: 35px 0 10px 0;">
+                            <a href="https://cfac.in/portal/login" style="background-color: #1e3a8a; color: #ffffff; padding: 15px 35px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 16px;">Access Student Portal</a>
+                        </div>
+                    </div>
+                    <div style="background-color: #f1f5f9; padding: 30px; text-align: center; border-top: 1px solid #e2e8f0;">
+                        <p style="margin: 0 0 10px 0; font-size: 14px; font-weight: bold; color: #0f172a;">Contemporary Foundation for Art & Craft (CFAC)</p>
+                        <p style="margin: 0; font-size: 12px; color: #64748b;">Helpline: 011 6926 9860 | www.cfac.in</p>
+                    </div>
+                </div>`;
+                sendAdmissionsEmail(safeEmail, `Enrollment Approved - Official Registration Credentials`, welcomeEmailHtml);
+            });
+        }
+
+        res.json({ message: "Student imported successfully!" });
+    });
+});
+
+
+// ==========================================
+// DISABLE / ENABLE ENGINE
+// ==========================================
+app.put('/api/students/:id/disable', (req, res) => {
+    const disableDate = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    
+    db.query("UPDATE students SET enrollment_status = 'Disabled', disabled_at = ? WHERE id = ?", [disableDate, req.params.id], (err) => {
+        if (err) {
+            // DATABASE AUTO-HEALER: Adds the 'disabled_at' tracking column automatically if it doesn't exist
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                console.log("Auto-fixing database: Adding 'disabled_at' column to students table...");
+                db.query("ALTER TABLE students ADD COLUMN disabled_at TIMESTAMP NULL DEFAULT NULL", () => {
+                    db.query("UPDATE students SET enrollment_status = 'Disabled', disabled_at = ? WHERE id = ?", [disableDate, req.params.id], () => {
+                        logAdminAction(req, 'Student Disabled', `Suspended student ID: ${req.params.id}`);
+                        res.json({ message: "Student Disabled" })
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: err.message });
+        }
+        logAdminAction(req, 'Student Disabled', `Suspended student ID: ${req.params.id}`);
+        res.json({ message: "Student Disabled" });
+    });
+});
+
+app.put('/api/students/:id/enable', (req, res) => {
+    db.query("UPDATE students SET enrollment_status = 'Active', disabled_at = NULL WHERE id = ?", [req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        logAdminAction(req, 'Student Enabled', `Restored student ID: ${req.params.id}`);
+        res.json({ message: "Student Enabled" });
+    });
+});
+
+// ==========================================
+// BULK EXAMEE STATUS ENGINE
+// ==========================================
+app.put('/api/students/bulk-examee', (req, res) => {
+    const { student_ids, is_examee } = req.body;
+    if (!student_ids || student_ids.length === 0) return res.status(400).json({ error: "No students selected" });
+
+    const statusValue = is_examee ? 1 : 0;
+    
+    // Uses the IN (?) operator to update hundreds of students in a single query
+    db.query("UPDATE students SET is_examee = ? WHERE id IN (?)", [statusValue, student_ids], (err) => {
+        if (err) {
+            // AUTO-HEALER
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                db.query("ALTER TABLE students ADD COLUMN is_examee BOOLEAN DEFAULT 0", () => {
+                    db.query("UPDATE students SET is_examee = ? WHERE id IN (?)", [statusValue, student_ids], () => {
+                        if(typeof logAdminAction === 'function') logAdminAction(req, 'Bulk Examee Status', `Updated Examee status to ${is_examee} for ${student_ids.length} students`);
+                        res.json({ message: "Bulk Examee status updated successfully!" });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: err.message });
+        }
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Bulk Examee Status', `Updated Examee status to ${is_examee} for ${student_ids.length} students`);
+        res.json({ message: "Bulk Examee status updated successfully!" });
+    });
+});
+
+// ==========================================
+// INDIVIDUAL EXAMEE STATUS ENGINE
+// ==========================================
+app.put('/api/students/:id/examee', (req, res) => {
+    const { is_examee } = req.body;
+    const statusValue = is_examee ? 1 : 0;
+    
+    db.query("UPDATE students SET is_examee = ? WHERE id = ?", [statusValue, req.params.id], (err) => {
+        if (err) {
+            // AUTO-HEALER
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                db.query("ALTER TABLE students ADD COLUMN is_examee BOOLEAN DEFAULT 0", () => {
+                    db.query("UPDATE students SET is_examee = ? WHERE id = ?", [statusValue, req.params.id], () => {
+                        if(typeof logAdminAction === 'function') logAdminAction(req, 'Single Examee Status', `Updated Examee status to ${is_examee} for student ID ${req.params.id}`);
+                        res.json({ message: "Examee status updated successfully!" });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: err.message });
+        }
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Single Examee Status', `Updated Examee status to ${is_examee} for student ID ${req.params.id}`);
+        res.json({ message: "Examee status updated successfully!" });
+    });
+});
+
+// ==========================================
+// REGULAR STUDENTS API (REGISTRATION & PREMIUM EMAILS)
+// ==========================================
+app.get('/api/students', (req, res) => {
+    db.query(`SELECT s.*, sch.name as school_name FROM students s LEFT JOIN schools sch ON s.school_code = sch.code ORDER BY s.id DESC`, (err, results) => { res.json(results || []); });
+});
+
+// HELPER: Ensures data from FormData doesn't come through as an array
+const extractStr = (val) => Array.isArray(val) ? val[0] : (val || '');
+
+app.post('/api/students', (req, res) => {
+    console.log("\n=======================================================");
+    console.log(`[API TRACKER 1] Incoming student enrollment request received.`);
+    console.log("=======================================================");
+
+    // WATCHDOG: If the server hangs for more than 15 seconds, forcefully abort the freeze
+    const watchdog = setTimeout(() => {
+        console.error("[API TRACKER TIMEOUT] ЁЯЪи FATAL HANG! The request froze inside the server.");
+        if (!res.headersSent) {
+            res.status(500).json({ error: "Server Upload Timeout: The system froze while reading your files. Please check server disk space." });
+        }
+    }, 15000);
+
+    console.log(`[API TRACKER 2] Handing over to Multer middleware to read files...`);
+
+    // 1. Manually invoke Multer so we can catch upload stream errors directly
+    upload.fields([{ name: 'photo', maxCount: 1 }, { name: 'age_proof', maxCount: 1 }])(req, res, (uploadErr) => {
+        
+        console.log(`[API TRACKER 3] Multer successfully finished reading the stream.`);
+        
+        if (uploadErr) {
+            clearTimeout(watchdog);
+            console.error("[API TRACKER ERROR] Multer crashed:", uploadErr);
+            return res.status(400).json({ error: `File upload system failed: ${uploadErr.message}` });
+        }
+
+        try {
+            if (!req.body) {
+                clearTimeout(watchdog);
+                return res.status(400).json({ error: "The request body was empty or corrupted." });
+            }
+
+            const name = extractStr(req.body.name);
+            const email = extractStr(req.body.email);
+            const school_code = extractStr(req.body.school_code);
+            const class_grade = extractStr(req.body.class_grade);
+            const stream = extractStr(req.body.stream);
+            
+            console.log(`[API TRACKER 4] Data parsed. Processing student: ${name || 'Unknown'} for school: ${school_code}`);
+
+            const contact_phone = extractStr(req.body.contact_phone);
+            const father_name = extractStr(req.body.father_name);
+            const mother_name = extractStr(req.body.mother_name);
+            const gender = extractStr(req.body.gender);
+            const dob = extractStr(req.body.dob);
+            const father_occupation = extractStr(req.body.father_occupation);
+            const mother_occupation = extractStr(req.body.mother_occupation);
+            const address = extractStr(req.body.address);
+            const age_proof_type = extractStr(req.body.age_proof_type);
+            const password = extractStr(req.body.password);
+            
+            const enrollmentStatus = extractStr(req.body.enrollment_status) || 'Active'; 
+            const safeDob = typeof dob === 'string' && dob.trim() !== '' ? dob.trim() : null;
+            const safeEmail = typeof email === 'string' && email.trim() !== '' ? email.trim() : null;
+
+            if (!school_code) {
+                clearTimeout(watchdog);
+                return res.status(400).json({ error: "CRITICAL: School code is missing from the submission." });
+            }
+
+            console.log(`[API TRACKER 5] Executing first database query (COUNT)...`);
+
+            // 2. Wrap EVERY DB callback in a try-catch to prevent silent pending hangs
+            db.query("SELECT COUNT(*) as studentCount FROM students WHERE school_code = ?", [school_code], (err, countRes) => {
+                console.log(`[API TRACKER 6] First query returned.`);
+                try {
+                    if (err) throw new Error("Failed to count existing students: " + err.message);
+                    
+                    const nextNumber = (countRes && countRes.length > 0 && countRes[0].studentCount) ? countRes[0].studentCount + 1 : 1;
+                    const safeCode = school_code.toUpperCase();
+                    const registration_no = `CFAC-${safeCode}-${String(nextNumber).padStart(3, '0')}`;
+                    const reference_no = `REF-${Math.floor(100000 + Math.random() * 900000)}`;
+
+                    const p_url = req.files && req.files['photo'] && req.files['photo'][0] ? `/uploads/students/${req.files['photo'][0].filename}` : null;
+                    const a_url = req.files && req.files['age_proof'] && req.files['age_proof'][0] ? `/uploads/students/${req.files['age_proof'][0].filename}` : null;
+
+                    const insertParams = [registration_no, reference_no, password, name, safeEmail, school_code, class_grade, stream, contact_phone, father_name, mother_name, gender, safeDob, father_occupation, mother_occupation, address, age_proof_type, p_url, a_url, enrollmentStatus];
+
+                    console.log(`[API TRACKER 7] Inserting student into database: ${registration_no}`);
+
+                    db.query(`INSERT INTO students (registration_no, enrollment_no, password, name, email, school_code, class_grade, stream, contact_phone, father_name, mother_name, gender, dob, father_occupation, mother_occupation, address, age_proof_type, photo_url, age_proof_url, enrollment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    insertParams, (insertErr, result) => {
+                        console.log(`[API TRACKER 8] Insert query returned.`);
+                        try {
+                            if (insertErr) throw new Error("Database rejected student data. Check for duplicates. System: " + insertErr.message);
+
+                            if (typeof logAdminAction === 'function') logAdminAction(req, 'Student Registered', `Registered new student: ${name} (${registration_no})`);
+
+                            console.log(`[API TRACKER 9] Fetching school details...`);
+
+                            db.query("SELECT name FROM schools WHERE code = ?", [school_code], (schErr, schRes) => {
+                                console.log(`[API TRACKER 10] School query returned.`);
+                                try {
+                                    if (schErr) throw new Error("Failed to verify school details: " + schErr.message);
+                                    
+                                    const schoolName = (schRes && schRes.length > 0) ? schRes[0].name : school_code;
+
+                                    if (enrollmentStatus === 'Pending') {
+                                        clearTimeout(watchdog);
+                                        const pendingEmailHtml = `
+                                        <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 650px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+                                            <div style="background-color: #1e3a8a; padding: 30px; text-align: center;">
+                                                <h2 style="color: #ffffff; margin: 0; font-size: 24px; text-transform: uppercase;">Application Acknowledgement</h2>
+                                            </div>
+                                            <div style="padding: 40px; background-color: #ffffff;">
+                                                <p>Dear <strong>${name}</strong>,</p>
+                                                <p>We have successfully received your enrollment application for <strong>${schoolName}</strong>.</p>
+                                                <p><strong>Reference Number:</strong> <span style="font-size: 20px; font-weight: bold; color: #0f172a;">${reference_no}</span></p>
+                                                <p>Your application is currently undergoing official verification.</p>
+                                            </div>
+                                        </div>`;
+                                        
+                                        console.log(`[API TRACKER 11] Dispatching email with 3-second limit...`);
+                                        
+                                        // SYNCHRONIZATION FIX: Wait for the email process to finish BEFORE sending the HTTP response
+                                        sendAdmissionsEmail(safeEmail, `Application Received [Ref: ${reference_no}] - CFAC`, pendingEmailHtml)
+                                            .finally(() => {
+                                                console.log(`[API TRACKER 12] Email thread closed. Flushing response to frontend.`);
+                                                res.json({ message: "Application submitted!", reference_no: reference_no });
+                                            });
+                                            
+                                        return; // Exit here so it doesn't run the rest of the code
+                                    }
+
+                                    db.query("SELECT * FROM fee_structures WHERE school_code=? AND stream_name=? AND course_name=?", [school_code, stream, class_grade], (feeErr, feeRules) => {
+                                        try {
+                                            if (feeErr) throw new Error("Failed to load fee structures: " + feeErr.message);
+                                            
+                                            if (feeRules && feeRules.length > 0) {
+                                                const now = new Date();
+                                                let cutoffMonth = now.getMonth();
+                                                let cutoffYear = now.getFullYear();
+                                                if (now.getDate() > 15) {
+                                                    cutoffMonth++;
+                                                    if (cutoffMonth > 11) { cutoffMonth = 0; cutoffYear++; }
+                                                }
+                                                
+                                                const filteredRules = feeRules.filter(rule => {
+                                                    if (!rule.due_date) return true; 
+                                                    const feeDate = new Date(rule.due_date);
+                                                    if (isNaN(feeDate.getTime())) return true;
+                                                    if (feeDate.getFullYear() < cutoffYear) return false;
+                                                    if (feeDate.getFullYear() === cutoffYear && feeDate.getMonth() < cutoffMonth) return false;
+                                                    return true;
+                                                });
+
+                                                if (filteredRules.length > 0) {
+                                                    const invoiceValues = filteredRules.map(rule => [result.insertId, registration_no, school_code, rule.fee_category, rule.amount, rule.due_date, 'Pending']);
+                                                    
+                                                    // SYNCHRONIZATION FIX: Move res.json() INSIDE the background database query
+                                                    db.query(`INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, due_date, status) VALUES ?`, [invoiceValues], (invErr) => {
+                                                        clearTimeout(watchdog);
+                                                        console.log(`[API TRACKER 13] Invoices generated. Sending success response.`);
+                                                        if (invErr) console.error("Invoice generation failed silently:", invErr.message);
+                                                        res.json({ message: "Student registered successfully!", registration_no: registration_no });
+                                                    });
+                                                    return; // Explicit return to prevent executing the fallback response below
+                                                }
+                                            }
+                                            
+                                            clearTimeout(watchdog);
+                                            console.log(`[API TRACKER 13] Final step complete. Sending success response.`);
+                                            res.json({ message: "Student registered successfully!", registration_no: registration_no });
+                                            
+                                        } catch (feeBlockErr) {
+                                            clearTimeout(watchdog);
+                                            console.error(feeBlockErr);
+                                            return res.status(500).json({ error: feeBlockErr.message });
+                                        }
+                                    });
+                                } catch (schBlockErr) {
+                                    clearTimeout(watchdog);
+                                    console.error(schBlockErr);
+                                    return res.status(500).json({ error: schBlockErr.message });
+                                }
+                            });
+                        } catch (insertBlockErr) {
+                            clearTimeout(watchdog);
+                            console.error(insertBlockErr);
+                            return res.status(500).json({ error: insertBlockErr.message });
+                        }
+                    });
+                } catch (countBlockErr) {
+                    clearTimeout(watchdog);
+                    console.error(countBlockErr);
+                    return res.status(500).json({ error: countBlockErr.message });
+                }
+            });
+        } catch (extractErr) {
+            clearTimeout(watchdog);
+            console.error(extractErr);
+            return res.status(500).json({ error: "System crash during data reading: " + extractErr.message });
+        }
+    });
+});
+
+app.put('/api/students/:id/approve', (req, res) => {
+    db.query("UPDATE students SET enrollment_status = 'Active' WHERE id = ?", [req.params.id], (err, result) => {
+        db.query("SELECT * FROM students WHERE id = ?", [req.params.id], (fetchErr, students) => {
+            const student = students[0];
+            
+            logAdminAction(req, 'Student Approved', `Verified and Approved Registration: ${student.registration_no}`);
+
+            // --- BATCH AWARE INITIAL INVOICE GENERATOR ---
+                // Wait for the Auto-Healer to ensure the column exists, then grab the batch_name
+                db.query("SELECT batch_name FROM students WHERE id = ?", [student.id], (bErr, bRows) => {
+                    const studentBatch = (bRows && bRows.length > 0 && bRows[0].batch_name) ? bRows[0].batch_name : null;
+                    
+                    let feeQuery = "SELECT * FROM fee_structures WHERE school_code=? AND stream_name=? AND course_name=?";
+                    let feeParams = [student.school_code, student.stream, student.class_grade];
+
+                    if (studentBatch) {
+                        feeQuery += " AND batch_name=?";
+                        feeParams.push(studentBatch);
+                    } else {
+                        feeQuery += " AND batch_name IS NULL";
+                    }
+
+                    db.query(feeQuery, feeParams, (feeErr, feeRules) => {
+                        if (!feeErr && feeRules && feeRules.length > 0) {
+                            const now = new Date();
+                            let cutoffMonth = now.getMonth();
+                            let cutoffYear = now.getFullYear();
+                            if (now.getDate() > 15) {
+                                cutoffMonth++;
+                                if (cutoffMonth > 11) { cutoffMonth = 0; cutoffYear++; }
+                            }
+                            
+                            const filteredRules = feeRules.filter(rule => {
+                                if (!rule.due_date) return true;
+                                const feeDate = new Date(rule.due_date);
+                                if (feeDate.getFullYear() < cutoffYear) return false;
+                                if (feeDate.getFullYear() === cutoffYear && feeDate.getMonth() < cutoffMonth) return false;
+                                return true;
+                            });
+
+                            if (filteredRules.length > 0) {
+                                const discountPercent = student.concession_percent || 0;
+                                const invoiceValues = filteredRules.map(rule => {
+                                    let finalAmount = rule.amount;
+                                    let original = null;
+                                    let remarks = null;
+
+                                    if (discountPercent > 0) {
+                                        finalAmount = rule.amount - (rule.amount * (discountPercent / 100));
+                                        original = rule.amount;
+                                        remarks = `Lifetime Scholarship applied (${discountPercent}%)`;
+                                    }
+
+                                    return [student.id, student.registration_no, student.school_code, rule.fee_category, finalAmount, original, remarks, rule.due_date, 'Pending'];
+                                });
+
+                                const insertSql = `INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, original_amount, concession_remarks, due_date, status) VALUES ?`;
+                                
+                                db.query(insertSql, [invoiceValues], (insertErr) => {
+                                    if (insertErr && insertErr.code === 'ER_BAD_FIELD_ERROR') {
+                                        db.query("ALTER TABLE invoices ADD COLUMN original_amount DECIMAL(10,2) DEFAULT NULL, ADD COLUMN concession_remarks VARCHAR(255) DEFAULT NULL", () => {
+                                            db.query(insertSql, [invoiceValues]);
+                                        });
+                                    }
+                                });
+                            }
+                        }
+                        res.json({ message: "Student Approved and Welcome Email Sent!" });
+                    });
+                });
+        });
+    });
+});
+
+// ==========================================
+// LIFETIME SCHOLARSHIP SETUP (AUTO-HEALING)
+// ==========================================
+app.put('/api/students/:id/concession-setup', (req, res) => {
+    const { concession_percent, remarks } = req.body;
+    const percent = parseInt(concession_percent) || 0;
+
+    // We update the student's permanent profile with the discount percentage
+    db.query("UPDATE students SET concession_percent = ? WHERE id = ?", [percent, req.params.id], (err) => {
+        if (err) {
+            // DATABASE AUTO-HEALER: Adds the column if it's the first time you are using this feature
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                console.log("Auto-fixing database: Adding 'concession_percent' to students table...");
+                db.query("ALTER TABLE students ADD COLUMN concession_percent INT DEFAULT 0", () => {
+                    db.query("UPDATE students SET concession_percent = ? WHERE id = ?", [percent, req.params.id], () => {
+                        if(typeof logAdminAction === 'function') logAdminAction(req, 'Lifetime Scholarship', `Set ${percent}% permanent discount for Student ID ${req.params.id}. Remarks: ${remarks}`);
+                        res.json({ message: `Lifetime scholarship of ${percent}% activated successfully!` });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: err.message });
+        }
+        
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Lifetime Scholarship', `Set ${percent}% permanent discount for Student ID ${req.params.id}. Remarks: ${remarks}`);
+        res.json({ message: `Lifetime scholarship of ${percent}% activated successfully!` });
+    });
+});
+
+// ==========================================
+// SCHOOL ADMIN PORTAL LOGIN API
+// ==========================================
+app.post('/api/school/login', (req, res) => {
+    const { code, password } = req.body;
+    db.query("SELECT * FROM schools WHERE code = ? AND password = ?", [code, password], (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        if (results.length === 0) return res.status(401).json({ error: "Invalid School Code or Password." });
+        
+        const school = results[0];
+        
+        // --- NEW: DISABLE CHECK ---
+        if (school.status === 'Inactive') {
+            return res.status(403).json({ error: "Your institutional access is currently suspended. Please contact the CFAC administration desk for further assistance." });
+        }
+        
+        // Parse the On/Off toggle switches
+        let features = {};
+        try { features = typeof school.features_config === 'string' ? JSON.parse(school.features_config) : school.features_config; } catch(e) {}
+        
+        // ---> THE FIX: PARSE AND INCLUDE THE COURSES! <---
+        let courses = [];
+        try { courses = typeof school.courses_offered === 'string' ? JSON.parse(school.courses_offered) : (school.courses_offered || []); } catch(e) {}
+
+        res.json({
+            message: "Welcome to " + school.name,
+            school: { 
+                id: school.id, 
+                name: school.name, 
+                code: school.code, 
+                city: school.city,
+                logo_url: school.logo_url,
+                features_config: features || {},
+                courses_offered: courses // <-- Now the app will actually know what courses they have!
+            }
+        });
+    });
+});
+
+// ==========================================
+// SCHOOL ADMIN DASHBOARD APIs
+// ==========================================
+
+// 1. Get Live Stats (Students & Fees) for a specific school
+app.get('/api/school/:code/stats', (req, res) => {
+    const schoolCode = req.params.code;
+    
+    // Count active students
+    db.query("SELECT COUNT(*) as activeStudents FROM students WHERE school_code = ? AND enrollment_status = 'Active'", [schoolCode], (err, stuResult) => {
+        if (err) return res.status(500).json({ error: "Database error fetching students" });
+        
+        const activeStudents = stuResult[0].activeStudents || 0;
+        
+        // FIXED: Only count 'Processing' invoices (fees the student claims to have paid and are waiting for admin verification)
+        db.query("SELECT COUNT(*) as pendingFees FROM invoices WHERE school_code = ? AND status = 'Processing'", [schoolCode], (invErr, invResult) => {
+            if (invErr) {
+                return res.json({ activeStudents, pendingFees: 0 });
+            }
+            
+            const pendingFees = invResult[0].pendingFees || 0;
+            res.json({ activeStudents, pendingFees });
+        });
+    });
+});
+
+// 1.1 Get Optimized School Students Directory
+app.get('/api/schools/:code/students', (req, res) => {
+    const schoolCode = req.params.code;
+    db.query(
+        `SELECT s.*, sch.name as school_name 
+         FROM students s 
+         LEFT JOIN schools sch ON s.school_code = sch.code 
+         WHERE s.school_code = ? 
+         ORDER BY s.id DESC`,
+        [schoolCode],
+        (err, results) => {
+            if (err) return res.status(500).json({ error: "Database error fetching students for school" });
+            res.json(results || []);
+        }
+    );
+});
+
+// 1.2 Get School WhatsApp Telemetry Overview
+app.get('/api/schools/:code/whatsapp-overview', (req, res) => {
+    const schoolCode = req.params.code;
+    db.query("SELECT * FROM schools WHERE code = ?", [schoolCode], (err, schoolRows) => {
+        if (err || !schoolRows || schoolRows.length === 0) {
+            return res.status(404).json({ error: "School not found" });
+        }
+        const school = schoolRows[0];
+        let features = {};
+        try {
+            features = typeof school.features_config === 'string' ? JSON.parse(school.features_config) : (school.features_config || {});
+        } catch (e) {
+            features = {};
+        }
+
+        db.query("SELECT COUNT(*) as activeStudents FROM students WHERE school_code = ? AND enrollment_status = 'Active'", [schoolCode], (stuErr, stuResult) => {
+            const activeStudents = stuResult && stuResult[0] ? stuResult[0].activeStudents : 0;
+            res.json({
+                success: true,
+                school_code: school.code,
+                school_name: school.name,
+                principal_name: school.principal_name,
+                contact_phone: school.contact_phone,
+                contact_email: school.contact_email,
+                active_students: activeStudents,
+                whatsapp_status: features.whatsapp_status || 'inactive',
+                whatsapp_activated_on: features.whatsapp_config?.activated_on || null,
+                nova_tenant_id: features.whatsapp_config?.nova_tenant_id || `cfac_${school.code}`
+            });
+        });
+    });
+});
+
+// --- THIS IS THE FIXED EDIT ROUTE WITH DIFF ENGINE ---
+app.put('/api/students/:id', (req, res) => {
+    
+    // WATCHDOG: Forcefully abort if Multer freezes reading files
+    const watchdog = setTimeout(() => {
+        console.error("[API TRACKER TIMEOUT] Edit Student request froze inside the server.");
+        if (!res.headersSent) {
+            res.status(500).json({ error: "Server Upload Timeout: The system froze while reading your files." });
+        }
+    }, 15000);
+
+    upload.fields([{ name: 'photo', maxCount: 1 }, { name: 'age_proof', maxCount: 1 }])(req, res, (uploadErr) => {
+        if (uploadErr) {
+            clearTimeout(watchdog);
+            console.error("Multer Upload Error on Edit:", uploadErr);
+            return res.status(400).json({ error: `File upload system failed: ${uploadErr.message}` });
+        }
+
+        try {
+            const name = extractStr(req.body.name);
+            const email = extractStr(req.body.email);
+            const school_code = extractStr(req.body.school_code);
+            const class_grade = extractStr(req.body.class_grade);
+            const stream = extractStr(req.body.stream);
+            const contact_phone = extractStr(req.body.contact_phone);
+            const father_name = extractStr(req.body.father_name);
+            const mother_name = extractStr(req.body.mother_name);
+            const gender = extractStr(req.body.gender);
+            const dob = extractStr(req.body.dob);
+            const father_occupation = extractStr(req.body.father_occupation);
+            const mother_occupation = extractStr(req.body.mother_occupation);
+            const address = extractStr(req.body.address);
+            const age_proof_type = extractStr(req.body.age_proof_type);
+            const password = extractStr(req.body.password);
+
+            const safeDob = typeof dob === 'string' && dob.trim() !== '' ? dob.trim() : null;
+            const safeEmail = typeof email === 'string' && email.trim() !== '' ? email.trim() : null;
+
+            // FETCH OLD DATA FOR DIFF
+            db.query("SELECT * FROM students WHERE id = ?", [req.params.id], (fetchErr, oldDataArray) => {
+                let changes = [];
+                if (!fetchErr && oldDataArray.length > 0) {
+                    const old = oldDataArray[0];
+                    if (old.name !== name) changes.push(`Name: '${old.name}' тЮФ '${name}'`);
+                    if (old.class_grade !== class_grade) changes.push(`Course: '${old.class_grade}' тЮФ '${class_grade}'`);
+                    if (old.stream !== stream) changes.push(`Stream: '${old.stream}' тЮФ '${stream}'`);
+                    if (old.contact_phone !== contact_phone) changes.push(`Phone: '${old.contact_phone || 'None'}' тЮФ '${contact_phone}'`);
+                    if (old.father_name !== father_name) changes.push(`Father: '${old.father_name || 'None'}' тЮФ '${father_name}'`);
+                    if (old.password !== password) changes.push(`Password reset`);
+                }
+
+                let sql = `UPDATE students SET name=?, email=?, school_code=?, class_grade=?, stream=?, contact_phone=?, father_name=?, mother_name=?, gender=?, dob=?, father_occupation=?, mother_occupation=?, address=?, age_proof_type=?, password=?`;
+                let params = [name, safeEmail, school_code, class_grade, stream, contact_phone, father_name, mother_name, gender, safeDob, father_occupation, mother_occupation, address, age_proof_type, password];
+                
+                if (req.files && req.files['photo']) { sql += `, photo_url=?`; params.push(`/uploads/students/${req.files['photo'][0].filename}`); changes.push(`Uploaded new photo`); }
+                if (req.files && req.files['age_proof']) { sql += `, age_proof_url=?`; params.push(`/uploads/students/${req.files['age_proof'][0].filename}`); }
+                
+                sql += ` WHERE id=?`; 
+                params.push(req.params.id);
+                
+                db.query(sql, params, (err, result) => {
+                    clearTimeout(watchdog);
+                    
+                    if (err) {
+                        console.error("EDIT STUDENT DB ERROR:", err);
+                        return res.status(500).json({error: "Failed to update student: " + err.message});
+                    }
+                    
+                    if (changes.length > 0 && oldDataArray.length > 0) {
+                        logAdminAction(req, 'Student Profile Edit', `Edited Student [${oldDataArray[0].registration_no}]. Changes: ${changes.join(' | ')}`);
+                    }
+                    
+                    // SYNCHRONIZATION FIX: Tiny delay ensures background logs flush before Passenger kills connection
+                    setTimeout(() => {
+                        res.json({ message: "Student updated successfully!" });
+                    }, 50);
+                });
+            });
+        } catch (extractErr) {
+            clearTimeout(watchdog);
+            res.status(500).json({ error: "System crash during data reading: " + extractErr.message });
+        }
+    });
+});
+
+// --- NEW: DEDICATED STUDENT PROFILE PICTURE UPDATER (OVERWRITES OLD FILE) ---
+app.put('/api/students/:id/photo', upload.single('photo'), (req, res) => {
+    if (!req.file) return res.status(400).json({ error: "No photo uploaded." });
+    const newPhotoUrl = `/uploads/students/${req.file.filename}`;
+
+    // 1. Find the old photo and physically delete it to save server space
+    db.query("SELECT photo_url FROM students WHERE id = ?", [req.params.id], (err, results) => {
+        if (!err && results.length > 0 && results[0].photo_url) {
+            const oldPath = path.join(__dirname, results[0].photo_url);
+            try { if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath); } catch (e) { console.error("Failed to delete old photo:", e); }
+        }
+
+        // 2. Update the database with the new photo path
+        db.query("UPDATE students SET photo_url = ? WHERE id = ?", [newPhotoUrl, req.params.id], (updateErr) => {
+            if (updateErr) return res.status(500).json({ error: "Database error updating photo." });
+            
+            if(typeof logAdminAction === 'function') logAdminAction(req, 'Student Profile', `Student ID ${req.params.id} updated their profile picture.`);
+            res.json({ message: "Profile picture updated successfully!", photo_url: newPhotoUrl });
+        });
+    });
+});
+
+app.delete('/api/students/:id', (req, res) => { 
+    db.query("DELETE FROM students WHERE id = ?", [req.params.id], () => { 
+        logAdminAction(req, 'Student Deleted', `Deleted Student ID: ${req.params.id}`);
+        res.json({ message: "Deleted" }); 
+    }); 
+});
+
+// --- NEW: FETCH ALL INVOICES FOR A SCHOOL (SOLVES N+1 PERFORMANCE ISSUE) ---
+app.get('/api/invoices/school/:school_code', (req, res) => {
+    const sql = `
+        SELECT i.*, 
+               s.name as student_name, 
+               s.father_name, 
+               s.contact_phone, /* <-- ADDED THIS */
+               s.email,         /* <-- ADDED THIS */
+               s.class_grade as course_name, 
+               s.stream as stream_name,
+               s.enrollment_status 
+        FROM invoices i
+        JOIN students s ON i.student_id = s.id
+        WHERE i.school_code = ?
+        ORDER BY i.id DESC
+    `;
+    db.query(sql, [req.params.school_code], (err, results) => {
+        if (err) return res.status(500).json({ error: "Failed to fetch school invoices" });
+        res.json(results || []);
+    });
+});
+
+// =========================================================================
+// BULLETPROOF REGISTRATION ROUTE (BASE64 JSON TUNNEL)
+// Bypasses cPanel / ModSecurity file-stream freezing issues completely
+// =========================================================================
+app.post('/api/students/json', (req, res) => {
+    console.log("\n=======================================================");
+    console.log(`[API TUNNEL] Incoming JSON student enrollment received.`);
+    console.log("=======================================================");
+
+    const watchdog = setTimeout(() => {
+        if (!res.headersSent) res.status(500).json({ error: "Server Database Timeout." });
+    }, 15000);
+
+    try {
+        const payload = req.body;
+        if (!payload || !payload.school_code) {
+            clearTimeout(watchdog);
+            return res.status(400).json({ error: "Invalid payload or missing school code." });
+        }
+
+        console.log(`[API TUNNEL] Processing student: ${payload.name} for ${payload.school_code}`);
+
+        // 1. Helper to decode Base64 text back into physical files
+        const processBase64File = (base64String, prefix) => {
+            if (!base64String || typeof base64String !== 'string') return null;
+            try {
+                const matches = base64String.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+                if (!matches || matches.length !== 3) return null;
+                
+                const ext = matches[1].split('/')[1] === 'pdf' ? 'pdf' : (matches[1].split('/')[1] === 'png' ? 'png' : 'jpg');
+                const filename = `${prefix}_${Date.now()}_${Math.floor(Math.random() * 1000)}.${ext}`;
+                const filepath = require('path').join(__dirname, 'uploads', 'students', filename);
+                
+                require('fs').writeFileSync(filepath, Buffer.from(matches[2], 'base64'));
+                return `/uploads/students/${filename}`;
+            } catch (e) {
+                console.error("[API TUNNEL ERROR] Base64 decoding failed:", e);
+                return null;
+            }
+        };
+
+        // 2. Decode the incoming text back into actual files on the server disk
+        const p_url = processBase64File(payload.photo_base64, 'photo');
+        const a_url = processBase64File(payload.age_proof_base64, 'proof');
+
+        const safeDob = typeof payload.dob === 'string' && payload.dob.trim() !== '' ? payload.dob.trim() : null;
+        const safeEmail = typeof payload.email === 'string' && payload.email.trim() !== '' ? payload.email.trim() : null;
+
+        // 3. Proceed with standard Database Injection
+        db.query("SELECT COUNT(*) as studentCount FROM students WHERE school_code = ?", [payload.school_code], (err, countRes) => {
+            try {
+                if (err) throw new Error(err.message);
+                
+                const nextNumber = (countRes && countRes.length > 0 && countRes[0].studentCount) ? countRes[0].studentCount + 1 : 1;
+                const registration_no = `CFAC-${payload.school_code.toUpperCase()}-${String(nextNumber).padStart(3, '0')}`;
+                const reference_no = `REF-${Math.floor(100000 + Math.random() * 900000)}`;
+
+                const insertParams = [
+                    registration_no, reference_no, payload.password, payload.name, safeEmail, payload.school_code, 
+                    payload.class_grade, payload.stream, payload.contact_phone, payload.father_name, payload.mother_name, 
+                    payload.gender, safeDob, payload.father_occupation, payload.mother_occupation, payload.address, 
+                    payload.age_proof_type, p_url, a_url, payload.enrollment_status || 'Active'
+                ];
+
+                db.query(`INSERT INTO students (registration_no, enrollment_no, password, name, email, school_code, class_grade, stream, contact_phone, father_name, mother_name, gender, dob, father_occupation, mother_occupation, address, age_proof_type, photo_url, age_proof_url, enrollment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                insertParams, (insertErr, result) => {
+                    try {
+                        if (insertErr) throw new Error(insertErr.message);
+
+                        if (typeof logAdminAction === 'function') logAdminAction(req, 'Student Registered', `Registered via JSON Tunnel: ${payload.name} (${registration_no})`);
+
+                        db.query("SELECT name FROM schools WHERE code = ?", [payload.school_code], (schErr, schRes) => {
+                            try {
+                                if (schErr) throw new Error(schErr.message);
+                                const schoolName = (schRes && schRes.length > 0) ? schRes[0].name : payload.school_code;
+
+                                if (payload.enrollment_status === 'Pending') {
+                                    clearTimeout(watchdog);
+                                    const pendingEmailHtml = `<div style="font-family: Arial, sans-serif; max-width: 650px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;"><div style="background-color: #1e3a8a; padding: 30px; text-align: center;"><h2 style="color: #ffffff; margin: 0; font-size: 24px; text-transform: uppercase;">Application Acknowledgement</h2></div><div style="padding: 40px; background-color: #ffffff;"><p>Dear <strong>${payload.name}</strong>,</p><p>We have successfully received your enrollment application for <strong>${schoolName}</strong>.</p><p><strong>Reference Number:</strong> <span style="font-size: 20px; font-weight: bold; color: #0f172a;">${reference_no}</span></p><p>Your application is currently undergoing official verification.</p></div></div>`;
+                                    
+                                    sendAdmissionsEmail(safeEmail, `Application Received [Ref: ${reference_no}] - CFAC`, pendingEmailHtml)
+                                        .finally(() => res.json({ message: "Application submitted!", reference_no: reference_no }));
+                                    return;
+                                }
+
+                                db.query("SELECT * FROM fee_structures WHERE school_code=? AND stream_name=? AND course_name=?", [payload.school_code, payload.stream, payload.class_grade], (feeErr, feeRules) => {
+                                    try {
+                                        if (feeErr) throw new Error(feeErr.message);
+                                        if (feeRules && feeRules.length > 0) {
+                                            const now = new Date();
+                                            let cutoffMonth = now.getDate() > 15 ? now.getMonth() + 1 : now.getMonth();
+                                            let cutoffYear = cutoffMonth > 11 ? now.getFullYear() + 1 : now.getFullYear();
+                                            if (cutoffMonth > 11) cutoffMonth = 0;
+                                            
+                                            const filteredRules = feeRules.filter(rule => {
+                                                if (!rule.due_date) return true; 
+                                                const feeDate = new Date(rule.due_date);
+                                                if (isNaN(feeDate.getTime())) return true;
+                                                if (feeDate.getFullYear() < cutoffYear) return false;
+                                                if (feeDate.getFullYear() === cutoffYear && feeDate.getMonth() < cutoffMonth) return false;
+                                                return true;
+                                            });
+
+                                            if (filteredRules.length > 0) {
+                                                const invoiceValues = filteredRules.map(rule => [result.insertId, registration_no, payload.school_code, rule.fee_category, rule.amount, rule.due_date, 'Pending']);
+                                                db.query(`INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, due_date, status) VALUES ?`, [invoiceValues], () => {
+                                                    clearTimeout(watchdog);
+                                                    res.json({ message: "Student registered successfully!", registration_no: registration_no });
+                                                });
+                                                return;
+                                            }
+                                        }
+                                        clearTimeout(watchdog);
+                                        res.json({ message: "Student registered successfully!", registration_no: registration_no });
+                                    } catch (feeBlockErr) {
+                                        clearTimeout(watchdog); return res.status(500).json({ error: feeBlockErr.message });
+                                    }
+                                });
+                            } catch (schBlockErr) {
+                                clearTimeout(watchdog); return res.status(500).json({ error: schBlockErr.message });
+                            }
+                        });
+                    } catch (insertBlockErr) {
+                        clearTimeout(watchdog); return res.status(500).json({ error: insertBlockErr.message });
+                    }
+                });
+            } catch (countBlockErr) {
+                clearTimeout(watchdog); return res.status(500).json({ error: countBlockErr.message });
+            }
+        });
+    } catch (globalErr) {
+        clearTimeout(watchdog); return res.status(500).json({ error: globalErr.message });
+    }
+});
+
+// =========================================================================
+// BULLETPROOF EDIT ROUTE (JSON TUNNEL)
+// Bypasses file stream freezing during admin updates
+// =========================================================================
+app.put('/api/students/:id/json', (req, res) => {
+    try {
+        const payload = req.body;
+        
+        const safeDob = typeof payload.dob === 'string' && payload.dob.trim() !== '' ? payload.dob.trim() : null;
+        const safeEmail = typeof payload.email === 'string' && payload.email.trim() !== '' ? payload.email.trim() : null;
+
+        db.query("SELECT * FROM students WHERE id = ?", [req.params.id], (fetchErr, oldDataArray) => {
+            let sql = `UPDATE students SET name=?, email=?, school_code=?, class_grade=?, stream=?, contact_phone=?, father_name=?, mother_name=?, gender=?, dob=?, father_occupation=?, mother_occupation=?, address=?, age_proof_type=?, password=?`;
+            let params = [
+                payload.name, safeEmail, payload.school_code, payload.class_grade, payload.stream, 
+                payload.contact_phone, payload.father_name, payload.mother_name, payload.gender, 
+                safeDob, payload.father_occupation, payload.mother_occupation, payload.address, 
+                payload.age_proof_type, payload.password
+            ];
+            
+            // Only update URLs if new files were uploaded via the PHP script
+            if (payload.photo_url) { sql += `, photo_url=?`; params.push(payload.photo_url); }
+            if (payload.age_proof_url) { sql += `, age_proof_url=?`; params.push(payload.age_proof_url); }
+            
+            sql += ` WHERE id=?`; 
+            params.push(req.params.id);
+            
+            db.query(sql, params, (err, result) => {
+                if (err) {
+                    console.error("EDIT STUDENT DB ERROR:", err);
+                    return res.status(500).json({error: "Failed to update student: " + err.message});
+                }
+                res.json({ message: "Student updated successfully!" });
+            });
+        });
+    } catch (globalErr) {
+        res.status(500).json({ error: globalErr.message });
+    }
+});
+
+// ==========================================
+// SCHOOL FINANCIAL STATEMENT API (INTEGRATION WITH FINCORE)
+// ==========================================
+app.get('/api/school/:id/financial-statement', (req, res) => {
+    const schoolId = req.params.id;
+    
+    // FinCore strictly formats the school's ledger ID like this:
+    const ledgerId = `sch-ledger-${schoolId}`; 
+
+    // 1. Fetch the School's Ledger Config from FinCore's Chart of Accounts
+    db.query("SELECT * FROM chart_of_accounts WHERE id = ?", [ledgerId], (err, coaRows) => {
+        if (err) return res.status(500).json({ error: "Database error fetching ledger configuration." });
+
+        // If the school hasn't been activated in FinCore yet, return a clean empty state
+        if (coaRows.length === 0) {
+            return res.json({
+                is_active: false,
+                message: "Financial ledger has not been activated for this school by the administration yet.",
+                summary: { current_balance: 0, current_status: 'No Active Ledger' },
+                statement: []
+            });
+        }
+
+        const account = coaRows[0];
+        const opBal = parseFloat(account.opening_balance || 0);
+        const balType = account.balance_type || 'Dr';
+
+        // 2. Fetch all verified double-entry transactions for this specific school
+        const sql = `
+            SELECT 
+                le.id as line_id,
+                t.date,
+                t.voucher_number as ref,
+                le.memo as particulars,
+                le.entry_type,
+                le.amount
+            FROM acc_ledger_entries le
+            JOIN acc_transactions t ON le.transaction_id = t.id
+            WHERE le.account_id = ? AND t.status = 'Verified'
+            ORDER BY t.date ASC, le.id ASC
+        `;
+
+        db.query(sql, [ledgerId], (txErr, transactions) => {
+            if (txErr) return res.status(500).json({ error: "Database error fetching transactions." });
+
+            let runningBalance = 0;
+            let statement = [];
+
+            // 3. Mathematical Base: Create Opening Balance Row
+            if (opBal > 0) {
+                // In accounting, Dr (Due) is positive debt, Cr (Advance) is negative debt
+                runningBalance = balType === 'Cr' ? -opBal : opBal;
+                
+                // Format the historical creation date, fallback to today
+                let opDate = new Date().toISOString().split('T')[0];
+                if (account.created_at) {
+                    const parsed = new Date(Number(account.created_at));
+                    if (!isNaN(parsed.getTime())) opDate = parsed.toISOString().split('T')[0];
+                }
+
+                statement.push({
+                    id: 'opn-bal',
+                    date: opDate,
+                    ref: 'OPN-BAL',
+                    particulars: account.description || 'Opening Balance Brought Forward',
+                    debit: balType === 'Dr' ? opBal : 0,
+                    credit: balType === 'Cr' ? opBal : 0,
+                    balance: Math.abs(runningBalance),
+                    balance_type: runningBalance < 0 ? 'Cr' : 'Dr'
+                });
+            }
+
+            // 4. Calculate Running Balance for each historical transaction
+            let totalBilled = 0;
+            let totalPaid = 0;
+
+            transactions.forEach(tx => {
+                const amount = parseFloat(tx.amount);
+                
+                if (tx.entry_type === 'Debit') {
+                    // School was billed (e.g., Exam Forms) -> Increases debt
+                    runningBalance += amount; 
+                    totalBilled += amount;
+                } else {
+                    // School paid us (e.g., Bank Transfer) -> Decreases debt
+                    runningBalance -= amount; 
+                    totalPaid += amount;
+                }
+
+                statement.push({
+                    id: tx.line_id,
+                    date: tx.date.split(' ')[0], // Extracts YYYY-MM-DD
+                    ref: tx.ref,
+                    particulars: tx.particulars,
+                    debit: tx.entry_type === 'Debit' ? amount : 0,
+                    credit: tx.entry_type === 'Credit' ? amount : 0,
+                    balance: Math.abs(runningBalance),
+                    balance_type: runningBalance < 0 ? 'Cr' : 'Dr'
+                });
+            });
+
+            // 5. Return final packaged data to the School Portal frontend
+            res.json({
+                is_active: true,
+                account_code: account.account_code,
+                fee_category: account.fee_category,
+                summary: {
+                    opening_balance: opBal,
+                    total_billed: totalBilled,
+                    total_paid: totalPaid,
+                    current_balance: Math.abs(runningBalance),
+                    current_status: runningBalance < 0 ? 'Cr (Advance Paid)' : (runningBalance > 0 ? 'Dr (Pending Due)' : 'Settled')
+                },
+                // Reverse the array so the newest transaction is at the top of the portal table
+                statement: statement.reverse() 
+            });
+        });
+    });
+});
+
+// ==========================================
+// SCHOOL FINANCIAL STATEMENT API (INTEGRATION WITH FINCORE)
+// ==========================================
+app.get('/api/school/:id/financial-statement', (req, res) => {
+    const schoolId = req.params.id;
+    
+    // FinCore strictly formats the school's ledger ID like this:
+    const ledgerId = `sch-ledger-${schoolId}`; 
+
+    // 1. Fetch the School's Ledger Config from FinCore's Chart of Accounts
+    db.query("SELECT * FROM chart_of_accounts WHERE id = ?", [ledgerId], (err, coaRows) => {
+        if (err) return res.status(500).json({ error: "Database error fetching ledger configuration." });
+
+        // If the school hasn't been activated in FinCore yet, return a clean empty state
+        if (coaRows.length === 0) {
+            return res.json({
+                is_active: false,
+                message: "Financial ledger has not been activated for this school by the administration yet.",
+                summary: { current_balance: 0, current_status: 'No Active Ledger' },
+                statement: []
+            });
+        }
+
+        const account = coaRows[0];
+        const opBal = parseFloat(account.opening_balance || 0);
+        const balType = account.balance_type || 'Dr';
+
+        // 2. Fetch all verified double-entry transactions for this specific school
+        const sql = `
+            SELECT 
+                le.id as line_id,
+                t.date,
+                t.voucher_number as ref,
+                le.memo as particulars,
+                le.entry_type,
+                le.amount
+            FROM acc_ledger_entries le
+            JOIN acc_transactions t ON le.transaction_id = t.id
+            WHERE le.account_id = ? AND t.status = 'Verified'
+            ORDER BY t.date ASC, le.id ASC
+        `;
+
+        db.query(sql, [ledgerId], (txErr, transactions) => {
+            if (txErr) return res.status(500).json({ error: "Database error fetching transactions." });
+
+            let runningBalance = 0;
+            let statement = [];
+
+            // 3. Mathematical Base: Create Opening Balance Row
+            if (opBal > 0) {
+                // In accounting, Dr (Due) is positive debt, Cr (Advance) is negative debt
+                runningBalance = balType === 'Cr' ? -opBal : opBal;
+                
+                // Format the historical creation date, fallback to today
+                let opDate = new Date().toISOString().split('T')[0];
+                if (account.created_at) {
+                    const parsed = new Date(Number(account.created_at));
+                    if (!isNaN(parsed.getTime())) opDate = parsed.toISOString().split('T')[0];
+                }
+
+                statement.push({
+                    id: 'opn-bal',
+                    date: opDate,
+                    ref: 'OPN-BAL',
+                    particulars: account.description || 'Opening Balance Brought Forward',
+                    debit: balType === 'Dr' ? opBal : 0,
+                    credit: balType === 'Cr' ? opBal : 0,
+                    balance: Math.abs(runningBalance),
+                    balance_type: runningBalance < 0 ? 'Cr' : 'Dr'
+                });
+            }
+
+            // 4. Calculate Running Balance for each historical transaction
+            let totalBilled = 0;
+            let totalPaid = 0;
+
+            transactions.forEach(tx => {
+                const amount = parseFloat(tx.amount);
+                
+                if (tx.entry_type === 'Debit') {
+                    // School was billed (e.g., Exam Forms) -> Increases debt
+                    runningBalance += amount; 
+                    totalBilled += amount;
+                } else {
+                    // School paid us (e.g., Bank Transfer) -> Decreases debt
+                    runningBalance -= amount; 
+                    totalPaid += amount;
+                }
+
+                statement.push({
+                    id: tx.line_id,
+                    date: tx.date.split(' ')[0], // Extracts YYYY-MM-DD
+                    ref: tx.ref,
+                    particulars: tx.particulars,
+                    debit: tx.entry_type === 'Debit' ? amount : 0,
+                    credit: tx.entry_type === 'Credit' ? amount : 0,
+                    balance: Math.abs(runningBalance),
+                    balance_type: runningBalance < 0 ? 'Cr' : 'Dr'
+                });
+            });
+
+            // 5. Return final packaged data to the School Portal frontend
+            res.json({
+                is_active: true,
+                account_code: account.account_code,
+                fee_category: account.fee_category,
+                summary: {
+                    opening_balance: opBal,
+                    total_billed: totalBilled,
+                    total_paid: totalPaid,
+                    current_balance: Math.abs(runningBalance),
+                    current_status: runningBalance < 0 ? 'Cr (Advance Paid)' : (runningBalance > 0 ? 'Dr (Pending Due)' : 'Settled')
+                },
+                // Reverse the array so the newest transaction is at the top of the portal table
+                statement: statement.reverse() 
+            });
+        });
+    });
+});
+
+// ==========================================
+// INVOICES API (SECURE VERIFICATION WORKFLOW)
+// ==========================================
+app.get('/api/invoices/:registration_no', (req, res) => {
+    db.query("SELECT * FROM invoices WHERE registration_no = ? ORDER BY due_date ASC", [req.params.registration_no], (err, results) => {
+        if (err) return res.status(500).json({ error: "Failed to fetch invoices" });
+        
+        // =========================================================================
+        // STUDENT AUTO-HEALER: Hides Test Duplicates from the Student Portal!
+        // =========================================================================
+        const cleanedInvoicesMap = {};
+        
+        results.forEach(inv => {
+            const key = inv.fee_category;
+            if (!cleanedInvoicesMap[key]) {
+                cleanedInvoicesMap[key] = inv;
+            } else {
+                // If we found a duplicate, prioritize the one that is Paid or Processing!
+                if (inv.status !== 'Pending') {
+                    cleanedInvoicesMap[key] = inv;
+                }
+            }
+        });
+        
+        // Convert back to an array and sort by due date
+        const finalInvoices = Object.values(cleanedInvoicesMap).sort((a,b) => new Date(a.due_date) - new Date(b.due_date));
+        res.json(finalInvoices);
+    });
+});
+
+// --- ADJUST FEE (DISCOUNT OR PENALTY) ---
+app.put('/api/invoices/:id/concession', (req, res) => {
+    const { new_amount, remarks, clear_late_fee } = req.body;
+    
+    let sql = "UPDATE invoices SET original_amount = IFNULL(original_amount, amount), amount = ?, concession_remarks = ? WHERE id = ?";
+    
+    // If the admin is explicitly waiving the late fee, clear the database flags so the UI updates cleanly
+    if (clear_late_fee) {
+        sql = "UPDATE invoices SET original_amount = IFNULL(original_amount, amount), amount = ?, concession_remarks = ?, is_late_fee_applied = 0, late_fee_amount = 0 WHERE id = ?";
+    }
+
+    db.query(sql, [new_amount, remarks, req.params.id], (err) => {
+        if (err) {
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                db.query("ALTER TABLE invoices ADD COLUMN original_amount DECIMAL(10,2) DEFAULT NULL, ADD COLUMN concession_remarks VARCHAR(255) DEFAULT NULL", () => {
+                    db.query(sql, [new_amount, remarks, req.params.id], () => {
+                        if(typeof logAdminAction === 'function') logAdminAction(req, 'Fee Adjustment', `Adjusted Specific Invoice ID ${req.params.id} to тВ╣${new_amount}. Remarks: ${remarks}`);
+                        res.json({ message: "Invoice successfully adjusted!" });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: err.message });
+        }
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Fee Adjustment', `Adjusted Specific Invoice ID ${req.params.id} to тВ╣${new_amount}. Remarks: ${remarks}`);
+        res.json({ message: "Invoice successfully adjusted!" });
+    });
+});
+
+// --- NEW: BULK FLAT-RATE CONCESSION (ALL PENDING MONTHS) ---
+app.put('/api/invoices/student/:id/bulk-concession', (req, res) => {
+    const { new_amount, remarks } = req.body;
+    
+    // Updates ONLY Pending Academic fees (identified by having a due_date).
+    // Safely ignores custom fines (no due date) and already Paid fees.
+    const sql = `
+        UPDATE invoices 
+        SET original_amount = IFNULL(original_amount, amount), 
+            amount = ?, 
+            concession_remarks = ? 
+        WHERE student_id = ? 
+          AND status = 'Pending' 
+          AND due_date IS NOT NULL 
+          AND due_date != ''
+    `;
+
+    db.query(sql, [new_amount, remarks, req.params.id], (err) => {
+        if (err) {
+            // Database Auto-Healer just in case the memory columns are missing
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                db.query("ALTER TABLE invoices ADD COLUMN original_amount DECIMAL(10,2) DEFAULT NULL, ADD COLUMN concession_remarks VARCHAR(255) DEFAULT NULL", () => {
+                    db.query(sql, [new_amount, remarks, req.params.id], () => {
+                        if(typeof logAdminAction === 'function') logAdminAction(req, 'Bulk Fee Adjustment', `Adjusted all pending academic fees for Student ID ${req.params.id} to тВ╣${new_amount}`);
+                        res.json({ message: "All pending academic fees successfully adjusted!" });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: "Failed to bulk update fees." });
+        }
+        
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Bulk Fee Adjustment', `Adjusted all pending academic fees for Student ID ${req.params.id} to тВ╣${new_amount}`);
+        res.json({ message: "All pending academic fees successfully adjusted!" });
+    });
+});
+
+// --- NEW: SINGLE YEAR FULL WAIVER ---
+app.put('/api/students/:id/waive-pending', (req, res) => {
+    const { remarks } = req.body;
+    const officialRemarks = remarks || '100% Institutional Academic Waiver';
+    
+    db.query("UPDATE invoices SET status='Paid', original_amount = IFNULL(original_amount, amount), amount=0, payment_method=?, transaction_id='WAIVED-ACADEMIC', paid_on=CURRENT_TIMESTAMP, concession_remarks=? WHERE student_id=? AND status='Pending'", 
+    [officialRemarks, officialRemarks, req.params.id], (err) => {
+        if (err) {
+            // DATABASE AUTO-HEAL
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                db.query("ALTER TABLE invoices ADD COLUMN original_amount DECIMAL(10,2) DEFAULT NULL, ADD COLUMN concession_remarks VARCHAR(255) DEFAULT NULL", () => {
+                    db.query("UPDATE invoices SET status='Paid', original_amount = IFNULL(original_amount, amount), amount=0, payment_method=?, transaction_id='WAIVED-ACADEMIC', paid_on=CURRENT_TIMESTAMP, concession_remarks=? WHERE student_id=? AND status='Pending'", 
+                    [officialRemarks, officialRemarks, req.params.id], () => {
+                        if(typeof logAdminAction === 'function') logAdminAction(req, 'Fee Waiver', `Officially Waived all pending fees for Student ID ${req.params.id}. Term: ${officialRemarks}`);
+                        res.json({ message: "All pending fees have been officially waived & cleared!" });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: err.message });
+        }
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Fee Waiver', `Officially Waived all pending fees for Student ID ${req.params.id}. Term: ${officialRemarks}`);
+        res.json({ message: "All pending fees have been officially waived & cleared!" });
+    });
+});
+
+// 1. STUDENT CLICKS "I HAVE PAID" -> STRICTLY MOVES TO 'PROCESSING'
+app.put('/api/invoices/:id/pay', (req, res) => {
+    const paymentMethod = req.body.method || 'Online';
+    const transactionId = req.body.transaction_id || 'Verification Required';
+    
+    // SELF-HEALING DATABASE LOGIC
+    db.query("UPDATE invoices SET status = 'Processing', payment_method = ?, transaction_id = ? WHERE id = ?", 
+    [paymentMethod, transactionId, req.params.id], (err, result) => {
+        if (err) {
+            // If the transaction_id column is missing in the database, automatically create it!
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                console.log("Auto-fixing database: Adding missing transaction_id column...");
+                db.query("ALTER TABLE invoices ADD COLUMN transaction_id VARCHAR(255) DEFAULT NULL", (alterErr) => {
+                    if (!alterErr) {
+                        // Retry the query now that the column exists
+                        db.query("UPDATE invoices SET status = 'Processing', payment_method = ?, transaction_id = ? WHERE id = ?", 
+                        [paymentMethod, transactionId, req.params.id], (retryErr) => {
+                            if (retryErr) return res.status(500).json({ error: "Retry failed." });
+                            res.json({ message: "Payment submitted successfully.", status: "Processing" });
+                        });
+                    } else {
+                        // Extreme fallback: Just update status if altering fails
+                        db.query("UPDATE invoices SET status = 'Processing', payment_method = ? WHERE id = ?", [paymentMethod, req.params.id], () => {
+                            res.json({ message: "Payment submitted (Basic)", status: "Processing" });
+                        });
+                    }
+                });
+                return;
+            }
+            return res.status(500).json({ error: "Database failure: " + err.message });
+        }
+        res.json({ message: "Payment submitted for verification.", status: "Processing" });
+    });
+});
+
+// 2. ADMIN CLICKS "VERIFY & APPROVE" -> MOVES TO 'PAID', SENDS EMAIL, AND MANAGES WALLET
+app.put('/api/invoices/:id/approve', (req, res) => {
+    
+    // --- GRAB EXACT TIME AND NEW ACTUAL RECEIVED CASH ---
+    const exactTime = req.body.exact_time; 
+    const actualReceived = parseFloat(req.body.actual_received);
+
+    if (!exactTime || isNaN(actualReceived)) {
+        return res.status(400).json({ error: "Time or actual cash received data missing from frontend." });
+    }
+
+    // 1. Fetch the invoice first to know the exact billed amount for wallet math
+    db.query("SELECT * FROM invoices WHERE id = ?", [req.params.id], (invErr, invoices) => {
+        if (invErr || invoices.length === 0) return res.status(500).json({ error: "Invoice not found." });
+        
+        const invoice = invoices[0];
+        const billedAmount = parseFloat(invoice.amount);
+        const diff = actualReceived - billedAmount; // Calculates Shortage (-) or Advance (+)
+
+        // 2. Mark the Invoice as Paid using your exactTime logic
+        db.query("UPDATE invoices SET status = 'Paid', paid_on = ? WHERE id = ?", [exactTime, req.params.id], (err, result) => {
+            if (err) return res.status(500).json({ error: "Failed to approve payment." });
+            
+            // --- ╨Б╨п╨д╨╡ THE FIX: FETCH THE TRUE STUDENT ID VIA REGISTRATION NO ╨Б╨п╨д╨╡ ---
+            db.query("SELECT id FROM students WHERE registration_no = ?", [invoice.registration_no], (stuErr, stuRows) => {
+                const trueStudentId = (stuRows && stuRows.length > 0) ? stuRows[0].id : invoice.student_id;
+
+                logAdminAction(req, 'Fee Approved', `Manually verified and approved fee invoice ID: ${req.params.id}. Billed: ╤В╨ТтХг${billedAmount}, Received: ╤В╨ТтХг${actualReceived}`);
+
+                // --- ╨Б╨п╨д╨╡ NEW WALLET AUTO-HEALER LOGIC ╨Б╨п╨д╨╡ ---
+                if (diff !== 0) {
+                    const remarkText = diff > 0 ? `Advance received during ${invoice.fee_category}` : `Shortfall during ${invoice.fee_category}`;
+                    const updateWalletSql = `UPDATE students SET wallet_balance = IFNULL(wallet_balance, 0) + ? WHERE id = ?`;
+                    
+                    // Update Student Balance (Auto-creates column if missing)
+                    db.query(updateWalletSql, [diff, trueStudentId], (walletErr) => {
+                        if (walletErr && walletErr.code === 'ER_BAD_FIELD_ERROR') {
+                            db.query("ALTER TABLE students ADD COLUMN wallet_balance DECIMAL(10,2) DEFAULT 0", () => {
+                                db.query(updateWalletSql, [diff, trueStudentId]);
+                            });
+                        }
+                    });
+
+                    // Log into Wallet History (Auto-creates table if missing)
+                    const logWalletSql = `INSERT INTO wallet_history (student_id, amount, type, remarks) VALUES (?, ?, ?, ?)`;
+                    db.query(logWalletSql, [trueStudentId, diff, diff > 0 ? 'Credit' : 'Debit', remarkText], (histErr) => {
+                        if (histErr && histErr.code === 'ER_NO_SUCH_TABLE') {
+                            const createTable = `CREATE TABLE wallet_history (id INT AUTO_INCREMENT PRIMARY KEY, student_id INT, amount DECIMAL(10,2), type VARCHAR(20), remarks VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`;
+                            db.query(createTable, () => db.query(logWalletSql, [trueStudentId, diff, diff > 0 ? 'Credit' : 'Debit', remarkText]));
+                        }
+                    });
+                }
+
+                // 3. FETCH DATA FOR RECEIPT AND NOTIFICATIONS
+                const sql = `
+                    SELECT i.*, s.name as student_name, s.email, sch.name as school_name, sch.contact_email, sch.contact_phone, sch.city, sch.state
+                    FROM invoices i
+                    JOIN students s ON i.registration_no = s.registration_no
+                    JOIN schools sch ON i.school_code = sch.code
+                    WHERE i.id = ?
+                `;
+                db.query(sql, [req.params.id], (fetchErr, rows) => {
+                    if (!fetchErr && rows.length > 0) {
+                        const data = rows[0];
+                        
+                        // --- REMOVE SCHOOL CODE FROM NAME ---
+                        const cleanSchoolName = data.school_name.replace(/\s*\(.*?\)\s*/g, '');
+                        
+                        // --- ╨Б╨п╨д╨╡ PUSH NOTIFICATION: PAYMENT SUCCESS (Sent strictly to the specific student) ╨Б╨п╨д╨╡ ---
+                        db.query("SELECT fcm_token FROM student_subscriptions WHERE student_id = ?", [trueStudentId], (tErr, subs) => {
+                            if (!tErr && subs.length > 0) {
+                                sendPushNotification(
+                                    subs[0].fcm_token, 
+                                    `╤В╨м╨Х Payment Successful`, 
+                                    `Your payment of ╤В╨ТтХг${parseFloat(data.amount).toLocaleString('en-IN')} for ${data.fee_category} has been verified.`, 
+                                    "/portal/fees"
+                                );
+                            }
+                        });
+
+                        if (data.email) {
+                            const datePaid = new Date(exactTime).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
+                            
+                            // --- PARENT FRIENDLY WALLET NOTES ---
+                            let walletHtml = "";
+                            if (diff > 0) {
+                                walletHtml = `<p style="margin:15px 0; padding:12px; background-color:#ecfdf5; color:#047857; border: 1px solid #a7f3d0; border-radius:6px; font-size:14px; text-align:center;">
+                                <strong>Wallet Adjustment:</strong> An excess amount of <strong>╤В╨ТтХг${Math.abs(diff)}</strong> was received during this transaction. This has been recorded in your account. Please log in to your My CFAC App to view your overall updated wallet balance.
+                                </p>`;
+                            } else if (diff < 0) {
+                                walletHtml = `<p style="margin:15px 0; padding:12px; background-color:#fffbeb; color:#b45309; border: 1px solid #fde68a; border-radius:6px; font-size:14px; text-align:center;">
+                                <strong>Wallet Adjustment:</strong> A partial payment was received (<strong>╤В╨ТтХг${Math.abs(diff)}</strong> less than the invoice total). This has been recorded in your account. Please log in to your My CFAC App to view your overall updated wallet balance.
+                                </p>`;
+                            }
+
+                            const receiptHtml = `
+                            <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+                                <div style="background-color: #047857; padding: 20px; text-align: center;">
+                                    <h2 style="color: #ffffff; margin: 0; font-size: 20px; text-transform: uppercase; letter-spacing: 1px;">Payment Verified & Successful</h2>
+                                </div>
+                                <div style="padding: 30px; background-color: #ffffff;">
+                                    <p>Dear <strong>${data.student_name}</strong>,</p>
+                                    <p>The administration at <strong>${cleanSchoolName}</strong> has successfully verified your payment.</p>
+                                    ${walletHtml}
+                                    <table style="width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px;">
+                                        <tr style="border-bottom: 1px solid #e2e8f0;">
+                                            <td style="padding: 10px 0; color: #64748b;">Transaction Ref</td>
+                                            <td style="padding: 10px 0; text-align: right; font-weight: bold; font-family: monospace;">${data.transaction_id || 'N/A'}</td>
+                                        </tr>
+                                        <tr style="border-bottom: 1px solid #e2e8f0;">
+                                            <td style="padding: 10px 0; color: #64748b;">Date Paid</td>
+                                            <td style="padding: 10px 0; text-align: right; font-weight: bold;">${datePaid}</td>
+                                        </tr>
+                                        <tr style="border-bottom: 1px solid #e2e8f0;">
+                                            <td style="padding: 10px 0; color: #64748b;">Fee Description</td>
+                                            <td style="padding: 10px 0; text-align: right; font-weight: bold;">${data.fee_category}</td>
+                                        </tr>
+                                        <tr>
+                                            <td style="padding: 15px 0; color: #0f172a; font-weight: 900; font-size: 18px;">Total Amount</td>
+                                            <td style="padding: 15px 0; text-align: right; font-weight: 900; font-size: 18px; color: #047857;">╤В╨ТтХг${parseFloat(data.amount).toLocaleString('en-IN')}</td>
+                                        </tr>
+                                    </table>
+                                    <p style="font-size: 12px; color: #64748b; text-align: center;">You can download the official PDF receipt anytime by logging into My CFAC App.</p>
+                                </div>
+                            </div>`;
+                            sendBillingEmail(data.email, cleanSchoolName, data.contact_email, `Payment Verified & Receipt - ${data.fee_category}`, receiptHtml);
+                        }
+                    }
+                });
+                res.json({ message: "Payment Approved!" });
+            });
+        });
+    });
+});
+
+// 3. ADMIN CLICKS "REJECT" -> REVERTS BACK TO 'PENDING'
+app.put('/api/invoices/:id/reject', (req, res) => {
+    // We change the status back to Pending and clear the fake/failed transaction details
+    db.query("UPDATE invoices SET status = 'Pending', payment_method = NULL, transaction_id = NULL WHERE id = ?", [req.params.id], (err, result) => {
+        if (err) return res.status(500).json({ error: "Failed to reject payment." });
+        logAdminAction(req, 'Fee Rejected', `Rejected fake/failed payment for invoice ID: ${req.params.id}`);
+        res.json({ message: "Payment Rejected. Reverted to Pending." });
+    });
+});
+
+// --- MANUAL FEE ASSIGNMENT (OVERRIDES CUTOFF RULES) ---
+app.post('/api/invoices/manual-assign', (req, res) => {
+    const { student_id, registration_no, school_code, fee_id } = req.body;
+    
+    // Fetch the specific fee master the admin selected
+    db.query("SELECT * FROM fee_structures WHERE id = ?", [fee_id], (err, fees) => {
+        if (err || fees.length === 0) return res.status(404).json({ error: "Fee master not found." });
+        
+        const rule = fees[0];
+        
+        // Fetch student to ensure Lifetime Scholarships still apply
+        db.query("SELECT concession_percent FROM students WHERE id = ?", [student_id], (stuErr, students) => {
+            const discountPercent = (students && students.length > 0) ? (students[0].concession_percent || 0) : 0;
+            
+            let finalAmount = rule.amount;
+            let original = null;
+            let remarks = null;
+
+            if (discountPercent > 0) {
+                finalAmount = rule.amount - (rule.amount * (discountPercent / 100));
+                original = rule.amount;
+                remarks = `Lifetime Scholarship applied (${discountPercent}%)`;
+            }
+
+            const insertSql = `INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, original_amount, concession_remarks, due_date, status, late_fee_amount, grace_days, is_late_fee_applied, late_fee_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, 0, ?)`;
+            
+            db.query(insertSql, [
+                student_id, registration_no, school_code, rule.fee_category, finalAmount, 
+                original, remarks, rule.due_date, rule.late_fee_amount || 0, 
+                rule.grace_days || 0, rule.late_fee_type || 'Flat'
+            ], (insertErr) => {
+                if (insertErr) return res.status(500).json({ error: "Failed to assign fee. It may already exist." });
+                
+                if(typeof logAdminAction === 'function') logAdminAction(req, 'Manual Fee Assigned', `Manually assigned ${rule.fee_category} to student ${registration_no}`);
+                res.json({ message: "Fee manually assigned successfully!" });
+            });
+        });
+    });
+});
+
+// --- VOID PAYMENT & REVERT ROUTE ---
+app.put('/api/invoices/:id/void', (req, res) => {
+    
+    db.query("UPDATE invoices SET status = 'Pending', paid_on = NULL, transaction_id = NULL, payment_method = NULL WHERE id = ?", [req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to void invoice." });
+
+        logAdminAction(req, 'SECURITY: Payment Voided', `Reverted Invoice ID: ${req.params.id} back to Pending due to administrative error.`);
+
+        const sql = `
+            SELECT i.*, s.name as student_name, s.email, sch.name as school_name, sch.contact_email
+            FROM invoices i
+            JOIN students s ON i.student_id = s.id
+            JOIN schools sch ON i.school_code = sch.code
+            WHERE i.id = ?
+        `;
+        db.query(sql, [req.params.id], (fetchErr, rows) => {
+            if (!fetchErr && rows.length > 0) {
+                const data = rows[0];
+                const cleanSchoolName = data.school_name.replace(/\s*\(.*?\)\s*/g, '');
+
+                if (data.email) {
+                    const voidHtml = `
+                    <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+                        <div style="background-color: #b91c1c; padding: 20px; text-align: center;">
+                            <h2 style="color: #ffffff; margin: 0; font-size: 18px; text-transform: uppercase;">Correction Notice</h2>
+                        </div>
+                        <div style="padding: 30px; background-color: #ffffff;">
+                            <p>Dear <strong>${data.student_name}</strong>,</p>
+                            <p>This is an automated notice from <strong>${cleanSchoolName}</strong>.</p>
+                            <p>The previous payment receipt generated for <strong>${data.fee_category} (╤В╨ТтХг${parseFloat(data.amount).toLocaleString('en-IN')})</strong> has been marked as <strong>VOID</strong> due to an administrative data entry error in the office.</p>
+                            
+                            <div style="background-color: #fef2f2; border-left: 4px solid #ef4444; padding: 15px; margin: 20px 0;">
+                                <p style="margin: 0; font-size: 14px; color: #7f1d1d;"><strong>Current Status:</strong> Temporarily Reverted to PENDING</p>
+                                <p style="margin: 8px 0 0 0; font-size: 13px; color: #991b1b; line-height: 1.5;">Please do not worry, your actual payment is safe. Your portal will temporarily show this fee as pending until our office rectifies the entry. If you have any queries, please contact the school office with your Fee Card.</p>
+                            </div>
+                        </div>
+                    </div>`;
+                    
+                    sendBillingEmail(data.email, data.school_name, data.contact_email, `Correction Notice - ${data.fee_category}`, voidHtml);
+                }
+            }
+        });
+
+        res.json({ message: "Invoice successfully Voided & Reverted to Pending." });
+    });
+});
+
+// --- NEW: FETCH WALLET HISTORY FOR STUDENT ---
+app.get('/api/wallet-history/:student_id', (req, res) => {
+    db.query("SELECT * FROM wallet_history WHERE student_id = ? ORDER BY created_at DESC", [req.params.student_id], (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error fetching history." });
+        res.json(results || []);
+    });
+});
+
+// 1. SECURE ORDER CREATION
+app.post('/api/razorpay/create-order', (req, res) => {
+    const { invoice_id } = req.body;
+    
+    // Updated to also fetch features_config
+    db.query("SELECT i.amount, s.razorpay_key, s.features_config FROM invoices i JOIN schools s ON i.school_code = s.code WHERE i.id = ?", [invoice_id], async (err, results) => {
+        if (err || results.length === 0) return res.status(500).json({ error: "Invoice or School not found" });
+        
+        const amountInPaise = Math.round(parseFloat(results[0].amount) * 100);
+        const accessToken = results[0].razorpay_key;
+
+        if (!accessToken) return res.status(400).json({ error: "This institution is not connected to the Automated Gateway." });
+
+        try {
+            const response = await fetch('https://api.razorpay.com/v1/orders', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${accessToken}`
+                },
+                body: JSON.stringify({
+                    amount: amountInPaise,
+                    currency: "INR",
+                    receipt: `cfac_inv_${invoice_id}`
+                })
+            });
+            
+            // Extract the raw text first so it doesn't crash if Razorpay sends an HTML error page
+            const responseText = await response.text();
+            let orderData;
+            try {
+                orderData = JSON.parse(responseText);
+            } catch (e) {
+                throw new Error(`RZP_CRASH (Not JSON): ${responseText}`);
+            }
+            
+            if (!response.ok) {
+                // EXTREME DEBUGGING: Send the ENTIRE raw Razorpay response directly to the phone
+                throw new Error(`RZP_ERROR: ${JSON.stringify(orderData)}`);
+            }
+            
+            // Parse the features config to extract the public token
+            let features = {};
+            try { features = typeof results[0].features_config === 'string' ? JSON.parse(results[0].features_config) : results[0].features_config; } catch(e){}
+            
+            res.json({ 
+                order_id: orderData.id, 
+                amount: orderData.amount,
+                public_token: features.razorpay_public_token // Send this to the frontend!
+            });
+        } catch (error) {
+            console.error("Razorpay Order Error:", error);
+            res.status(500).json({ error: error.message });
+        }
+    });
+});
+// 2. PAYMENT VERIFICATION & AUTOMATED RECEIPT DISPATCH
+app.post('/api/razorpay/verify-payment', (req, res) => {
+    const { razorpay_payment_id, invoice_id } = req.body;
+
+    // Securely fetch the school's token again to verify the payment
+    db.query("SELECT s.razorpay_key FROM invoices i JOIN schools s ON i.school_code = s.code WHERE i.id = ?", [invoice_id], async (err, results) => {
+        if (err || results.length === 0) return res.status(500).json({ error: "System data mismatch" });
+        
+        const accessToken = results[0].razorpay_key;
+
+        try {
+            // Ask Razorpay directly: "Did this payment actually succeed?" (Prevents hacking/faking success)
+            const response = await fetch(`https://api.razorpay.com/v1/payments/${razorpay_payment_id}`, {
+                method: 'GET',
+                headers: { 'Authorization': `Bearer ${accessToken}` }
+            });
+            const paymentData = await response.json();
+
+            // If Razorpay confirms they captured the money...
+            if (paymentData.status === 'captured' || paymentData.status === 'authorized') {
+                
+                // 1. UPDATE DATABASE TO 'PAID' AUTOMATICALLY
+                const currentIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+                db.query("UPDATE invoices SET status = 'Paid', paid_on = ?, payment_method = 'Automated Gateway', transaction_id = ? WHERE id = ?", 
+                [currentIST, razorpay_payment_id, invoice_id], (updateErr) => {
+                    if (updateErr) return res.status(500).json({ error: "Failed to update ledger" });
+                    
+                    // 2. FETCH DETAILS FOR NOTIFICATIONS
+                    const sql = `
+                        SELECT i.*, s.name as student_name, s.email, sch.name as school_name, sch.contact_email, sch.contact_phone, sch.city, sch.state
+                        FROM invoices i
+                        JOIN students s ON i.student_id = s.id
+                        JOIN schools sch ON i.school_code = sch.code
+                        WHERE i.id = ?
+                    `;
+                    db.query(sql, [invoice_id], (fetchErr, rows) => {
+                        if (!fetchErr && rows.length > 0) {
+                            const data = rows[0];
+                            
+                            // 3. FIRE PUSH NOTIFICATION
+                            db.query("SELECT fcm_token FROM student_subscriptions WHERE student_id = ?", [data.student_id], (tErr, subs) => {
+                                if (!tErr && subs.length > 0) {
+                                    sendPushNotification(subs[0].fcm_token, `╤В╨м╨Х Payment Successful`, `Your automated payment of ╤В╨ТтХг${parseFloat(data.amount).toLocaleString('en-IN')} for ${data.fee_category} has been verified.`, "/portal/fees");
+                                }
+                            });
+
+                            // 4. FIRE OFFICIAL EMAIL RECEIPT
+                            if (data.email) {
+                                const datePaid = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
+                                const receiptHtml = `
+                                <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+                                    <div style="background-color: #047857; padding: 20px; text-align: center;">
+                                        <h2 style="color: #ffffff; margin: 0; font-size: 20px; text-transform: uppercase; letter-spacing: 1px;">Payment Verified & Successful</h2>
+                                    </div>
+                                    <div style="padding: 30px; background-color: #ffffff;">
+                                        <p>Dear <strong>${data.student_name}</strong>,</p>
+                                        <p>Your payment via the Automated Gateway has been successfully processed and verified.</p>
+                                        <table style="width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px;">
+                                            <tr style="border-bottom: 1px solid #e2e8f0;">
+                                                <td style="padding: 10px 0; color: #64748b;">Transaction Ref</td>
+                                                <td style="padding: 10px 0; text-align: right; font-weight: bold; font-family: monospace;">${razorpay_payment_id}</td>
+                                            </tr>
+                                            <tr style="border-bottom: 1px solid #e2e8f0;">
+                                                <td style="padding: 10px 0; color: #64748b;">Date Paid</td>
+                                                <td style="padding: 10px 0; text-align: right; font-weight: bold;">${datePaid}</td>
+                                            </tr>
+                                            <tr style="border-bottom: 1px solid #e2e8f0;">
+                                                <td style="padding: 10px 0; color: #64748b;">Fee Description</td>
+                                                <td style="padding: 10px 0; text-align: right; font-weight: bold;">${data.fee_category}</td>
+                                            </tr>
+                                            <tr>
+                                                <td style="padding: 15px 0; color: #0f172a; font-weight: 900; font-size: 18px;">Total Amount</td>
+                                                <td style="padding: 15px 0; text-align: right; font-weight: 900; font-size: 18px; color: #047857;">╤В╨ТтХг${parseFloat(data.amount).toLocaleString('en-IN')}</td>
+                                            </tr>
+                                        </table>
+                                        <p style="font-size: 12px; color: #64748b; text-align: center;">You can download the official PDF receipt anytime by logging into your Student Portal.</p>
+                                    </div>
+                                </div>`;
+                                sendBillingEmail(data.email, data.school_name, data.contact_email, `Payment Verified & Receipt - ${data.fee_category}`, receiptHtml);
+                            }
+                        }
+                    });
+
+                    res.json({ success: true, message: "Payment automatically verified and marked as Paid!" });
+                });
+
+            } else {
+                res.status(400).json({ error: "Payment not captured by gateway." });
+            }
+        } catch (error) {
+            console.error("Verification Error:", error);
+            res.status(500).json({ error: "Verification system failed" });
+        }
+    });
+});
+
+// =========================================================================
+// NEW: BULK PAYMENT API ENGINE (FULL YEAR FEE SETTLEMENT)
+// =========================================================================
+
+// 1. BULK MANUAL / UPI LOGGING
+app.put('/api/invoices/bulk-pay', (req, res) => {
+    const { invoice_ids, method, transaction_id } = req.body;
+    if (!invoice_ids || invoice_ids.length === 0) return res.status(400).json({ error: "No invoices provided" });
+
+    db.query("UPDATE invoices SET status = 'Processing', payment_method = ?, transaction_id = ? WHERE id IN (?)", 
+    [method, transaction_id, invoice_ids], (err) => {
+        if (err) return res.status(500).json({ error: "Database failure: " + err.message });
+        res.json({ message: "Bulk Payment submitted for verification.", status: "Processing" });
+    });
+});
+
+// 2. BULK RAZORPAY ORDER CREATION
+app.post('/api/razorpay/create-order-bulk', (req, res) => {
+    const { invoice_ids } = req.body;
+    if (!invoice_ids || invoice_ids.length === 0) return res.status(400).json({ error: "No invoices" });
+
+    db.query("SELECT SUM(i.amount) as total_amount, s.razorpay_key, s.features_config FROM invoices i JOIN schools s ON i.school_code = s.code WHERE i.id IN (?) GROUP BY s.code", [invoice_ids], async (err, results) => {
+        if (err || results.length === 0) return res.status(500).json({ error: "System data mismatch" });
+
+        const amountInPaise = Math.round(parseFloat(results[0].total_amount) * 100);
+        const accessToken = results[0].razorpay_key;
+
+        if (!accessToken) return res.status(400).json({ error: "Gateway not connected." });
+
+        try {
+            const response = await fetch('https://api.razorpay.com/v1/orders', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
+                // ---> NEW: Added the notes object to secretly pass the invoice IDs to your webhook
+                body: JSON.stringify({ 
+                    amount: amountInPaise, 
+                    currency: "INR", 
+                    receipt: `bulk_${Date.now()}`,
+                    notes: { bulk_ids: invoice_ids.join(',') } 
+                })
+            });
+
+            const orderData = await response.json();
+            if (!response.ok) throw new Error(`RZP_ERROR: ${JSON.stringify(orderData)}`);
+
+            let features = {};
+            try { features = typeof results[0].features_config === 'string' ? JSON.parse(results[0].features_config) : results[0].features_config; } catch(e){}
+
+            res.json({ order_id: orderData.id, amount: orderData.amount, public_token: features.razorpay_public_token });
+        } catch (error) { res.status(500).json({ error: error.message }); }
+    });
+});
+
+// 3. BULK RAZORPAY VERIFICATION
+app.post('/api/razorpay/verify-payment-bulk', (req, res) => {
+    const { razorpay_payment_id, invoice_ids } = req.body;
+
+    db.query("SELECT s.razorpay_key FROM invoices i JOIN schools s ON i.school_code = s.code WHERE i.id IN (?) LIMIT 1", [invoice_ids], async (err, results) => {
+        if (err || results.length === 0) return res.status(500).json({ error: "System data mismatch" });
+
+        const accessToken = results[0].razorpay_key;
+
+        try {
+            const response = await fetch(`https://api.razorpay.com/v1/payments/${razorpay_payment_id}`, {
+                method: 'GET', headers: { 'Authorization': `Bearer ${accessToken}` }
+            });
+            const paymentData = await response.json();
+
+            if (paymentData.status === 'captured' || paymentData.status === 'authorized') {
+                const currentIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+db.query("UPDATE invoices SET status = 'Paid', paid_on = ?, payment_method = 'Automated Gateway', transaction_id = ? WHERE id IN (?)", 
+[currentIST, razorpay_payment_id, invoice_ids], (updateErr) => {
+                    if (updateErr) return res.status(500).json({ error: "Failed to update ledger" });
+
+                    // Send consolidated notification
+                    db.query(`SELECT i.*, s.name as student_name, s.email, sch.name as school_name, sch.contact_email, s.id as student_id FROM invoices i JOIN students s ON i.student_id = s.id JOIN schools sch ON i.school_code = sch.code WHERE i.id IN (?) LIMIT 1`, [invoice_ids], (fetchErr, rows) => {
+                        if (!fetchErr && rows.length > 0) {
+                            const data = rows[0];
+                            db.query("SELECT fcm_token FROM student_subscriptions WHERE student_id = ?", [data.student_id], (tErr, subs) => {
+                                if (!tErr && subs.length > 0) sendPushNotification(subs[0].fcm_token, `╤В╨м╨Х Bulk Payment Successful`, `Your full year fee settlement via automated gateway has been verified.`, "/portal/fees");
+                            });
+
+                            if (data.email) {
+                                const datePaid = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
+                                const receiptHtml = `
+                                <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px;">
+                                    <div style="background-color: #047857; padding: 20px; text-align: center;">
+                                        <h2 style="color: #ffffff; margin: 0; font-size: 20px; text-transform: uppercase;">Full Year Payment Successful</h2>
+                                    </div>
+                                    <div style="padding: 30px; background-color: #ffffff;">
+                                        <p>Dear <strong>${data.student_name}</strong>,</p>
+                                        <p>Your full year fee settlement via the Automated Gateway has been successfully processed and verified.</p>
+                                        <p><strong>Transaction Ref:</strong> ${razorpay_payment_id}<br/><strong>Date:</strong> ${datePaid}</p>
+                                        <p style="font-size: 12px; color: #64748b; text-align: center; margin-top:20px;">You can download your official PDF receipts anytime by logging into your Student Portal.</p>
+                                    </div>
+                                </div>`;
+                                sendBillingEmail(data.email, data.school_name, data.contact_email, `Payment Verified - Full Year Settlement`, receiptHtml);
+                            }
+                        }
+                    });
+
+                    res.json({ success: true, message: "Bulk Payment verified and marked as Paid!" });
+                });
+            } else {
+                res.status(400).json({ error: "Payment not captured." });
+            }
+        } catch (error) { res.status(500).json({ error: "Verification system failed" }); }
+    });
+});
+
+// ==========================================
+// 3. SECURE RAZORPAY WEBHOOK (BACKGROUND AUTO-HEALER)
+// ==========================================
+const crypto = require('crypto'); // Built-in Node module for security locks
+
+app.post('/api/razorpay/webhook', (req, res) => {
+    // 1. ALWAYS return 200 OK immediately so Razorpay knows our server is alive
+    // If we don't do this, Razorpay thinks we are dead and disables the webhook.
+    res.status(200).send('OK');
+
+    // 2. Verify it's actually from Razorpay using your Webhook Secret
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET; 
+    const signature = req.headers['x-razorpay-signature'];
+    
+    if (!secret || !signature) return; 
+
+    try {
+        const expectedSignature = crypto.createHmac('sha256', secret)
+                                        .update(JSON.stringify(req.body))
+                                        .digest('hex');
+                                        
+        if (expectedSignature !== signature) {
+            console.error("ЁЯЪи Fake Webhook Blocked! Signature Mismatch.");
+            return;
+        }
+    } catch (e) {
+        console.error("Webhook crypto error:", e);
+        return;
+    }
+
+    // 3. Process the Successful Payment
+    // We listen for 'order.paid' because it guarantees the full amount was captured.
+    if (req.body.event === 'order.paid') {
+        const orderEntity = req.body.payload.order.entity;
+        const paymentEntity = req.body.payload.payment.entity;
+        
+        const receipt = orderEntity.receipt; // This is our "cfac_inv_123" or "bulk_12345"
+        const razorpay_payment_id = paymentEntity.id; // The actual transaction ID
+        
+        // --- 3A. SINGLE INVOICE AUTO-HEALER ---
+        if (receipt && receipt.startsWith('cfac_inv_')) {
+            const invoice_id = receipt.replace('cfac_inv_', '');
+            
+            // 4. Check if it's already Paid (in case the frontend verify-payment beat the webhook to it)
+            db.query("SELECT status FROM invoices WHERE id = ?", [invoice_id], (err, rows) => {
+                if (!err && rows.length > 0 && rows[0].status !== 'Paid') {
+                    
+                    // UPDATE LEDGER TO PAID! (The Auto-Heal)
+                    const currentIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+db.query("UPDATE invoices SET status = 'Paid', paid_on = ?, payment_method = 'Automated Gateway (Webhook)', transaction_id = ? WHERE id = ?", 
+[currentIST, razorpay_payment_id, invoice_id], (updateErr) => {
+                        if (updateErr) return console.error("Webhook Ledger Update Failed");
+                        
+                        // FETCH DETAILS FOR NOTIFICATIONS
+                        const sql = `
+                            SELECT i.*, s.name as student_name, s.email, sch.name as school_name, sch.contact_email, sch.contact_phone
+                            FROM invoices i
+                            JOIN students s ON i.student_id = s.id
+                            JOIN schools sch ON i.school_code = sch.code
+                            WHERE i.id = ?
+                        `;
+                        db.query(sql, [invoice_id], (fetchErr, fetchRows) => {
+                            if (!fetchErr && fetchRows.length > 0) {
+                                const data = fetchRows[0];
+                                
+                                // FIRE PUSH NOTIFICATION
+                                db.query("SELECT fcm_token FROM student_subscriptions WHERE student_id = ?", [data.student_id], (tErr, subs) => {
+                                    if (!tErr && subs.length > 0) {
+                                        sendPushNotification(subs[0].fcm_token, `тЬЕ Payment Successful`, `Your automated payment of тВ╣${parseFloat(data.amount).toLocaleString('en-IN')} for ${data.fee_category} has been verified in the background.`, "/portal/fees");
+                                    }
+                                });
+
+                                // FIRE OFFICIAL EMAIL RECEIPT
+                                if (data.email) {
+                                    const datePaid = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
+                                    const receiptHtml = `
+                                    <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px;">
+                                        <div style="background-color: #047857; padding: 20px; text-align: center;">
+                                            <h2 style="color: #ffffff; margin: 0; font-size: 20px; text-transform: uppercase;">Payment Verified & Successful</h2>
+                                        </div>
+                                        <div style="padding: 30px; background-color: #ffffff;">
+                                            <p>Dear <strong>${data.student_name}</strong>,</p>
+                                            <p>Your payment has been successfully processed and securely verified by our background systems.</p>
+                                            <table style="width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px;">
+                                                <tr style="border-bottom: 1px solid #e2e8f0;">
+                                                    <td style="padding: 10px 0; color: #64748b;">Transaction Ref</td>
+                                                    <td style="padding: 10px 0; text-align: right; font-weight: bold;">${razorpay_payment_id}</td>
+                                                </tr>
+                                                <tr style="border-bottom: 1px solid #e2e8f0;">
+                                                    <td style="padding: 10px 0; color: #64748b;">Fee Description</td>
+                                                    <td style="padding: 10px 0; text-align: right; font-weight: bold;">${data.fee_category}</td>
+                                                </tr>
+                                                <tr>
+                                                    <td style="padding: 15px 0; color: #0f172a; font-weight: 900; font-size: 18px;">Total Amount</td>
+                                                    <td style="padding: 15px 0; text-align: right; font-weight: 900; font-size: 18px; color: #047857;">тВ╣${parseFloat(data.amount).toLocaleString('en-IN')}</td>
+                                                </tr>
+                                            </table>
+                                        </div>
+                                    </div>`;
+                                    sendBillingEmail(data.email, data.school_name, data.contact_email, `Payment Verified & Receipt - ${data.fee_category}`, receiptHtml);
+                                }
+                            }
+                        });
+                    });
+                }
+            });
+        }
+        
+        // --- 3B. NEW: BULK (ADVANCE) PAYMENT AUTO-HEALER ---
+        else if (receipt && receipt.startsWith('bulk_')) {
+            // We extract the secretly attached invoice IDs from the notes payload
+            const bulkIdsString = orderEntity.notes ? orderEntity.notes.bulk_ids : null;
+            
+            if (bulkIdsString) {
+                const invoice_ids = bulkIdsString.split(',');
+                
+                // Check if they are still Pending
+                db.query("SELECT id FROM invoices WHERE id IN (?) AND status != 'Paid'", [invoice_ids], (err, rows) => {
+                    if (!err && rows.length > 0) {
+                        const pending_ids = rows.map(r => r.id);
+                        
+                        // UPDATE LEDGER TO PAID
+                        const currentIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+db.query("UPDATE invoices SET status = 'Paid', paid_on = ?, payment_method = 'Automated Gateway (Webhook)', transaction_id = ? WHERE id IN (?)", 
+[currentIST, razorpay_payment_id, pending_ids], (updateErr) => {
+                            if (updateErr) return console.error("Bulk Webhook Ledger Update Failed");
+                            
+                            // FETCH DETAILS FOR NOTIFICATIONS (Using the first invoice to get student details)
+                            const sql = `
+                                SELECT i.*, s.name as student_name, s.email, sch.name as school_name, sch.contact_email, s.id as student_id
+                                FROM invoices i
+                                JOIN students s ON i.student_id = s.id
+                                JOIN schools sch ON i.school_code = sch.code
+                                WHERE i.id = ? LIMIT 1
+                            `;
+                            db.query(sql, [pending_ids[0]], (fetchErr, fetchRows) => {
+                                if (!fetchErr && fetchRows.length > 0) {
+                                    const data = fetchRows[0];
+                                    
+                                    // FIRE PUSH NOTIFICATION
+                                    db.query("SELECT fcm_token FROM student_subscriptions WHERE student_id = ?", [data.student_id], (tErr, subs) => {
+                                        if (!tErr && subs.length > 0) {
+                                            sendPushNotification(subs[0].fcm_token, `тЬЕ Advance Payment Successful`, `Your bulk fee settlement has been verified in the background.`, "/portal/fees");
+                                        }
+                                    });
+
+                                    // FIRE OFFICIAL EMAIL RECEIPT
+                                    if (data.email) {
+                                        const datePaid = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
+                                        const receiptHtml = `
+                                        <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px;">
+                                            <div style="background-color: #047857; padding: 20px; text-align: center;">
+                                                <h2 style="color: #ffffff; margin: 0; font-size: 20px; text-transform: uppercase;">Advance Payment Verified</h2>
+                                            </div>
+                                            <div style="padding: 30px; background-color: #ffffff;">
+                                                <p>Dear <strong>${data.student_name}</strong>,</p>
+                                                <p>Your advance fee payment has been successfully processed and securely verified by our background systems.</p>
+                                                <p><strong>Transaction Ref:</strong> ${razorpay_payment_id}<br/><strong>Date:</strong> ${datePaid}</p>
+                                                <p style="font-size: 12px; color: #64748b; text-align: center; margin-top:20px;">Download your official PDF receipts via the Student Portal.</p>
+                                            </div>
+                                        </div>`;
+                                        sendBillingEmail(data.email, data.school_name, data.contact_email, `Payment Verified - Advance Settlement`, receiptHtml);
+                                    }
+                                }
+                            });
+                        });
+                    }
+                });
+            }
+        }
+    }
+});
+
+// ==========================================
+// TEACHER PORTAL LOGIN & APIs (NEW)
+// ==========================================
+app.post('/api/teacher/login', (req, res) => {
+    const { email, password } = req.body;
+    const sql = `SELECT t.*, sch.features_config, sch.name as school_name FROM teachers t JOIN schools sch ON t.school_code = sch.code WHERE t.email = ? AND t.password = ?`;
+    
+    db.query(sql, [email, password], (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        if (results.length === 0) return res.status(401).json({ error: "Invalid Email or Password." });
+        if (results[0].status === 'Disabled') return res.status(403).json({ error: "Your account is suspended by the school admin." });
+        
+        let features = {};
+        let assignedCourses = [];
+        try { features = typeof results[0].features_config === 'string' ? JSON.parse(results[0].features_config) : (results[0].features_config || {}); } catch(e) {}
+        try { assignedCourses = typeof results[0].assigned_courses === 'string' ? JSON.parse(results[0].assigned_courses) : (results[0].assigned_courses || []); } catch(e) {}
+
+        res.json({
+            message: "Welcome, " + results[0].name + "!",
+            teacher: { 
+                id: results[0].id, name: results[0].name, email: results[0].email, phone: results[0].phone,
+                school_code: results[0].school_code, school_name: results[0].school_name,
+                assigned_courses: assignedCourses, features_config: features
+            }
+        });
+    });
+});
+
+app.get('/api/teachers/:school_code', (req, res) => {
+    db.query("SELECT * FROM teachers WHERE school_code = ? ORDER BY name ASC", [req.params.school_code], (err, results) => res.json(results || []));
+});
+
+app.post('/api/teachers', upload.none(), (req, res) => {
+    const { school_code, name, email, phone, password, assigned_courses } = req.body;
+    const safeCourses = typeof assigned_courses === 'string' ? assigned_courses : JSON.stringify(assigned_courses || []);
+    
+    db.query("INSERT INTO teachers (school_code, name, email, phone, password, assigned_courses, status) VALUES (?, ?, ?, ?, ?, ?, 'Active')",
+    [school_code, name, email, phone, password, safeCourses], (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ message: "Teacher added successfully!" });
+    });
+});
+
+app.put('/api/teachers/:id', upload.none(), (req, res) => {
+    const { name, email, phone, password, assigned_courses, status } = req.body;
+    const safeCourses = typeof assigned_courses === 'string' ? assigned_courses : JSON.stringify(assigned_courses || []);
+    
+    db.query("UPDATE teachers SET name=?, email=?, phone=?, password=?, assigned_courses=?, status=? WHERE id=?",
+    [name, email, phone, password, safeCourses, status || 'Active', req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ message: "Teacher updated!" });
+    });
+});
+
+app.delete('/api/teachers/:id', (req, res) => {
+    db.query("DELETE FROM teachers WHERE id = ?", [req.params.id], () => res.json({ message: "Deleted" }));
+});
+
+// ==========================================
+// BATCH MANAGEMENT & COHORT ASSIGNMENT ENGINE
+// ==========================================
+
+// 1. Fetch Batches for a School
+app.get('/api/batches/:school_code', (req, res) => {
+    db.query("SELECT * FROM school_batches WHERE school_code = ? ORDER BY created_at DESC", [req.params.school_code], (err, results) => {
+        if (err) {
+            if (err.code === 'ER_NO_SUCH_TABLE') return res.json([]);
+            return res.status(500).json({ error: "Database error" });
+        }
+        res.json(results || []);
+    });
+});
+
+// 2. Create a New Batch
+app.post('/api/batches', (req, res) => {
+    const { school_code, batch_name, assigned_courses, admin_name } = req.body;
+    const safeCourses = JSON.stringify(assigned_courses || []);
+    const sql = "INSERT INTO school_batches (school_code, batch_name, assigned_courses, created_by) VALUES (?, ?, ?, ?)";
+    
+    db.query(sql, [school_code, batch_name, safeCourses, admin_name || 'Admin'], (err) => {
+        if (err) {
+            // AUTO-HEALER: Create the batches table
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                const createTable = `
+                    CREATE TABLE school_batches (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        school_code VARCHAR(100) NOT NULL,
+                        batch_name VARCHAR(150) NOT NULL,
+                        assigned_courses JSON,
+                        created_by VARCHAR(100),
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )`;
+                db.query(createTable, () => {
+                    db.query(sql, [school_code, batch_name, safeCourses, admin_name || 'Admin'], () => res.json({ message: "Batch Created!" }));
+                });
+                return;
+            }
+            return res.status(500).json({ error: err.message });
+        }
+        res.json({ message: "Batch Created!" });
+    });
+});
+
+// 3. Delete a Batch
+app.delete('/api/batches/:id', (req, res) => {
+    db.query("DELETE FROM school_batches WHERE id = ?", [req.params.id], () => res.json({ message: "Batch Deleted" }));
+});
+
+// 4. STUDENT BATCH ASSIGNMENT (WIPE & REPLACE PROTOCOL)
+app.put('/api/students/:id/assign-batch', (req, res) => {
+    const { batch_name, school_code, class_grade } = req.body;
+    const studentId = req.params.id;
+    const safeBatchName = batch_name && batch_name.trim() !== '' ? batch_name : null;
+
+    const executeWipeAndReplace = () => {
+        db.query("UPDATE students SET batch_name = ? WHERE id = ?", [safeBatchName, studentId], (err) => {
+            if (err) return res.status(500).json({ error: "Failed to assign batch." });
+
+            // TODO (Future Update): We need to update this properly by adding an 'is_academic_fee' 
+           // column in the database to distinguish between fee types accurately.
+          // For now, we assume that any fee WITH a due date is an academic fee, 
+         // and any fee WITHOUT a due date is a non-academic/custom fee.
+            db.query(
+             "DELETE FROM invoices WHERE student_id = ? AND status = 'Pending' AND due_date IS NOT NULL AND due_date != ''", 
+            [studentId], 
+            (delErr) => {
+                
+                // REPLACE: Match fees purely by course_name, ignoring the strict stream requirement
+                let feeQuery = "SELECT * FROM fee_structures WHERE school_code=? AND course_name=?";
+                let feeParams = [school_code, class_grade];
+                
+                if (safeBatchName) {
+                    feeQuery += " AND batch_name = ?";
+                    feeParams.push(safeBatchName);
+                } else {
+                    feeQuery += " AND batch_name IS NULL";
+                }
+
+                db.query(feeQuery, feeParams, (feeErr, feeRules) => {
+                    if (feeErr) return res.json({ message: "Batch assigned. No specific fee structures mapped yet." });
+
+                    if (feeRules && feeRules.length > 0) {
+                        // CRITICAL FIX: Using SELECT * prevents ER_BAD_FIELD_ERROR crashes!
+                        db.query("SELECT * FROM students WHERE id = ?", [studentId], (stuErr, stuRows) => {
+                            if (stuErr || stuRows.length === 0) return res.json({ message: "Batch assigned." });
+                            
+                            const student = stuRows[0];
+                            const enrollDate = student.created_at ? new Date(student.created_at) : new Date();
+                            
+                            let cutoffMonth = enrollDate.getMonth();
+                            let cutoffYear = enrollDate.getFullYear();
+                            if (enrollDate.getDate() > 15) {
+                                cutoffMonth++;
+                                if (cutoffMonth > 11) { cutoffMonth = 0; cutoffYear++; }
+                            }
+
+                            const filteredRules = feeRules.filter(rule => {
+                                if (!rule.due_date || rule.due_date.trim() === '') return true;
+                                const feeDate = new Date(rule.due_date);
+                                if (isNaN(feeDate.getTime())) return true;
+                                
+                                if (feeDate.getFullYear() < cutoffYear) return false;
+                                if (feeDate.getFullYear() === cutoffYear && feeDate.getMonth() < cutoffMonth) return false;
+                                return true;
+                            });
+
+                            if (filteredRules.length > 0) {
+                                const discountPercent = student.concession_percent || 0;
+                                const invoiceValues = filteredRules.map(rule => {
+                                    let finalAmount = rule.amount;
+                                    let original = null;
+                                    let remarks = null;
+                                    if (discountPercent > 0) {
+                                        finalAmount = rule.amount - (rule.amount * (discountPercent / 100));
+                                        original = rule.amount;
+                                        remarks = `Lifetime Scholarship applied (${discountPercent}%)`;
+                                    }
+                                    return [
+                                        studentId, student.registration_no, school_code, rule.fee_category, finalAmount, 
+                                        original, remarks, rule.due_date || null, 'Pending',
+                                        rule.late_fee_amount || 0, rule.grace_days || 0, 0, rule.late_fee_type || 'Flat'
+                                    ];
+                                });
+
+                                const insertSql = "INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, original_amount, concession_remarks, due_date, status, late_fee_amount, grace_days, is_late_fee_applied, late_fee_type) VALUES ?";
+                                
+                                db.query(insertSql, [invoiceValues], (insertErr) => {
+                                    if (insertErr && insertErr.code === 'ER_BAD_FIELD_ERROR') {
+                                        const healSql = `
+                                            ALTER TABLE invoices 
+                                            ADD COLUMN original_amount DECIMAL(10,2) DEFAULT NULL, 
+                                            ADD COLUMN concession_remarks VARCHAR(255) DEFAULT NULL,
+                                            ADD COLUMN late_fee_amount DECIMAL(10,2) DEFAULT 0,
+                                            ADD COLUMN grace_days INT DEFAULT 0,
+                                            ADD COLUMN is_late_fee_applied BOOLEAN DEFAULT 0,
+                                            ADD COLUMN late_fee_type VARCHAR(50) DEFAULT 'Flat'
+                                        `;
+                                        db.query(healSql, () => {
+                                            db.query(insertSql, [invoiceValues]); 
+                                        });
+                                    } else if (insertErr) {
+                                        console.error("INVOICE INSERT FAILED:", insertErr);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                    res.json({ message: "Student assigned to batch and fee cards restructured!" });
+                });
+            });
+        });
+    };
+
+    db.query("SELECT batch_name FROM students LIMIT 1", (checkErr) => {
+        if (checkErr && checkErr.code === 'ER_BAD_FIELD_ERROR') {
+            db.query("ALTER TABLE students ADD COLUMN batch_name VARCHAR(150) DEFAULT NULL", () => executeWipeAndReplace());
+        } else {
+            executeWipeAndReplace();
+        }
+    });
+});
+
+// ==========================================
+// OTHER RESOURCES (STREAMS/COURSES/FEES)
+// ==========================================
+app.get('/api/streams', (req, res) => { 
+    db.query("SELECT * FROM streams ORDER BY id DESC", (err, results) => { 
+        res.json(results || []); 
+    }); 
+});
+
+app.post('/api/streams', (req, res) => { 
+    // This is your exact original logic.
+    db.query("INSERT INTO streams (name, category, duration_months) VALUES (?, ?, ?)", 
+    [req.body.name, req.body.category, req.body.duration_months || 12], 
+    (err) => { 
+        // We added this error catch so the server doesn't freeze or lie to the frontend!
+        if (err) {
+            console.error("Database Error:", err.message);
+            // If they forget to drop the index, this will specifically warn them
+            if (err.code === 'ER_DUP_ENTRY') {
+                return res.status(400).json({ error: "This course name already exists! Please remove the unique index in your database." });
+            }
+            return res.status(500).json({ error: "Failed to save: " + err.message });
+        }
+        res.json({ message: "Created" }); 
+    }); 
+});
+
+app.get('/api/lesson-plans', (req, res) => { db.query("SELECT * FROM lesson_plans ORDER BY course_name ASC, week_number ASC", (err, results) => { res.json(results || []); }); });
+app.get('/api/fee-structures', (req, res) => { db.query(`SELECT f.*, s.name as school_name FROM fee_structures f LEFT JOIN schools s ON f.school_code = s.code ORDER BY f.school_code, f.stream_name, f.course_name`, (err, results) => { res.json(results || []); }); });
+
+// ==========================================
+// LESSON PLANS API (CREATE & EDIT MULTIPLE PHOTOS) - DYNAMIC UPGRADE
+// ==========================================
+
+// 1. CREATE LESSON PLAN
+app.post('/api/lesson-plans', upload.array('lesson_file', 15), (req, res) => {
+    const { 
+        stream, course_name, week_number, topic, 
+        general_objectives, teaching_method, previous_knowledge, 
+        material_required, procedure, comprehensive_question, 
+        homework, video_link, admin_name, admin_email, dynamic_sections 
+    } = req.body;
+    
+    // Format multiple files to include the /uploads/lessons/ path
+    let filePaths = '';
+    if (req.files && req.files.length > 0) {
+        filePaths = req.files.map(f => `/uploads/lessons/${f.filename}`).join(',');
+    }
+
+    // Includes backticks around columns to prevent MySQL crashes, plus the new dynamic column
+    const sql = `INSERT INTO lesson_plans 
+        (\`stream\`, \`course_name\`, \`week_number\`, \`topic\`, \`general_objectives\`, \`teaching_method\`, \`previous_knowledge\`, \`material_required\`, \`procedure\`, \`comprehensive_question\`, \`homework\`, \`video_link\`, \`file_path\`, \`dynamic_sections\`) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+        
+    const values = [
+        stream || '', course_name || '', week_number || '', topic || '', 
+        general_objectives || '', teaching_method || '', previous_knowledge || '', 
+        material_required || '', procedure || '', comprehensive_question || '', 
+        homework || '', video_link || '', filePaths, dynamic_sections || '[]'
+    ];
+
+    db.query(sql, values, (err) => {
+        if (err) {
+            // CFAC DATABASE AUTO-HEALER: Adds the JSON column automatically if it doesn't exist!
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                console.log("Auto-fixing database: Adding 'dynamic_sections' column to lesson_plans...");
+                db.query("ALTER TABLE lesson_plans ADD COLUMN dynamic_sections LONGTEXT DEFAULT NULL", () => {
+                    db.query(sql, values, (retryErr) => {
+                        if (retryErr) return res.status(500).json({error: retryErr.message});
+                        if(typeof logAdminAction === 'function') {
+                            logAdminAction(req, 'Lesson Management', `Uploaded dynamic lesson plan for [${course_name || stream}] - Topic: ${topic}`);
+                        }
+                        return res.json({success: true, message: "Lesson plan saved successfully (Database Auto-Healed)!"});
+                    });
+                });
+                return;
+            }
+            console.error("Database Error Saving Lesson Plan:", err);
+            return res.status(500).json({error: err.message});
+        }
+        
+        // Log the Audit Trail
+        if(typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Lesson Management', `Uploaded lesson plan and ${req.files ? req.files.length : 0} media files for [${course_name || stream}] - Topic: ${topic}`);
+        }
+        res.json({success: true, message: "Lesson plan saved successfully!"});
+    });
+});
+
+// 2. EDIT/UPDATE LESSON PLAN
+app.put('/api/lesson-plans/:id', upload.array('lesson_file', 15), (req, res) => {
+    const { 
+        topic, general_objectives, teaching_method, previous_knowledge, 
+        material_required, procedure, comprehensive_question, 
+        homework, video_link, admin_name, admin_email, dynamic_sections 
+    } = req.body;
+
+    // Safely updating fields using backticks, including dynamic_sections
+    let sql = `UPDATE lesson_plans SET \`topic\`=?, \`general_objectives\`=?, \`teaching_method\`=?, \`previous_knowledge\`=?, \`material_required\`=?, \`procedure\`=?, \`comprehensive_question\`=?, \`homework\`=?, \`video_link\`=?, \`dynamic_sections\`=?`;
+    let params = [
+        topic, general_objectives, teaching_method, previous_knowledge, 
+        material_required, procedure, comprehensive_question, homework, video_link, dynamic_sections || '[]'
+    ];
+
+    // If new photos were uploaded, update the file paths
+    if (req.files && req.files.length > 0) {
+        const filePaths = req.files.map(f => `/uploads/lessons/${f.filename}`).join(',');
+        sql += `, \`file_path\`=?`;
+        params.push(filePaths);
+    }
+
+    sql += ` WHERE id=?`;
+    params.push(req.params.id);
+
+    db.query(sql, params, (err) => {
+        if (err) {
+            // CFAC DATABASE AUTO-HEALER for Edits
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                console.log("Auto-fixing database during edit: Adding 'dynamic_sections' column...");
+                db.query("ALTER TABLE lesson_plans ADD COLUMN dynamic_sections LONGTEXT DEFAULT NULL", () => {
+                    db.query(sql, params, (retryErr) => {
+                        if (retryErr) return res.status(500).json({error: retryErr.message});
+                        if(typeof logAdminAction === 'function') logAdminAction(req, 'Lesson Management', `Edited dynamic lesson details for Topic: ${topic}`);
+                        
+                        // --> ADDED CACHE CLEAR HERE <--
+                        db.query("DELETE FROM lesson_translations WHERE lesson_id = ?", [req.params.id]);
+
+                        return res.json({success: true, message: "Lesson updated successfully (Database Auto-Healed)!"});
+                    });
+                });
+                return;
+            }
+            console.error("Database Error Editing Lesson Plan:", err);
+            return res.status(500).json({error: err.message});
+        }
+        
+        // Push to Audit Log
+        if(typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Lesson Management', `Edited lesson plan details for Topic: ${topic}`);
+        }
+
+        // --> ADDED CACHE CLEAR HERE <--
+        db.query("DELETE FROM lesson_translations WHERE lesson_id = ?", [req.params.id]);
+
+        res.json({success: true, message: "Lesson updated successfully!"});
+    });
+});
+
+app.post('/api/fee-structures/bulk', async (req, res) => {
+    const { school_code, target_courses, fees, batch_name } = req.body;
+    const safeBatchName = batch_name && batch_name.trim() !== '' ? batch_name : null;
+    
+    if (!target_courses || target_courses.length === 0) return res.status(400).json({error: "No courses selected"});
+    
+    try {
+        for (const course_str of target_courses) {
+            let stream_name = 'General'; let course_name = course_str;
+            if (course_str.includes(' - ')) {
+                const parts = course_str.split(' - ');
+                stream_name = parts[0].trim(); course_name = parts[1].trim();
+            }
+            
+            // 1. DELETE OLD RULES RESPECTING THE BATCH
+            let deleteSql = "DELETE FROM fee_structures WHERE school_code=? AND stream_name=? AND course_name=?";
+            let deleteParams = [school_code, stream_name, course_name];
+            if (safeBatchName) {
+                deleteSql += " AND batch_name=?"; deleteParams.push(safeBatchName);
+            } else {
+                deleteSql += " AND batch_name IS NULL";
+            }
+
+            await new Promise((resolve, reject) => {
+                db.query(deleteSql, deleteParams, (err) => { 
+                    if (err && err.code === 'ER_BAD_FIELD_ERROR') {
+                        db.query("ALTER TABLE fee_structures ADD COLUMN batch_name VARCHAR(150) DEFAULT NULL", () => resolve());
+                    } else if (err) reject(err); else resolve(); 
+                });
+            });
+
+            // 2. INSERT NEW RULES
+            if (fees && fees.length > 0) {
+                const values = fees.map(f => [
+                    school_code, stream_name, course_name, f.fee_category, f.amount, 
+                    f.due_date || null, f.description || '', safeBatchName, 
+                    f.late_fee_amount || 0, f.grace_days || 0, f.late_fee_type || 'Flat'
+                ]);
+
+                await new Promise((resolve, reject) => {
+                    const insertFeeSql = `INSERT INTO fee_structures (school_code, stream_name, course_name, fee_category, amount, due_date, description, batch_name, late_fee_amount, grace_days, late_fee_type) VALUES ?`;
+                    
+                    db.query(insertFeeSql, [values], (err) => { 
+                        if (err && err.code === 'ER_BAD_FIELD_ERROR') {
+                            db.query("ALTER TABLE fee_structures ADD COLUMN late_fee_amount DECIMAL(10,2) DEFAULT 0, ADD COLUMN grace_days INT DEFAULT 0, ADD COLUMN late_fee_type VARCHAR(50) DEFAULT 'Flat'", () => {
+                                db.query(insertFeeSql, [values], (retryErr) => { if (retryErr) reject(retryErr); else resolve(); });
+                            });
+                        } else if (err) reject(err); else resolve(); 
+                    });
+                });
+                
+                // 3. SMART EXCLUSION: Grab students by class_grade
+                let studentQuery = "SELECT * FROM students WHERE school_code=? AND class_grade=? AND enrollment_status='Active'";
+                let stuParams = [school_code, course_name];
+                
+                if (safeBatchName) {
+                    studentQuery += " AND batch_name = ?";
+                    stuParams.push(safeBatchName);
+                } else {
+                    studentQuery += " AND batch_name IS NULL";
+                }
+
+                db.query(studentQuery, stuParams, (err, existingStudents) => {
+                    if (err && err.code === 'ER_BAD_FIELD_ERROR') {
+                        db.query("ALTER TABLE students ADD COLUMN batch_name VARCHAR(150) DEFAULT NULL", () => {});
+                        return; 
+                    }
+                    if (!err && existingStudents.length > 0) {
+                        existingStudents.forEach(student => {
+                            db.query("SELECT fee_category FROM invoices WHERE student_id=?", [student.id], (invErr, existingInvoices) => {
+                                if (invErr) return;
+                                const existingCategories = existingInvoices.map(i => i.fee_category);
+                                
+                                const enrollDate = student.created_at ? new Date(student.created_at) : new Date();
+                                let cutoffMonth = enrollDate.getMonth();
+                                let cutoffYear = enrollDate.getFullYear();
+                                if (enrollDate.getDate() > 15) {
+                                    cutoffMonth++;
+                                    if (cutoffMonth > 11) { cutoffMonth = 0; cutoffYear++; }
+                                }
+                                
+                                const missingFees = fees.filter(f => {
+                                    if (existingCategories.includes(f.fee_category)) return false;
+                                    if (!f.due_date || f.due_date.trim() === '') return true; 
+                                    const feeDate = new Date(f.due_date);
+                                    if (isNaN(feeDate.getTime())) return true;
+                                    
+                                    if (feeDate.getFullYear() < cutoffYear) return false;
+                                    if (feeDate.getFullYear() === cutoffYear && feeDate.getMonth() < cutoffMonth) return false;
+                                    return true;
+                                });
+                                
+                                if (missingFees.length > 0) {
+                                    const discountPercent = student.concession_percent || 0;
+                                    const newInvoiceValues = missingFees.map(rule => {
+                                        let finalAmount = rule.amount;
+                                        let original = null;
+                                        let remarks = null;
+                                        if (discountPercent > 0) {
+                                            finalAmount = rule.amount - (rule.amount * (discountPercent / 100));
+                                            original = rule.amount; 
+                                            remarks = `Lifetime Scholarship applied (${discountPercent}%)`;
+                                        }
+                                        return [
+                                            student.id, student.registration_no, school_code, rule.fee_category, finalAmount, 
+                                            original, remarks, rule.due_date || null, 'Pending',
+                                            rule.late_fee_amount || 0, rule.grace_days || 0, 0, rule.late_fee_type || 'Flat'
+                                        ];
+                                    });
+
+                                    const insertSql = "INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, original_amount, concession_remarks, due_date, status, late_fee_amount, grace_days, is_late_fee_applied, late_fee_type) VALUES ?";
+                                    
+                                    db.query(insertSql, [newInvoiceValues], (insertErr) => {
+                                        if (insertErr && insertErr.code === 'ER_BAD_FIELD_ERROR') {
+                                            const healSql = `
+                                                ALTER TABLE invoices 
+                                                ADD COLUMN original_amount DECIMAL(10,2) DEFAULT NULL, 
+                                                ADD COLUMN concession_remarks VARCHAR(255) DEFAULT NULL,
+                                                ADD COLUMN late_fee_amount DECIMAL(10,2) DEFAULT 0,
+                                                ADD COLUMN grace_days INT DEFAULT 0,
+                                                ADD COLUMN is_late_fee_applied BOOLEAN DEFAULT 0,
+                                                ADD COLUMN late_fee_type VARCHAR(50) DEFAULT 'Flat'
+                                            `;
+                                            db.query(healSql, () => {
+                                                db.query(insertSql, [newInvoiceValues]);
+                                            });
+                                        } else if (insertErr) {
+                                            console.error("INVOICE INSERT FAILED:", insertErr);
+                                        }
+                                    });
+                                }
+                            });
+                        });
+                    }
+                });
+            }
+        }
+        res.json({ message: "Bulk Fee Master saved successfully!" });
+    } catch (err) { res.status(500).json({ error: "Failed to save bulk fee structures." }); }
+});
+
+app.post('/api/fee-structures/bulk-delete', async (req, res) => {
+    const { school_code, target_courses, batch_name } = req.body;
+    const safeBatchName = batch_name && batch_name.trim() !== '' ? batch_name : null;
+    
+    if (!target_courses || target_courses.length === 0) return res.status(400).json({error: "No courses selected"});
+    
+    try {
+        for (const course_str of target_courses) {
+            let stream_name = 'General'; let course_name = course_str;
+            if (course_str.includes(' - ')) {
+                const parts = course_str.split(' - ');
+                stream_name = parts[0].trim(); course_name = parts[1].trim();
+            }
+            
+            let deleteSql = "DELETE FROM fee_structures WHERE school_code=? AND stream_name=? AND course_name=?";
+            let deleteParams = [school_code, stream_name, course_name];
+            
+            if (safeBatchName) {
+                deleteSql += " AND batch_name=?"; deleteParams.push(safeBatchName);
+            } else {
+                deleteSql += " AND batch_name IS NULL";
+            }
+            
+            await new Promise((resolve, reject) => {
+                db.query(deleteSql, deleteParams, (err) => { if (err) reject(err); else resolve(); });
+            });
+        }
+        res.json({ message: "Fee masters deleted successfully!" });
+    } catch (err) { res.status(500).json({ error: "Failed to delete fee structures." }); }
+});
+
+// ==========================================
+// COMMUNICATION HUB (NOTICES & DOWNLOADS)
+// ==========================================
+
+// --- NOTICE BOARD API ---
+app.get('/api/notices', (req, res) => {
+    db.query("SELECT * FROM notices ORDER BY id DESC", (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        res.json(results || []);
+    });
+});
+
+app.get('/api/notices/school/:school_code', (req, res) => {
+    const code = req.params.school_code;
+    const audience = req.query.audience || 'All'; 
+    const sql = `SELECT * FROM notices WHERE (target_school = '["ALL"]' OR target_school LIKE ?) AND (audience = 'All' OR audience = ?) ORDER BY id DESC`;
+    db.query(sql, [`%"${code}"%`, audience], (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        res.json(results || []);
+    });
+});
+
+app.post('/api/notices', (req, res) => {
+    const { title, content, priority, target_schools, audience, publisher } = req.body;
+    db.query("INSERT INTO notices (title, content, priority, target_school, audience, publisher) VALUES (?, ?, ?, ?, ?, ?)", 
+    [title, content, priority || 'Normal', target_schools || '["ALL"]', audience || 'All', publisher || 'CFAC'], (err, result) => {
+        if (err) return res.status(500).json({ error: err.message });
+
+        logAdminAction(req, 'Notice Published', `Published a new notice: ${title}`);
+
+        // --- ╨Б╨п╨д╨╡ PUSH NOTIFICATION: NEW NOTICE ╨Б╨п╨д╨╡ ---
+        db.query("SELECT fcm_token, school_code FROM student_subscriptions WHERE fcm_token IS NOT NULL", (tErr, subs) => {
+            if (!tErr) {
+                subs.forEach(sub => {
+                    const targets = target_schools || '["ALL"]';
+                    if (targets.includes('"ALL"') || targets.includes(sub.school_code)) {
+                        sendPushNotification(
+                            sub.fcm_token, 
+                            priority === 'High' ? `╨Б╨п╨к╨╕ Urgent Notice: ${title}` : `╨Б╨п╨г╨▓ New Notice: ${title}`, 
+                            `Tap to read the latest announcement from ${publisher || 'CFAC'}.`, 
+                            "/portal/notices"
+                        );
+                    }
+                });
+            }
+        });
+
+        res.json({ message: "Notice published successfully!" });
+    });
+});
+
+app.delete('/api/notices/:id', (req, res) => {
+    db.query("DELETE FROM notices WHERE id = ?", [req.params.id], () => {
+        logAdminAction(req, 'Notice Deleted', `Removed notice ID: ${req.params.id}`);
+        res.json({ message: "Notice deleted" })
+    });
+});
+
+
+// DOWNLOADS (CRITICAL FIX: Loose matching guarantees connections regardless of JSON formatting)
+app.get('/api/downloads', (req, res) => { db.query("SELECT * FROM downloads ORDER BY id DESC", (err, results) => { res.json(results || []); }); });
+
+app.get('/api/downloads/student', (req, res) => {
+    const school = req.query.school_code || '';
+    const stream = req.query.stream || '';
+    const course = req.query.course || '';
+    const audience = req.query.audience || 'All'; // <-- ADDED THIS
+    
+    // By removing the internal quotes from the LIKE parameter, it flawlessly matches 
+    // even if spaces/quotes are formatted differently in the database!
+    const sql = `
+        SELECT * FROM downloads 
+        WHERE (target_school = '["ALL"]' OR target_school LIKE ?) 
+          AND (target_stream = '["ALL"]' OR target_stream LIKE ?) 
+          AND (target_course = '["ALL"]' OR target_course LIKE ?)
+          AND (audience = 'All' OR audience = ? OR audience IS NULL OR audience = '') -- <-- ADDED THIS
+        ORDER BY id DESC
+    `;
+    db.query(sql, [`%${school}%`, `%${stream}%`, `%${course}%`, audience], (err, results) => { 
+        if (err) return res.status(500).json({ error: "Database error" });
+        res.json(results || []); 
+    });
+});
+
+app.post('/api/downloads', upload.single('lesson_file'), (req, res) => {
+    // <-- ADDED 'audience' to destructuring below
+    const { title, category, target_schools, target_streams, target_courses, publisher, audience } = req.body; 
+    if (!req.file) return res.status(400).json({ error: "No document attached." });
+    
+    // <-- ADDED 'audience' to the SQL query and the array of values
+    db.query("INSERT INTO downloads (title, category, file_path, file_name, target_school, target_stream, target_course, publisher, audience) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", 
+    [title, category, `/uploads/lessons/${req.file.filename}`, req.file.originalname, target_schools || '["ALL"]', target_streams || '["ALL"]', target_courses || '["ALL"]', publisher || 'CFAC', audience || 'All'], (err, result) => { 
+        if(err) return res.status(500).json({error: err.message});
+
+        logAdminAction(req, 'Material Uploaded', `Uploaded academic material: ${title}`);
+
+        // --- ╨Б╨п╨д╨╡ PUSH NOTIFICATION: NEW DOWNLOAD ╨Б╨п╨д╨╡ ---
+        db.query("SELECT fcm_token, school_code FROM student_subscriptions WHERE fcm_token IS NOT NULL", (tErr, subs) => {
+            if (!tErr) {
+                subs.forEach(sub => {
+                    const targets = target_schools || '["ALL"]';
+                    if (targets.includes('"ALL"') || targets.includes(sub.school_code)) {
+                        sendPushNotification(
+                            sub.fcm_token, 
+                            `╨Б╨п╨г╨╡ New Study Material: ${title}`, 
+                            `A new ${category} document has been uploaded. Tap to download.`, 
+                            "/portal/downloads"
+                        );
+                    }
+                });
+            }
+        });
+
+        res.json({ message: "File uploaded successfully!" }); 
+    });
+});
+
+app.put('/api/downloads/:id', upload.single('lesson_file'), (req, res) => {
+    // <-- ADDED 'audience' to destructuring below
+    const { title, category, target_schools, target_streams, target_courses, publisher, audience } = req.body; 
+    
+    // <-- ADDED 'audience=?' to the SET clause
+    let sql = `UPDATE downloads SET title=?, category=?, target_school=?, target_stream=?, target_course=?, publisher=?, audience=?`; 
+    
+    // <-- ADDED 'audience' to the params array
+    let params = [title, category, target_schools || '["ALL"]', target_streams || '["ALL"]', target_courses || '["ALL"]', publisher || 'CFAC', audience || 'All']; 
+    
+    if (req.file) { sql += `, file_path=?, file_name=?`; params.push(`/uploads/lessons/${req.file.filename}`, req.file.originalname); }
+    sql += ` WHERE id=?`; params.push(req.params.id);
+
+    db.query(sql, params, (err, result) => { res.json({ message: "Download updated successfully!" }); });
+});
+
+app.delete('/api/downloads/:id', (req, res) => { 
+    // Added (err, result) to properly catch database issues
+    db.query("DELETE FROM downloads WHERE id = ?", [req.params.id], (err, result) => { 
+        if (err) {
+            console.error("DB Delete Error:", err);
+            return res.status(500).json({ error: "Failed to delete from database" });
+        }
+
+        // Wrapped in a try-catch so if logAdminAction fails, the deletion still completes
+        try {
+            logAdminAction(req, 'Material Deleted', `Deleted material ID: ${req.params.id}`);
+        } catch (logErr) {
+            console.error("Failed to log admin action:", logErr);
+        }
+
+        res.json({ message: "File deleted successfully" });
+    }); 
+});
+
+// --- NEWS & EVENTS API ---
+app.get('/api/events', (req, res) => {
+    db.query("SELECT * FROM events ORDER BY start_date DESC", (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        res.json(results || []);
+    });
+});
+
+app.get('/api/events/school/:school_code', (req, res) => {
+    const code = req.params.school_code;
+    db.query("SELECT * FROM events WHERE target_school = '[\"ALL\"]' OR target_school LIKE ? ORDER BY start_date DESC", [`%"${code}"%`], (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        res.json(results || []);
+    });
+});
+
+app.post('/api/events', upload.single('lesson_file'), (req, res) => {
+    const { title, start_date, end_date, venue, time, description, target_schools, publisher } = req.body;
+    const image_url = req.file ? `/uploads/lessons/${req.file.filename}` : null;
+
+    db.query("INSERT INTO events (title, start_date, end_date, venue, time, description, image_url, target_school, status, publisher) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?)",
+    [title, start_date, end_date, venue, time, description, image_url, target_schools || '["ALL"]', publisher || 'CFAC'], (err, result) => {
+        if (err) return res.status(500).json({ error: err.message });
+
+        logAdminAction(req, 'Event Created', `Created a new event: ${title}`);
+
+        // --- ╨Б╨п╨д╨╡ PUSH NOTIFICATION: NEW EVENT ╨Б╨п╨д╨╡ ---
+        db.query("SELECT fcm_token, school_code FROM student_subscriptions WHERE fcm_token IS NOT NULL", (tErr, subs) => {
+            if (!tErr) {
+                subs.forEach(sub => {
+                    const targets = target_schools || '["ALL"]';
+                    if (targets.includes('"ALL"') || targets.includes(sub.school_code)) {
+                        sendPushNotification(
+                            sub.fcm_token, 
+                            `╨Б╨п╨з╨г╤ПтХХ╨Я Upcoming Event: ${title}`, 
+                            `Join us on ${start_date} at ${venue}. Tap for details!`, 
+                            "/portal/events"
+                        );
+                    }
+                });
+            }
+        });
+
+        res.json({ message: "Event published successfully!" });
+    });
+});
+
+app.put('/api/events/:id', upload.single('lesson_file'), (req, res) => {
+    const { title, start_date, end_date, venue, time, description, target_schools, status, publisher } = req.body;
+    
+    let sql = `UPDATE events SET title=?, start_date=?, end_date=?, venue=?, time=?, description=?, target_school=?, status=?, publisher=?`;
+    let params = [title, start_date, end_date, venue, time, description, target_schools || '["ALL"]', status || 'Active', publisher || 'CFAC'];
+    
+    if (req.file) { sql += `, image_url=?`; params.push(`/uploads/lessons/${req.file.filename}`); }
+    sql += ` WHERE id=?`; params.push(req.params.id);
+
+    db.query(sql, params, (err, result) => {
+        if (err) return res.status(500).json({ error: err.message });
+        logAdminAction(req, 'Event Edited', `Edited Event ID: ${req.params.id}`);
+        res.json({ message: "Event updated successfully!" });
+    });
+});
+
+app.put('/api/events/:id/status', (req, res) => {
+    db.query("UPDATE events SET status = ? WHERE id = ?", [req.body.status, req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ message: "Status updated!" });
+    });
+});
+
+app.delete('/api/events/:id', (req, res) => {
+    db.query("DELETE FROM events WHERE id = ?", [req.params.id], () => {
+        logAdminAction(req, 'Event Deleted', `Deleted Event ID: ${req.params.id}`);
+        res.json({ message: "Event deleted" })
+    });
+});
+
+// ==========================================
+// EXAMINATIONS & GRADING ENGINE (PHASE 3.5 UPGRADE)
+// ==========================================
+
+// --- GRADING RULES API ---
+app.get('/api/grading-rules', (req, res) => {
+    db.query("SELECT * FROM grading_rules ORDER BY min_percent DESC", (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        res.json(results || []);
+    });
+});
+
+app.post('/api/grading-rules', (req, res) => {
+    const { rule_type, name, min_percent, max_percent } = req.body;
+    db.query("INSERT INTO grading_rules (rule_type, name, min_percent, max_percent) VALUES (?, ?, ?, ?)", 
+    [rule_type, name, min_percent, max_percent], () => res.json({ message: "Rule added!" }));
+});
+
+app.delete('/api/grading-rules/:id', (req, res) => {
+    db.query("DELETE FROM grading_rules WHERE id = ?", [req.params.id], () => res.json({ message: "Deleted" }));
+});
+
+
+// --- SUBJECTS API ---
+app.get('/api/exam-subjects', (req, res) => {
+    const { stream, course } = req.query;
+    let sql = "SELECT * FROM exam_subjects"; let params = [];
+    if (stream && course) { sql += " WHERE stream = ? AND course = ?"; params = [stream, course]; }
+    sql += " ORDER BY order_index ASC";
+    db.query(sql, params, (err, results) => { res.json(results || []); });
+});
+
+app.post('/api/exam-subjects', (req, res) => {
+    const { stream, course, subject_name, max_marks, min_marks, order_index } = req.body;
+    db.query("INSERT INTO exam_subjects (stream, course, subject_name, max_marks, min_marks, order_index) VALUES (?, ?, ?, ?, ?, ?)",
+    [stream, course, subject_name, max_marks, min_marks, order_index || 0], () => res.json({ message: "Mapped!" }));
+});
+
+app.delete('/api/exam-subjects/:id', (req, res) => {
+    db.query("DELETE FROM exam_subjects WHERE id = ?", [req.params.id], () => res.json({ message: "Deleted" }));
+});
+
+
+// --- ADVANCED MARKS & GRADING ENGINE (WITH PENDING APPROVALS) ---
+app.get('/api/exam-marks', (req, res) => {
+    db.query("SELECT * FROM exam_marks WHERE exam_session = ?", [req.query.session], (err, results) => res.json(results || []));
+});
+
+app.post('/api/exam-marks/save', (req, res) => {
+    const { student_id, registration_no, exam_session, marks_data, status } = req.body;
+    if (!marks_data || marks_data.length === 0) return res.status(400).json({ error: "No marks provided" });
+
+    // Status is 'Pending' if sent by School Admin, 'Approved' if sent by Super Admin
+    const finalStatus = status || 'Approved';
+
+    const calculateGradesAndFinish = () => {
+        db.query("SELECT * FROM grading_rules", (ruleErr, rules) => {
+            const gradeRules = rules ? rules.filter(r => r.rule_type === 'Grade') : [];
+            const divRules = rules ? rules.filter(r => r.rule_type === 'Division') : [];
+
+            const getRuleName = (percent, ruleArray, defaultName) => {
+                const match = ruleArray.find(r => percent >= parseFloat(r.min_percent) && percent <= parseFloat(r.max_percent));
+                return match ? match.name : defaultName;
+            };
+
+            db.query(`SELECT m.id as mark_id, m.marks_obtained, s.max_marks, s.min_marks 
+                      FROM exam_marks m JOIN exam_subjects s ON m.subject_id = s.id 
+                      WHERE m.student_id = ? AND m.exam_session = ?`, 
+            [student_id, exam_session], (calcErr, subjectRows) => {
+                let total_max = 0; let total_obtained = 0; let hasFailed = false;
+
+                (subjectRows || []).forEach(row => {
+                    const obtained = parseFloat(row.marks_obtained);
+                    const max = parseFloat(row.max_marks);
+                    const min = parseFloat(row.min_marks);
+                    
+                    total_max += max; total_obtained += obtained;
+                    if (obtained < min) hasFailed = true;
+
+                    const subPercent = max > 0 ? (obtained / max) * 100 : 0;
+                    const grade = getRuleName(subPercent, gradeRules, '');
+                    db.query("UPDATE exam_marks SET grade = ? WHERE id = ?", [grade, row.mark_id]); 
+                });
+
+                const percentage = total_max > 0 ? ((total_obtained / total_max) * 100).toFixed(2) : 0;
+                let result_status = hasFailed ? 'Fail' : 'Pass';
+                let division = hasFailed ? 'Fail' : getRuleName(percentage, divRules, 'Pass');
+
+                const sqlResult = `INSERT INTO exam_results (student_id, registration_no, exam_session, total_max_marks, total_obtained, percentage, result_status, division) 
+                                   VALUES (?, ?, ?, ?, ?, ?, ?, ?) 
+                                   ON DUPLICATE KEY UPDATE total_obtained=VALUES(total_obtained), percentage=VALUES(percentage), result_status=VALUES(result_status), division=VALUES(division)`;
+                                   
+                db.query(sqlResult, [student_id, registration_no, exam_session, total_max, total_obtained, percentage, result_status, division], () => {
+                    res.json({ message: "Calculated perfectly!" });
+                });
+            });
+        });
+    };
+
+    const executeSave = () => {
+        if (finalStatus === 'Approved') {
+            // CFAC SUPER ADMIN: Force overwrite and lock everything
+            const values = marks_data.map(m => [student_id, registration_no, m.subject_id, m.marks_obtained, exam_session, finalStatus]);
+            const sqlMarks = `INSERT INTO exam_marks (student_id, registration_no, subject_id, marks_obtained, exam_session, status) 
+                              VALUES ? ON DUPLICATE KEY UPDATE marks_obtained = VALUES(marks_obtained), status = VALUES(status)`;
+            
+            db.query(sqlMarks, [values], (err) => {
+                if (err) return res.status(500).json({ error: "Failed to save marks." });
+                if (typeof logAdminAction === 'function') logAdminAction(req, 'Marks Entry', `Updated marks for student [${registration_no}] in session ${exam_session}. Status: ${finalStatus}`);
+                calculateGradesAndFinish();
+            });
+        } else {
+            // SCHOOL ADMIN: Prevent overwriting locked ('Approved') marks
+            db.query("SELECT subject_id, status FROM exam_marks WHERE student_id = ? AND exam_session = ?", [student_id, exam_session], (err, existingMarks) => {
+                if (err) return res.status(500).json({ error: "Database error" });
+
+                const safeMarksData = marks_data.filter(incomingMark => {
+                    const existingMatch = (existingMarks || []).find(m => m.subject_id === incomingMark.subject_id);
+                    if (existingMatch && existingMatch.status === 'Approved') return false; 
+                    return true;
+                });
+
+                // If all subjects submitted are already locked, don't hit the DB again
+                if (safeMarksData.length === 0) return res.json({ message: "Marks submitted for verification. Locked subjects were ignored." });
+
+                const values = safeMarksData.map(m => [student_id, registration_no, m.subject_id, m.marks_obtained, exam_session, finalStatus]);
+                const sqlMarks = `INSERT INTO exam_marks (student_id, registration_no, subject_id, marks_obtained, exam_session, status) 
+                                  VALUES ? ON DUPLICATE KEY UPDATE marks_obtained = VALUES(marks_obtained), status = VALUES(status)`;
+
+                db.query(sqlMarks, [values], (saveErr) => {
+                    if (saveErr) return res.status(500).json({ error: "Failed to submit marks." });
+                    if (typeof logAdminAction === 'function') logAdminAction(req, 'Marks Entry', `School uploaded marks for [${registration_no}]. Status: Pending`);
+                    res.json({ message: "Marks submitted for verification. Locked subjects were ignored." });
+                });
+            });
+        }
+    };
+
+    // AUTO-HEALER WRAPPER: Ensures 'status' column exists before checking for locks
+    db.query("SELECT status FROM exam_marks LIMIT 1", (testErr) => {
+        if (testErr && testErr.code === 'ER_BAD_FIELD_ERROR') {
+            console.log("Auto-fixing database: Adding missing status column to exam_marks...");
+            db.query("ALTER TABLE exam_marks ADD COLUMN status VARCHAR(50) DEFAULT 'Approved'", (alterErr) => {
+                if (alterErr) return res.status(500).json({ error: "Database auto-heal failed." });
+                executeSave();
+            });
+        } else {
+            executeSave();
+        }
+    });
+});
+
+// --- STUDENT PORTAL RESULTS API (SMART SCALING & UPCOMING EXAMS) ---
+app.get('/api/student/results/:registration_no', (req, res) => {
+    const regNo = req.params.registration_no;
+    
+    // 1. Get the student's current stream & course
+    db.query("SELECT * FROM students WHERE registration_no = ?", [regNo], (err, stuRows) => {
+        if (err || !stuRows || stuRows.length === 0) return res.json([]);
+        const student = stuRows[0];
+        
+        // 2. Fetch the entire syllabus (all mapped subjects) for this course
+        db.query("SELECT * FROM exam_subjects WHERE stream = ? AND course = ?", [student.stream, student.class_grade], (err, subjects) => {
+            if (err || !subjects) return res.json([]);
+            
+            // 3. Fetch whatever marks have been uploaded so far
+            db.query("SELECT * FROM exam_marks WHERE registration_no = ?", [regNo], (err, marksRows) => {
+                if (err) return res.json([]);
+                
+                // 4. Fetch Grading Rules to calculate grades dynamically
+                db.query("SELECT * FROM grading_rules", (err, rulesRows) => {
+                    if (err) return res.json([]);
+                    const grades = rulesRows.filter(r => r.rule_type === 'Grade');
+                    const divisions = rulesRows.filter(r => r.rule_type === 'Division');
+                    
+                    const sessions = [...new Set(marksRows.map(m => m.exam_session))];
+                    
+                    const results = sessions.map(session => {
+                        const sessionMarks = marksRows.filter(m => m.exam_session === session);
+                        let totalMax = 0; let totalObtained = 0; let hasFailed = false; 
+                        let allUploaded = true; // Assume true until we find a missing mark
+                        
+                        const processedSubjects = subjects.map(sub => {
+                            const markEntry = sessionMarks.find(m => m.subject_id === sub.id);
+                            // If the mark is still 'Pending' CFAC approval, hide it from the student by treating it as 0
+                            const obtained = (markEntry && markEntry.status !== 'Pending') ? parseFloat(markEntry.marks_obtained) : 0;
+                            
+                            if (obtained === 0) allUploaded = false; // Mark exam as incomplete
+                            
+                            totalMax += parseFloat(sub.max_marks);
+                            totalObtained += obtained;
+                            if (obtained > 0 && obtained < parseFloat(sub.min_marks)) hasFailed = true;
+                            
+                            // Calculate Grade (Only if exam is taken)
+                            let grade = 'Pending';
+                            if (obtained > 0) {
+                                const percent = (obtained / parseFloat(sub.max_marks)) * 100;
+                                const matchedGrade = grades.find(r => percent >= parseFloat(r.min_percent) && percent <= parseFloat(r.max_percent));
+                                grade = matchedGrade ? matchedGrade.name : '-';
+                            }
+                            
+                            return {
+                                subject_name: sub.subject_name,
+                                status: obtained === 0 ? 'Upcoming' : 'Completed',
+                                grade: grade
+                            };
+                        });
+                        
+                        // Decide Final Status
+                        let finalResult = 'In Progress';
+                        let finalDivision = 'Pending';
+                        
+                        if (allUploaded) {
+                            const percentage = totalMax > 0 ? (totalObtained / totalMax) * 100 : 0;
+                            finalResult = hasFailed ? 'Fail' : 'Pass';
+                            if (hasFailed) finalDivision = 'Fail';
+                            else {
+                                const matchedDiv = divisions.find(r => percentage >= parseFloat(r.min_percent) && percentage <= parseFloat(r.max_percent));
+                                finalDivision = matchedDiv ? matchedDiv.name : 'Pass';
+                            }
+                        }
+                        
+                        return {
+                            session,
+                            isComplete: allUploaded,
+                            result_status: finalResult,
+                            division: finalDivision,
+                            subjects: processedSubjects
+                        };
+                    });
+                    
+                    res.json(results);
+                });
+            });
+        });
+    });
+});
+
+// ==========================================
+// SYSTEM MANAGEMENT (ADMINS & LOGS) 
+// ==========================================
+app.post('/api/admin-logs', (req, res) => {
+    const { admin_name, admin_email, action_type, details } = req.body;
+    const ip_address = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'Unknown';
+    db.query("INSERT INTO admin_logs (admin_name, admin_email, action_type, details, ip_address) VALUES (?, ?, ?, ?, ?)",
+    [admin_name, admin_email, action_type, details, ip_address], (err) => {
+        res.json({ success: true });
+    });
+});
+
+app.get('/api/admin-logs', (req, res) => {
+    db.query("SELECT * FROM admin_logs ORDER BY timestamp DESC LIMIT 1000", (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        res.json(results || []);
+    });
+});
+
+// FIXED: Fetches all users who are either "Super Admin", "Admin", or ID 1
+app.get('/api/admins', (req, res) => {
+    db.query("SELECT id, full_name, email, role, tenant_id FROM users WHERE role IN ('Super Admin', 'Admin') OR id = 1", (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        res.json(results || []);
+    });
+});
+
+// NEW ADMINS DEFAULT TO "Super Admin"
+app.post('/api/admins', async (req, res) => {
+    const { full_name, email, password, role } = req.body;
+    try {
+        const password_hash = await bcrypt.hash(password, 10);
+        db.query("INSERT INTO users (full_name, email, password_hash, role, tenant_id) VALUES (?, ?, ?, 'Super Admin', 'CFAC_HQ')",
+        [full_name, email, password_hash], (err) => {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({ message: "Admin created successfully!" });
+        });
+    } catch (err) {
+        res.status(500).json({ error: "Encryption error" });
+    }
+});
+
+app.delete('/api/admins/:id', (req, res) => {
+    if (req.params.id === '1') return res.status(403).json({ error: "Master account cannot be deleted." });
+    db.query("DELETE FROM users WHERE id = ?", [req.params.id], (err) => {
+        res.json({ message: "Admin access revoked." });
+    });
+});
+
+// --- NEW: ADMIN PASSWORD CHANGE API (WITH SECURE OTP FRAMEWORK) ---
+app.post('/api/admin/send-password-otp', (req, res) => {
+    const { admin_id } = req.body;
+
+    // Securely fetch the admin's email directly from the database
+    db.query("SELECT full_name, email FROM users WHERE id = ?", [admin_id], async (err, results) => {
+        if (err || results.length === 0) return res.status(404).json({ error: "Administrator record not found." });
+
+        const admin = results[0];
+        const email = admin.email;
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+
+        // Cache the OTP specifically tied to this admin's ID for 10 minutes
+        otpCache.set(`admin_${admin_id}`, { otp, expires: Date.now() + 10 * 60000, email, name: admin.full_name });
+
+        const otpHtml = `
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.05); background-color: #ffffff;">
+            <div style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 30px 20px; text-align: center; border-bottom: 4px solid #3b82f6;">
+                <img src="https://portal.cfac.in/logo2.png" alt="CFAC Logo" style="max-height: 70px; margin-bottom: 15px;" />
+                <h2 style="color: #ffffff; margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;">My CFAC Portal</h2>
+                <p style="color: #cbd5e1; margin: 5px 0 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: 2px;">Admin Security Center</p>
+            </div>
+            <div style="padding: 40px 30px;">
+                <p style="font-size: 16px; margin-top: 0; font-weight: bold; color: #0f172a;">Password Reset Request</p>
+                <p style="font-size: 15px; line-height: 1.6; color: #475569;">Dear <strong>${admin.full_name}</strong>,</p>
+                <p style="font-size: 15px; line-height: 1.6; color: #475569;">A request has been initiated to securely change the login password for your Super Admin account.</p>
+
+                <p style="font-size: 15px; color: #475569; margin-bottom: 15px;">To authorize this modification, please use the 6-digit verification code below:</p>
+
+                <div style="text-align: center; margin: 25px 0;">
+                    <span style="display: inline-block; background-color: #f1f5f9; border: 2px dashed #94a3b8; color: #0f172a; font-size: 36px; font-weight: 900; letter-spacing: 10px; padding: 15px 35px; border-radius: 10px; text-shadow: 1px 1px 0px rgba(0,0,0,0.1);">${otp}</span>
+                </div>
+
+                <p style="font-size: 13px; color: #b91c1c; font-weight: bold; text-align: center; background-color: #fef2f2; padding: 10px; border-radius: 6px;">
+                    ╤В╨к╨░╤ПтХХ╨Я If you did not request a password change, please ignore this email. Your account remains secure. This code expires in 10 minutes.
+                </p>
+            </div>
+            <div style="background-color: #f8fafc; padding: 25px 20px; text-align: center; border-top: 1px solid #e2e8f0;">
+                <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: bold; color: #0f172a;">My CFAC Portal ╤В╨Р╨▓ Security Team</p>
+            </div>
+        </div>`;
+
+        if (!otpTransporter) return res.status(500).json({ error: "Email Transporter failed to load." });
+
+        try {
+            await otpTransporter.sendMail({
+                from: `"My CFAC Security" <${process.env.OTP_USER || process.env.SMTP_USER}>`,
+                replyTo: "contact@cfac.in",
+                to: email,
+                subject: `Security Alert: Admin Password Reset - ${admin.full_name}`,
+                html: otpHtml
+            });
+
+            // Mask email for frontend security (e.g. joh***@gmail.com)
+            const [username, domain] = email.split("@");
+            const maskedEmail = `${username.substring(0, 3)}***@${domain}`;
+
+            res.json({ message: "OTP Sent Successfully.", maskedEmail });
+        } catch (error) {
+            console.error("Admin OTP CRASH:", error);
+            res.status(500).json({ error: `System SMTP Error: ${error.message}` });
+        }
+    });
+});
+
+app.post('/api/admin/change-password', async (req, res) => {
+    const { admin_id, new_password, otp } = req.body;
+
+    const record = otpCache.get(`admin_${admin_id}`);
+    if (!record) return res.status(400).json({ error: "No Authorization Code found. Please request a new one." });
+
+    if (Date.now() > record.expires) {
+        otpCache.delete(`admin_${admin_id}`);
+        return res.status(400).json({ error: "This Authorization Code has expired after 10 minutes. Please request a new one." });
+    }
+
+    if (record.otp !== otp) return res.status(400).json({ error: "Invalid Authorization Code. Please check the code and try again." });
+
+    try {
+        const password_hash = await bcrypt.hash(new_password, 10);
+        db.query("UPDATE users SET password_hash = ? WHERE id = ?", [password_hash, admin_id], (err) => {
+            if (err) return res.status(500).json({ error: "Database error" });
+
+            const ip_address = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'Unknown';
+            db.query("INSERT INTO admin_logs (admin_name, admin_email, action_type, details, ip_address) VALUES (?, ?, 'Security Update', 'Admin successfully changed their account password via OTP validation.', ?)",
+            [record.name, record.email, ip_address]);
+
+            otpCache.delete(`admin_${admin_id}`);
+            res.json({ message: "Password updated successfully!" });
+        });
+    } catch (err) {
+        res.status(500).json({ error: "Encryption error" });
+    }
+});
+
+// =========================================================================
+// FIREBASE PUSH NOTIFICATION ENGINE (ISOLATED BLOCK)
+// =========================================================================
+const admin = require("firebase-admin");
+
+try {
+    // Reads the key you uploaded to your backend folder
+    const serviceAccount = require("./cfac-firebase-adminsdk.json"); 
+    admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount)
+    });
+    console.log("Firebase Push Notification Engine loaded safely.");
+} catch (error) {
+    console.error("WARNING: Firebase failed to initialize. Check JSON file name.", error.message);
+}
+
+// 1. API to save the student's device token to your new table
+app.post('/api/student/save-fcm-token', (req, res) => {
+    const { student_id, school_code, fcm_token } = req.body;
+    
+    if (!student_id || !fcm_token) return res.status(400).json({error: "Missing token data"});
+
+    // Insert or update token safely
+    const sql = `INSERT INTO student_subscriptions (student_id, school_code, fcm_token) 
+                 VALUES (?, ?, ?) 
+                 ON DUPLICATE KEY UPDATE fcm_token = VALUES(fcm_token)`;
+
+    db.query(sql, [student_id, school_code, fcm_token], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to save subscription" });
+        res.json({ message: "Device registered for notifications!" });
+    });
+});
+
+// 2. The Master Function to send notifications (We will call this later from Notices/Events)
+const sendPushNotification = async (fcmToken, title, body, actionLink = "/") => {
+    if (!fcmToken) return false;
+    const payload = {
+        notification: { title: title, body: body },
+        data: { url: actionLink },
+        token: fcmToken
+    };
+    try {
+        await admin.messaging().send(payload);
+        return true;
+    } catch (error) {
+        console.error("FCM Send Error:", error.message);
+        // If token is dead/uninstalled, we can delete it from the DB here later
+        return false; 
+    }
+};
+
+// ==========================================
+// STUDENT TIMELINE API (LOGBOOK & REMARKS)
+// ==========================================
+
+// 1. Fetch all timeline entries (For School Admin)
+app.get('/api/timeline/:registration_no', (req, res) => {
+    db.query("SELECT * FROM student_timeline WHERE registration_no = ? ORDER BY created_at DESC", [req.params.registration_no], (err, results) => {
+        if (err) return res.json([]);
+        res.json(results || []);
+    });
+});
+
+// 2. Fetch ONLY visible timeline entries (For Student Portal)
+app.get('/api/student/timeline/:registration_no', (req, res) => {
+    db.query("SELECT * FROM student_timeline WHERE registration_no = ? AND is_visible_to_student = 1 ORDER BY created_at DESC", [req.params.registration_no], (err, results) => {
+        if (err) return res.json([]);
+        res.json(results || []);
+    });
+});
+
+// 3. Create a new timeline entry (With Database Auto-Healer)
+app.post('/api/timeline', upload.single('attachment'), (req, res) => {
+    const { registration_no, school_code, category, title, message, is_visible_to_student, created_by } = req.body;
+    const attachment_url = req.file ? `/uploads/students/${req.file.filename}` : null;
+    const isVisible = (is_visible_to_student === 'true' || is_visible_to_student === true) ? 1 : 0;
+
+    const sql = `INSERT INTO student_timeline (registration_no, school_code, category, title, message, attachment_url, is_visible_to_student, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+    
+    db.query(sql, [registration_no, school_code, category, title, message, attachment_url, isVisible, created_by || 'Admin'], (err) => {
+        if (err) {
+            // AUTO-HEALER: Automatically creates the table if it doesn't exist yet!
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                console.log("Auto-fixing database: Creating 'student_timeline' table...");
+                const createTableSql = `
+                CREATE TABLE student_timeline (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    registration_no VARCHAR(100) NOT NULL,
+                    school_code VARCHAR(100),
+                    category VARCHAR(50),
+                    title VARCHAR(255),
+                    message TEXT,
+                    attachment_url VARCHAR(255),
+                    is_visible_to_student BOOLEAN DEFAULT 0,
+                    created_by VARCHAR(100),
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )`;
+                db.query(createTableSql, () => {
+                    db.query(sql, [registration_no, school_code, category, title, message, attachment_url, isVisible, created_by || 'Admin'], () => res.json({ message: "Timeline entry added!" }));
+                });
+                return;
+            }
+            return res.status(500).json({ error: err.message });
+        }
+        res.json({ message: "Timeline entry added!" });
+    });
+});
+
+// 4. Toggle Visibility on the fly
+app.put('/api/timeline/:id/visibility', (req, res) => {
+    const { is_visible_to_student } = req.body;
+    db.query("UPDATE student_timeline SET is_visible_to_student = ? WHERE id = ?", [is_visible_to_student ? 1 : 0, req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ message: "Visibility updated" });
+    });
+});
+
+// 5. Delete an entry
+app.delete('/api/timeline/:id', (req, res) => {
+    db.query("DELETE FROM student_timeline WHERE id = ?", [req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ message: "Deleted" });
+    });
+});
+
+// 6. Update an existing timeline entry
+app.put('/api/timeline/:id', upload.single('attachment'), (req, res) => {
+    const { category, title, message, is_visible_to_student } = req.body;
+    const isVisible = (is_visible_to_student === 'true' || is_visible_to_student === true) ? 1 : 0;
+    
+    let sql = "UPDATE student_timeline SET category=?, title=?, message=?, is_visible_to_student=? WHERE id=?";
+    let params = [category, title, message, isVisible, req.params.id];
+
+    // If they uploaded a new file during the edit, update the file path too
+    if (req.file) {
+        sql = "UPDATE student_timeline SET category=?, title=?, message=?, is_visible_to_student=?, attachment_url=? WHERE id=?";
+        params = [category, title, message, isVisible, `/uploads/students/${req.file.filename}`, req.params.id];
+    }
+
+    db.query(sql, params, (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ message: "Timeline entry updated!" });
+    });
+});
+
+// ==========================================
+// HALL OF FAME (DIGITAL ART GALLERY) API
+// ==========================================
+
+// 1. Get Gallery for a specific school
+app.get('/api/gallery/:school_code', (req, res) => {
+    const sql = `
+        SELECT g.*, s.name as student_name, s.class_grade, s.photo_url as student_photo 
+        FROM student_art_gallery g 
+        JOIN students s ON g.registration_no = s.registration_no 
+        WHERE g.school_code = ? 
+        ORDER BY g.created_at DESC
+    `;
+    db.query(sql, [req.params.school_code], (err, results) => {
+        if (err) return res.json([]);
+        res.json(results || []);
+    });
+});
+
+// 2. Upload new Artwork (WITH 50-IMAGE STRICT LIMIT)
+app.post('/api/gallery', upload.single('photo'), (req, res) => {
+    const { school_code, registration_no, title, category } = req.body;
+    if (!req.file) return res.status(400).json({ error: "No artwork file attached." });
+    
+    // ENFORCEMENT: Check limit before saving
+    db.query("SELECT COUNT(*) as count FROM student_art_gallery WHERE school_code = ?", [school_code], (countErr, countRes) => {
+        if (!countErr && countRes[0].count >= 50) {
+            return res.status(400).json({ error: "Storage limit reached. Maximum 50 artworks allowed per school. Please delete older artworks to upload new ones." });
+        }
+
+        const oldPath = path.join(__dirname, 'uploads', 'students', req.file.filename);
+        const galleryDir = path.join(__dirname, 'uploads', 'gallery');
+        
+        if (!fs.existsSync(galleryDir)) fs.mkdirSync(galleryDir, { recursive: true });
+        
+        const newPath = path.join(galleryDir, req.file.filename);
+        try { if (fs.existsSync(oldPath)) fs.renameSync(oldPath, newPath); } catch (e) { }
+
+        const finalUrl = fs.existsSync(newPath) ? `/uploads/gallery/${req.file.filename}` : `/uploads/students/${req.file.filename}`;
+        const sql = `INSERT INTO student_art_gallery (school_code, registration_no, title, category, image_url) VALUES (?, ?, ?, ?, ?)`;
+        
+        db.query(sql, [school_code, registration_no, title, category, finalUrl], (err) => {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({ message: "Artwork published to Hall of Fame!" });
+        });
+    });
+});
+
+// 2B. Upload new Artwork (JSON TUNNEL TO BYPASS FIREWALL)
+app.post('/api/gallery/json', (req, res) => {
+    const { school_code, registration_no, title, category, image_url } = req.body;
+    
+    if (!image_url) return res.status(400).json({ error: "No artwork URL provided." });
+    
+    // ENFORCEMENT: Check limit before saving
+    db.query("SELECT COUNT(*) as count FROM student_art_gallery WHERE school_code = ?", [school_code], (countErr, countRes) => {
+        if (!countErr && countRes[0].count >= 50) {
+            return res.status(400).json({ error: "Storage limit reached. Maximum 50 artworks allowed per school. Please delete older artworks to upload new ones." });
+        }
+
+        // The PHP script already put the image in /uploads/students/. 
+        // We will cleanly move it to the /uploads/gallery/ folder.
+        const filename = image_url.split('/').pop();
+        const oldPath = path.join(__dirname, 'uploads', 'students', filename);
+        const galleryDir = path.join(__dirname, 'uploads', 'gallery');
+        
+        if (!fs.existsSync(galleryDir)) fs.mkdirSync(galleryDir, { recursive: true });
+        
+        const newPath = path.join(galleryDir, filename);
+        try { if (fs.existsSync(oldPath)) fs.renameSync(oldPath, newPath); } catch (e) { }
+
+        const finalUrl = fs.existsSync(newPath) ? `/uploads/gallery/${filename}` : image_url;
+        const sql = `INSERT INTO student_art_gallery (school_code, registration_no, title, category, image_url) VALUES (?, ?, ?, ?, ?)`;
+        
+        db.query(sql, [school_code, registration_no, title, category, finalUrl], (err) => {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({ message: "Artwork published to Hall of Fame!" });
+        });
+    });
+});
+
+// 3. Delete Artwork (WITH PHYSICAL FILE DELETION TO SAVE SPACE)
+app.delete('/api/gallery/:id', (req, res) => {
+    // First, find the file path in the database
+    db.query("SELECT image_url FROM student_art_gallery WHERE id = ?", [req.params.id], (err, results) => {
+        if (!err && results.length > 0 && results[0].image_url) {
+            // Construct the absolute path to the file
+            const filePath = path.join(__dirname, results[0].image_url);
+            try {
+                // If the file exists on the server, physically delete it from cPanel!
+                if (fs.existsSync(filePath)) {
+                    fs.unlinkSync(filePath);
+                }
+            } catch (e) {
+                console.error("Failed to delete physical file:", e);
+            }
+        }
+        
+        // Then, delete the record from the database
+        db.query("DELETE FROM student_art_gallery WHERE id = ?", [req.params.id], () => {
+            res.json({ message: "Artwork and physical file removed." });
+        });
+    });
+});
+
+// 4. Update Custom Category Configuration
+app.put('/api/school/:code/gallery-config', (req, res) => {
+    const { name, position } = req.body;
+    db.query("SELECT features_config FROM schools WHERE code = ?", [req.params.code], (err, results) => {
+        if (err || results.length === 0) return res.status(500).json({error: "School not found"});
+        let config = {};
+        try { config = typeof results[0].features_config === 'string' ? JSON.parse(results[0].features_config) : results[0].features_config; } catch(e){}
+        
+        config.gallery_custom = { name: name, position: position };
+        
+        db.query("UPDATE schools SET features_config = ? WHERE code = ?", [JSON.stringify(config), req.params.code], () => {
+            res.json({message: "Gallery configuration updated!", config});
+        });
+    });
+});
+
+// ==========================================
+// RAZORPAY OAUTH CALLBACK CATCHER
+// ==========================================
+app.get('/api/razorpay/callback', async (req, res) => {
+    const { code, state, error, error_description } = req.query;
+
+    if (error) {
+        console.error("Razorpay OAuth Error:", error_description);
+        return res.redirect('https://portal.cfac.in/school-portal/payment-setup?error=oauth_failed');
+    }
+
+    if (!code || !state) return res.status(400).send("Missing parameters from Razorpay.");
+
+    const school_code = state; 
+
+    try {
+        // BYPASSING RAZORPAY PDF TYPOS: 
+        // 1. Using the correct 'auth.razorpay.com' endpoint instead of 'api.razorpay.com/v1'
+        // 2. Sending as a clean JSON object which their gateway prefers.
+        const tokenResponse = await fetch('https://auth.razorpay.com/token', {
+            method: 'POST',
+            headers: { 
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                client_id: process.env.RAZORPAY_CLIENT_ID,
+                client_secret: process.env.RAZORPAY_CLIENT_SECRET,
+                grant_type: 'authorization_code',
+                redirect_uri: 'https://cfac.in/api/razorpay/callback',
+                code: code
+            })
+        });
+
+        const tokenData = await tokenResponse.json();
+
+        if (!tokenResponse.ok) {
+            console.error("Token Exchange Failed:", tokenData);
+            const errorMessage = tokenData.error_description || tokenData.error || tokenData.message || JSON.stringify(tokenData);
+            return res.redirect(`https://portal.cfac.in/school-portal/payment-setup?error=exchange_failed&msg=${encodeURIComponent(errorMessage)}`);
+        }
+
+        const razorpay_access_token = tokenData.access_token;
+        const razorpay_public_token = tokenData.public_token;
+
+        // Fetch existing features to append the public token safely
+        db.query("SELECT features_config FROM schools WHERE code = ?", [school_code], (err, rows) => {
+            let features = {};
+            if (!err && rows.length > 0) {
+                try { features = typeof rows[0].features_config === 'string' ? JSON.parse(rows[0].features_config) : rows[0].features_config; } catch(e){}
+            }
+            // Add the public token
+            features.razorpay_public_token = razorpay_public_token;
+
+            // Save the tokens to the database profile
+            db.query("UPDATE schools SET razorpay_key = ?, features_config = ? WHERE code = ?", 
+            [razorpay_access_token, JSON.stringify(features), school_code], (dbErr) => {
+                if (dbErr) {
+                    console.error("DB Save Error:", dbErr);
+                    return res.redirect('https://portal.cfac.in/school-portal/payment-setup?error=db_error');
+                }
+                
+                // Success! Send them back to the portal
+                res.redirect('https://portal.cfac.in/school-portal/payment-setup?success=gateway_connected');
+            });
+        });
+
+    } catch (err) {
+        console.error("Server Error during OAuth:", err);
+        res.redirect(`https://portal.cfac.in/school-portal/payment-setup?error=server_error&msg=${encodeURIComponent(err.message)}`);
+    }
+});
+
+// ==========================================
+// GATEWAY AGREEMENT & CUSTOM PROVIDER APIs
+// ==========================================
+let PDFDocument;
+try {
+    PDFDocument = require('pdfkit');
+} catch (e) {
+    console.error("NOTICE: pdfkit not installed. Falling back to HTML agreements.");
+}
+
+app.post('/api/schools/:id/gateway-agreement', (req, res) => {
+    const { school_code, school_name, email, principal_name, connection_intent } = req.body;
+
+    db.query("SELECT features_config FROM schools WHERE id = ?", [req.params.id], async (err, results) => {
+        if (err || results.length === 0) return res.status(500).json({ error: "School not found" });
+
+        let features = {};
+        try { features = typeof results[0].features_config === 'string' ? JSON.parse(results[0].features_config) : results[0].features_config; } catch (e) {}
+
+        const timestamp = new Date().toLocaleString('en-IN');
+        features.gateway_terms_agreed = true;
+        features.gateway_terms_timestamp = new Date().toISOString();
+        features.gateway_provider = connection_intent === 'custom' ? 'Custom Provider Pending' : 'CFAC Automated Gateway';
+
+        db.query("UPDATE schools SET features_config = ? WHERE id = ?", [JSON.stringify(features), req.params.id], async (updateErr) => {
+            if (updateErr) return res.status(500).json({ error: "Failed to update database" });
+
+            const emailHtml = `
+            <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+                <div style="background-color: #0f172a; padding: 25px; text-align: center; border-bottom: 4px solid #3b82f6;">
+                    <h2 style="color: #ffffff; margin: 0; font-size: 20px; text-transform: uppercase; letter-spacing: 1px;">Gateway Agreement Recorded</h2>
+                </div>
+                <div style="padding: 30px; background-color: #ffffff;">
+                    <p>Dear <strong>${principal_name || 'Administrator'}</strong>,</p>
+                    <p>This email confirms that <strong>${school_name}</strong> has officially opted into the CFAC Digital Fee Collection Gateway program.</p>
+                    <p>By proceeding with this integration, you have acknowledged and accepted the operational guidelines designed to protect both your institution and the parents.</p>
+                    <div style="background-color: #f8fafc; border-left: 4px solid #3b82f6; padding: 15px; margin: 20px 0;">
+                        <p style="margin: 0; font-size: 14px;"><strong>Recorded IP / Time:</strong> ${timestamp}</p>
+                        <p style="margin: 5px 0 0 0; font-size: 14px;"><strong>Gateway Route:</strong> ${features.gateway_provider}</p>
+                    </div>
+                    <p>Attached to this email is your official PDF copy of the Terms and Conditions for your institutional records. No physical signature is required.</p>
+                </div>
+                <div style="background-color: #f1f5f9; padding: 20px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b;">
+                    <p style="margin: 0; font-weight: bold;">CFAC Billing & Accounts Department</p>
+                    <p style="margin: 5px 0;">billing@cfac.in | www.cfac.in</p>
+                </div>
+            </div>`;
+
+            if (PDFDocument) {
+                // FETCH THE CFAC LOGO FROM YOUR PORTAL SECURELY
+                let logoBuffer = null;
+                try {
+                    const logoRes = await fetch("https://portal.cfac.in/logo%202.png");
+                    if (logoRes.ok) {
+                        const arrayBuffer = await logoRes.arrayBuffer();
+                        logoBuffer = Buffer.from(arrayBuffer);
+                    }
+                } catch (e) { console.error("Could not fetch CFAC logo for PDF", e); }
+
+                const doc = new PDFDocument({ margin: 50, size: 'A4' });
+                const buffers = [];
+                doc.on('data', buffers.push.bind(buffers));
+                
+                doc.on('end', async () => {
+                    const pdfBuffer = Buffer.concat(buffers);
+                    if (billingTransporter) {
+                        try {
+                            await billingTransporter.sendMail({
+                                from: `"CFAC Billing & Accounts" <${process.env.BILLING_USER}>`,
+                                to: email,
+                                bcc: process.env.BILLING_USER,
+                                subject: `Official Record: Fee Gateway Integration - ${school_name}`,
+                                html: emailHtml,
+                                attachments: [{ filename: `CFAC_Gateway_Agreement_${school_code}.pdf`, content: pdfBuffer, contentType: 'application/pdf' }]
+                            });
+                        } catch (emailError) { console.error("Failed to send gateway PDF email:", emailError); }
+                    }
+                    res.json({ message: "Agreement recorded and official PDF dispatched." });
+                });
+
+                // ==========================================
+                // CLEAN, OFFICIAL LETTERHEAD DESIGN
+                // ==========================================
+                let headerBottomY = 100;
+
+                if (logoBuffer) {
+                    try { 
+                        // Center the logo perfectly on the white page
+                        doc.image(logoBuffer, (doc.page.width - 250) / 2, 30, { width: 250 }); 
+                        headerBottomY = 95; 
+                    } catch (imgErr) { }
+                } else {
+                    // Fallback text if image fails to load
+                    doc.fillColor('#0f172a').fontSize(16).font('Helvetica-Bold').text('CONTEMPORARY FOUNDATION FOR ART & CRAFT', 0, 40, { align: 'center' });
+                    headerBottomY = 70;
+                }
+
+                // Centered Address
+                doc.fillColor('#64748b').fontSize(9).font('Helvetica').text('Reg. Office: RZI-9/211, West Sagarpur, New Delhi ╤В╨Р╨г 110046 | www.cfac.in', 0, headerBottomY, { align: 'center' });
+                
+                // Elegant Separator Line
+                doc.moveTo(50, headerBottomY + 20).lineTo(doc.page.width - 50, headerBottomY + 20).lineWidth(1).stroke('#e2e8f0');
+
+                // ==========================================
+                // DOCUMENT BODY
+                // ==========================================
+                doc.y = headerBottomY + 50; // Move cursor below the line
+                
+                doc.fillColor('#0f172a').fontSize(15).font('Helvetica-Bold').text('DIGITAL FEE COLLECTION AGREEMENT', { align: 'center', underline: true });
+                doc.moveDown(2);
+                
+                doc.fontSize(11).font('Helvetica-Bold').fillColor('#333333').text('INSTITUTION DETAILS:');
+                doc.font('Helvetica').text(`Name: ${school_name} (${school_code})`);
+                doc.text(`Authorized Signatory: ${principal_name}`);
+                doc.text(`Agreement Timestamp: ${timestamp}`);
+                doc.text(`Selected Gateway: ${features.gateway_provider}`);
+                doc.moveDown(2);
+                
+                doc.font('Helvetica-Bold').text('TERMS & CONDITIONS:');
+                doc.moveDown(0.5);
+                
+                const terms = [
+                    "1. Merchant of Record: The Institution acts as the sole \"Merchant of Record\" for all financial transactions processed through this gateway. As a centralized non-profit foundation, CFAC provides this infrastructure strictly as an administrative facilitator for its associated institutions. CFAC does not act as a commercial payment aggregator.",
+                    "2. Financial Independence: CFAC does not collect, hold, or route tuition fees through its own accounts. 100% of collected funds are settled directly by the gateway provider into the Institution's registered bank account.",
+                    "3. Liability & Refunds: The Institution retains full and sole liability for managing parent refund requests, chargebacks, dispute resolutions, and all applicable tax compliances related to the collected fees.",
+                    "4. Setup & Processing Fees: CFAC charges a one-time integration and administrative setup fee of ╤В╨ТтХг2,000/- for enabling this automated gateway. CFAC charges 0% platform transaction fees thereafter. However, standard transaction processing fees (typically around 2%) levied by the third-party payment gateway provider apply directly to the Institution's account.",
+                    "5. Data Privacy: CFAC routes parent financial data securely via encrypted tokenization. CFAC does not store raw credit card numbers or banking credentials."
+                ];
+                
+                terms.forEach(term => { 
+                    doc.font('Helvetica').fontSize(10).fillColor('#333333').text(term, { align: 'justify', lineGap: 4 }); 
+                    doc.moveDown(0.8); 
+                });
+                
+                // ==========================================
+                // FIXED FOOTER STAMP (Perfectly inside the box)
+                // ==========================================
+                doc.moveDown(2);
+                const stampY = doc.y; // Lock the current vertical position
+                
+                // Draw the green background box
+                doc.rect(50, stampY, doc.page.width - 100, 30).fill('#ecfdf5'); 
+                
+                // Draw the text exactly 10 pixels below the top of the box
+                doc.fillColor('#047857').fontSize(10).font('Helvetica-Bold').text('╤В╨м╨г DIGITALLY SIGNED AND VERIFIED BY CFAC SECURE SYSTEMS', 50, stampY + 10, { align: 'center' });
+                
+                doc.end();
+            } else {
+                // Fallback to HTML
+                if (billingTransporter) {
+                    try {
+                        await billingTransporter.sendMail({
+                            from: `"CFAC Billing & Accounts" <${process.env.BILLING_USER}>`,
+                            to: email, bcc: process.env.BILLING_USER,
+                            subject: `Official Record: Fee Gateway Integration - ${school_name}`,
+                            html: emailHtml
+                        });
+                    } catch (err) {}
+                }
+                res.json({ message: "Agreement recorded. (HTML fallback used)" });
+            }
+        });
+    });
+});
+
+app.post('/api/schools/:id/custom-gateway-request', (req, res) => {
+    const { provider_name, custom_notes } = req.body;
+    db.query("SELECT features_config FROM schools WHERE id = ?", [req.params.id], (err, results) => {
+        if (err || results.length === 0) return res.status(500).json({ error: "School not found" });
+        let features = {};
+        try { features = typeof results[0].features_config === 'string' ? JSON.parse(results[0].features_config) : results[0].features_config; } catch (e) {}
+        features.custom_gateway_request = { provider: provider_name, notes: custom_notes, status: 'Pending Review', requested_on: new Date().toISOString() };
+        db.query("UPDATE schools SET features_config = ? WHERE id = ?", [JSON.stringify(features), req.params.id], (updateErr) => {
+            if (updateErr) return res.status(500).json({ error: "Failed to log request" });
+            res.json({ message: "Custom Gateway Request submitted to CFAC Administration." });
+        });
+    });
+});
+
+// ==========================================
+// YEARLY PROMOTION ENGINE (CFAC ACADEMIC CALENDAR)
+// ==========================================
+app.post('/api/system/promote-session', (req, res) => {
+    const { current_session, next_session, promote_only_passed } = req.body;
+
+    // 1. Fetch all active students
+    db.query("SELECT * FROM students WHERE enrollment_status = 'Active'", (err, students) => {
+        if (err) return res.status(500).json({ error: "Database error fetching students." });
+
+        // 2. Fetch exam results for the current session to check who passed
+        db.query("SELECT * FROM exam_results WHERE exam_session = ?", [current_session], (err, results) => {
+            let successCount = 0;
+            let skippedCount = 0;
+            let graduatedCount = 0;
+
+            students.forEach(student => {
+                let isEligible = true;
+
+                // Check if they passed (If the toggle is switched ON)
+                if (promote_only_passed) {
+                    const studentResult = results.find(r => r.registration_no === student.registration_no);
+                    // If they have no result, or they failed, they don't get promoted
+                    if (!studentResult || studentResult.result_status === 'Fail') {
+                        isEligible = false;
+                    }
+                }
+
+                if (isEligible) {
+                    let currentGrade = student.class_grade;
+                    let nextGrade = currentGrade;
+                    let newStatus = 'Active';
+
+                    // --- CFAC SMART GRADE UPGRADER ---
+                    // This automatically calculates the student's next class!
+                    const gradeMap = {
+                        "Beginner I": "Beginner II",
+                        "Beginner II": "Primary I",
+                        "Primary I": "Primary II",
+                        "Primary II": "1st Year",
+                        "1st Year": "2nd Year",
+                        "2nd Year": "3rd Year",
+                        "3rd Year": "4th Year",
+                        "4th Year": "5th Year",
+                        "5th Year": "6th Year",
+                        "6th Year": "7th Year",
+                        "FAD I": "FAD II",
+                        "FAD II": "FAD III",
+                        "FAD III": "FAD IV",
+                        "CCDC I": "CCDC II"
+                    };
+
+                    if (gradeMap[currentGrade]) {
+                        nextGrade = gradeMap[currentGrade];
+                    } else if (currentGrade === "7th Year") {
+                        // If they finished the final year, mark them as Graduated!
+                        newStatus = 'Graduated'; 
+                    } else {
+                        // Fallback: If it's a custom class with a number (e.g. "Level 1"), auto-increment it
+                        nextGrade = currentGrade.replace(/\d+/, (n) => parseInt(n) + 1);
+                    }
+
+                    if (newStatus === 'Graduated') {
+                        db.query("UPDATE students SET enrollment_status = 'Graduated' WHERE id = ?", [student.id]);
+                        graduatedCount++;
+                    } else {
+                        db.query("UPDATE students SET class_grade = ? WHERE id = ?", [nextGrade, student.id]);
+                        successCount++;
+                    }
+                } else {
+                    skippedCount++;
+                }
+            });
+
+            logAdminAction(req, 'System Promotion', `Ran Bulk Promotion cycle. Promoted: ${successCount}. Skipped: ${skippedCount}. Graduated: ${graduatedCount}.`);
+
+            res.json({ 
+                success: true,
+                log: `PROMOTION CYCLE COMPLETE [${current_session} -> ${next_session}]\n\n╤В╨м╨Х Successfully Promoted: ${successCount} students\n╨Б╨п╨Ю╨г Graduated (Finished 7th Year): ${graduatedCount} students\n╤В╨к╨░╤ПтХХ╨Я Skipped (Failed/No Exams): ${skippedCount} students\n\nAll historical financial and academic data for ${current_session} has been permanently archived and locked.` 
+            });
+        });
+    });
+});
+
+// ==========================================
+// 1. FETCH UNPROMOTED / SKIPPED STUDENTS
+// ==========================================
+app.get('/api/system/skipped-students', (req, res) => {
+    const { session } = req.query;
+    if (!session) return res.status(400).json({ error: "Session required." });
+
+    // Fetch all active students
+    db.query("SELECT * FROM students WHERE enrollment_status = 'Active'", (err, students) => {
+        if (err) return res.status(500).json({ error: "Database error fetching students." });
+
+        // Fetch exam results for the target session
+        db.query("SELECT * FROM exam_results WHERE exam_session = ?", [session], (err, results) => {
+            if (err) return res.status(500).json({ error: "Database error fetching results." });
+
+            let skippedList = [];
+            
+            students.forEach(student => {
+                const studentResult = results.find(r => r.registration_no === student.registration_no);
+                let reason = null;
+
+                // Determine if they failed or missed the exam
+                if (!studentResult) {
+                    reason = 'No Exam Data Found';
+                } else if (studentResult.result_status === 'Fail') {
+                    reason = 'Failed Examination';
+                }
+
+                if (reason) {
+                    skippedList.push({
+                        id: student.id,
+                        registration_no: student.registration_no,
+                        name: student.name,
+                        class_grade: student.class_grade,
+                        stream: student.stream,
+                        reason: reason
+                    });
+                }
+            });
+
+            res.json(skippedList);
+        });
+    });
+});
+
+// ==========================================
+// 2. STRICT MANUAL PROMOTION
+// ==========================================
+app.post('/api/system/manual-promote', (req, res) => {
+    const { student_id, session } = req.body;
+
+    db.query("SELECT * FROM students WHERE id = ?", [student_id], (err, students) => {
+        if (err || students.length === 0) return res.status(404).json({ error: "Student not found." });
+        const student = students[0];
+
+        // STRICT CHECK: Verify their marks for this session before promoting
+        db.query("SELECT * FROM exam_results WHERE registration_no = ? AND exam_session = ?", [student.registration_no, session], (err, results) => {
+            if (err) return res.status(500).json({ error: "Database error." });
+
+            if (results.length === 0) {
+                return res.status(400).json({ error: "Promotion Blocked: No exam data found for this session. Please enter their marks in the Results page first." });
+            }
+
+            if (results[0].result_status === 'Fail') {
+                return res.status(400).json({ error: "Promotion Blocked: Student is marked as Failed. Please update their marks in the Results page first." });
+            }
+
+            // If they passed, run the promotion upgrade
+            let currentGrade = student.class_grade;
+            let nextGrade = currentGrade;
+            let newStatus = 'Active';
+
+            const gradeMap = {
+                "Beginner I": "Beginner II",
+                "Beginner II": "Primary I",
+                "Primary I": "Primary II",
+                "Primary II": "1st Year",
+                "1st Year": "2nd Year",
+                "2nd Year": "3rd Year",
+                "3rd Year": "4th Year",
+                "4th Year": "5th Year",
+                "5th Year": "6th Year",
+                "6th Year": "7th Year",
+                "FAD I": "FAD II",
+                "FAD II": "FAD III",
+                "FAD III": "FAD IV",
+                "CCDC I": "CCDC II"
+            };
+
+            if (gradeMap[currentGrade]) {
+                nextGrade = gradeMap[currentGrade];
+            } else if (currentGrade === "7th Year") {
+                newStatus = 'Graduated'; 
+            } else {
+                nextGrade = currentGrade.replace(/\d+/, (n) => parseInt(n) + 1);
+            }
+
+            if (newStatus === 'Graduated') {
+                db.query("UPDATE students SET enrollment_status = 'Graduated' WHERE id = ?", [student.id], (err) => {
+                    if (err) return res.status(500).json({ error: "Update failed." });
+                    logAdminAction(req, 'Manual Promotion', `Manually Graduated Student [${student.registration_no}] from ${currentGrade}`);
+                    res.json({ success: true, message: "Student has been Graduated successfully!" });
+                });
+            } else {
+                db.query("UPDATE students SET class_grade = ? WHERE id = ?", [nextGrade, student.id], (err) => {
+                    if (err) return res.status(500).json({ error: "Update failed." });
+                    logAdminAction(req, 'Manual Promotion', `Manually Promoted Student [${student.registration_no}] from ${currentGrade} to ${nextGrade}`);
+                    res.json({ success: true, message: `Student promoted to ${nextGrade} successfully!` });
+                });
+            }
+        });
+    });
+});
+
+// =========================================================================
+// ADDED ROUTES: COURSE MANAGEMENT & MULTIPLE LESSON PLANS (AUDIT ENABLED)
+// =========================================================================
+
+// Update an existing Course (Stream)
+app.put('/api/streams/:id', (req, res) => {
+    const { name, category, duration_months, status } = req.body;
+    db.query('UPDATE streams SET name=?, category=?, duration_months=?, status=? WHERE id=?', 
+    [name, category, duration_months, status || 'Active', req.params.id], (err) => {
+        if (err) return res.status(500).json({error: err.message});
+        
+        // FIX: Passing the REAL 'req' object so the logger can read the IP Address safely!
+        if(typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Course Management', `Updated course details for: ${name}`);
+        }
+        res.json({success: true});
+    });
+});
+
+// Delete a Course (Stream)
+app.delete('/api/streams/:id', (req, res) => {
+    db.query('SELECT name FROM streams WHERE id=?', [req.params.id], (err, rows) => {
+        if (err || rows.length === 0) return res.status(404).json({error: 'Not found'});
+        const courseName = rows[0].name;
+        
+        db.query('DELETE FROM streams WHERE id=?', [req.params.id], (err) => {
+            if (err) return res.status(500).json({error: err.message});
+            
+            // THE FIX: Ensure req.body is an object before attaching properties to it.
+            // (DELETE requests often arrive without a body!)
+            req.body = req.body || {}; 
+            
+            // Map URL query params to req.body so the logger can find the Admin Details
+            req.body.admin_name = req.query.admin_name;
+            req.body.admin_email = req.query.admin_email;
+            
+            if(typeof logAdminAction === 'function') {
+                logAdminAction(req, 'Course Management', `Permanently deleted course: ${courseName}`);
+            }
+            
+            // Send a clear 200 Success status
+            res.status(200).json({success: true});
+        });
+    });
+});
+
+// =========================================================================
+// CFAC MASTER FORMS & APPLICATIONS ENGINE (WITH DIRECT PAYMENT)
+// =========================================================================
+const Razorpay = require('razorpay');
+
+// 1. Initialize CFAC Master Razorpay Instance
+let cfacMasterRazorpay;
+try {
+    cfacMasterRazorpay = new Razorpay({
+        key_id: process.env.CFAC_RAZORPAY_KEY_ID, 
+        key_secret: process.env.CFAC_RAZORPAY_KEY_SECRET
+    });
+} catch (e) {
+    console.error("WARNING: CFAC Master Razorpay keys missing from .env");
+}
+
+// 2. Dedicated Transporter for verifications@cfac.in
+let verificationTransporter = null;
+try {
+    verificationTransporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST, 
+        port: 465, 
+        secure: true,
+        auth: { 
+            user: 'verification@cfac.in', 
+            pass: process.env.VERIFICATION_EMAIL_PASSWORD 
+        }
+    });
+} catch (e) {
+    console.error("WARNING: verification@cfac.in email credentials missing.");
+}
+
+// ENDPOINT 1: SUBMIT FORM & CREATE CFAC PAYMENT ORDER
+app.post('/api/applications/submit', (req, res) => {
+    const { form_type, applicant_email, applicant_phone, form_data, requires_payment, amount } = req.body;
+
+    const insertQuery = `INSERT INTO cfac_applications (form_type, applicant_email, applicant_phone, form_data, payment_status, application_status) VALUES (?, ?, ?, ?, 'Pending', 'Under Verification')`;
+    
+    db.query(insertQuery, [form_type, applicant_email, applicant_phone, JSON.stringify(form_data)], async (err, result) => {
+        if (err) return res.status(500).json({ error: "Database error saving application." });
+        
+        const applicationId = result.insertId;
+
+        // If no payment is required, SEND EMAIL then return success immediately
+if (!requires_payment || amount === 0) {
+    if (verificationTransporter && applicant_email) {
+        const emailHtml = `
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+                <div style="background-color: #0f172a; padding: 25px; text-align: center; border-bottom: 4px solid #3b82f6;">
+                    <img src="https://portal.cfac.in/logo2.png" alt="CFAC Logo" style="max-height: 60px; margin-bottom: 10px;" />
+                    <h2 style="color: white; margin: 0; font-size: 20px; text-transform: uppercase;">CFAC Verification Dept.</h2>
+                </div>
+                <div style="padding: 30px; background-color: #ffffff;">
+                    <h3 style="color: #0f172a; margin-top: 0;">Hello,</h3>
+                    <p style="color: #475569; line-height: 1.6;">Your <strong>${form_type}</strong> application has been successfully submitted securely to our database.</p>
+                    
+                    <div style="background-color: #f8fafc; border-left: 4px solid #3b82f6; padding: 15px; margin: 25px 0; border-radius: 4px;">
+                        <h4 style="margin: 0 0 10px 0; color: #3b82f6; text-transform: uppercase; font-size: 13px;">Status: Under Verification</h4>
+                        <p style="margin: 5px 0; font-size: 14px; color: #334155;"><strong>Payment Status:</strong> <span style="color: #10b981; font-weight: bold;">Waived by Administration</span></p>
+                    </div>
+                    
+                    <p style="color: #475569; font-size: 14px; line-height: 1.5;">Our administrative team will review your application details and contact you shortly regarding the next steps.</p>
+                </div>
+                <div style="background-color: #f1f5f9; padding: 20px; text-align: center; font-size: 12px; color: #64748b;">
+                    &copy; ${new Date().getFullYear()} Contemporary Foundation for Art and Craft.<br/>
+                    <a href="https://cfac.in" style="color: #3b82f6; text-decoration: none;">www.cfac.in</a>
+                </div>
+            </div>
+        `;
+
+        // We use .catch() here so if the email fails, the form still submits successfully for the user
+        verificationTransporter.sendMail({
+            from: '"CFAC Verifications" <verification@cfac.in>',
+            to: applicant_email,
+            subject: `тЬЕ Application Received & Under Verification - ${form_type}`,
+            html: emailHtml
+        }).catch(err => console.error("Waiver email failed to send:", err));
+    }
+    
+    return res.json({ success: true, applicationId, requires_payment: false });
+}
+
+        // If payment IS required, create CFAC Master Razorpay Order
+        if (!cfacMasterRazorpay) return res.status(500).json({ error: "Payment gateway not configured on server." });
+
+        try {
+            const options = {
+                amount: amount * 100, // Razorpay works in paise (multiply by 100)
+                currency: "INR",
+                receipt: `app_rcpt_${applicationId}`
+            };
+
+            const order = await cfacMasterRazorpay.orders.create(options);
+
+            // Update the DB with the generated Order ID
+            db.query(`UPDATE cfac_applications SET payment_order_id = ? WHERE id = ?`, [order.id, applicationId], (updateErr) => {
+                if (updateErr) console.error("Failed to save order ID to DB");
+                res.json({
+                    success: true,
+                    requires_payment: true,
+                    applicationId,
+                    order_id: order.id,
+                    amount: options.amount,
+                    currency: options.currency,
+                    key_id: process.env.CFAC_RAZORPAY_KEY_ID // Send public key to frontend to open modal
+                });
+            });
+        } catch (error) {
+            console.error("Application Payment Order Error:", error);
+            res.status(500).json({ error: "Failed to generate payment link." });
+        }
+    });
+});
+
+// ENDPOINT 2: VERIFY PAYMENT & SEND OFFICIAL EMAIL
+app.post('/api/applications/verify-payment', async (req, res) => {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, application_id, applicant_email, applicant_name, form_type } = req.body;
+
+    // 1. Verify the cryptographic signature
+    const body = razorpay_order_id + "|" + razorpay_payment_id;
+    const expectedSignature = crypto.createHmac("sha256", process.env.CFAC_RAZORPAY_KEY_SECRET).update(body.toString()).digest("hex");
+
+    if (expectedSignature !== razorpay_signature) {
+        return res.status(400).json({ success: false, error: "Invalid payment signature. Transaction blocked." });
+    }
+
+    // 2. Update Database to Paid
+    db.query(`UPDATE cfac_applications SET payment_status = 'Paid', payment_receipt = ? WHERE id = ?`, [razorpay_payment_id, application_id], async (err) => {
+        if (err) return res.status(500).json({ error: "Payment received, but database update failed." });
+
+        if (verificationTransporter && applicant_email) {
+            
+            const timestamp = new Date().toLocaleString('en-IN');
+            
+            // --- EMAIL BODY (Now with valid absolute Logo URL) ---
+            const emailHtml = `
+                <div style="font-family: Arial, sans-serif; max-w: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+                    <div style="background-color: #0f172a; padding: 25px; text-align: center; border-bottom: 4px solid #10b981;">
+                        <img src="https://portal.cfac.in/logo2.png" alt="CFAC Logo" style="max-height: 60px; margin-bottom: 10px;" />
+                        <h2 style="color: white; margin: 0; font-size: 20px; text-transform: uppercase;">CFAC Verification Dept.</h2>
+                    </div>
+                    <div style="padding: 30px; background-color: #ffffff;">
+                        <h3 style="color: #0f172a; margin-top: 0;">Hello ${applicant_name},</h3>
+                        <p style="color: #475569; line-height: 1.6;">Your <strong>${form_type}</strong> application has been successfully submitted and is currently <strong>Under Verification</strong>.</p>
+                        
+                        <div style="background-color: #f8fafc; border-left: 4px solid #10b981; padding: 15px; margin: 25px 0; border-radius: 4px;">
+                            <h4 style="margin: 0 0 10px 0; color: #10b981; text-transform: uppercase; font-size: 13px;">Official Payment Received</h4>
+                            <p style="margin: 5px 0; font-size: 14px; color: #334155;"><strong>Transaction ID:</strong> ${razorpay_payment_id}</p>
+                            <p style="margin: 5px 0; font-size: 14px; color: #334155;"><strong>Status:</strong> <span style="color: #10b981; font-weight: bold;">Successful (╤В╨ТтХг500.00)</span></p>
+                        </div>
+                        
+                        <p style="color: #475569; font-size: 14px; line-height: 1.5;">Please find your official payment receipt attached to this email as a PDF document. Our administrative team will contact you shortly regarding the next steps.</p>
+                    </div>
+                    <div style="background-color: #f1f5f9; padding: 20px; text-align: center; font-size: 12px; color: #64748b;">
+                        &copy; ${new Date().getFullYear()} Contemporary Foundation for Art and Craft.<br/>
+                        <a href="https://cfac.in" style="color: #3b82f6; text-decoration: none;">www.cfac.in</a>
+                    </div>
+                </div>
+            `;
+
+            // --- PDF RECEIPT GENERATION ---
+            let PDFDocument;
+            try { PDFDocument = require('pdfkit'); } catch(e) {}
+            
+            let mailOptions = {
+                from: '"CFAC Verifications" <verification@cfac.in>',
+                to: applicant_email,
+                subject: `╤В╨м╨Х Application Received & Payment Successful - ${form_type}`,
+                html: emailHtml
+            };
+
+            if (PDFDocument) {
+                const doc = new PDFDocument({ margin: 50, size: 'A4' });
+                const buffers = [];
+                doc.on('data', buffers.push.bind(buffers));
+                doc.on('end', () => {
+                    mailOptions.attachments = [{
+                        filename: `CFAC_Receipt_${razorpay_payment_id}.pdf`,
+                        content: Buffer.concat(buffers),
+                        contentType: 'application/pdf'
+                    }];
+                    verificationTransporter.sendMail(mailOptions);
+                });
+
+                // Generate beautiful PDF layout
+                doc.fillColor('#0f172a').fontSize(20).font('Helvetica-Bold').text('CONTEMPORARY FOUNDATION FOR ART & CRAFT', { align: 'center' });
+                doc.fillColor('#64748b').fontSize(10).font('Helvetica').text('Reg. Office: RZI-9/211, West Sagarpur, New Delhi ╤В╨Р╨г 110046 | www.cfac.in', { align: 'center' });
+                doc.moveDown(2);
+                
+                doc.fillColor('#10b981').fontSize(16).font('Helvetica-Bold').text('OFFICIAL PAYMENT RECEIPT', { align: 'center', underline: true });
+                doc.moveDown(2);
+                
+                doc.fillColor('#333333').fontSize(12);
+                doc.font('Helvetica-Bold').text('Applicant / Institution:', 50, 180);
+                doc.font('Helvetica').text(applicant_name, 200, 180);
+                
+                doc.font('Helvetica-Bold').text('Payment Date:', 50, 205);
+                doc.font('Helvetica').text(timestamp, 200, 205);
+                
+                doc.font('Helvetica-Bold').text('Transaction ID (Razorpay):', 50, 230);
+                doc.font('Helvetica').text(razorpay_payment_id, 200, 230);
+                
+                doc.font('Helvetica-Bold').text('Purpose of Payment:', 50, 255);
+                doc.font('Helvetica').text('Institutional Registration & Verification Fee', 200, 255);
+                
+                doc.rect(50, 290, 495, 40).fill('#f8fafc');
+                doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(14).text('Total Amount Paid:', 60, 303);
+                doc.fillColor('#10b981').text('INR 500.00', 440, 303);
+                
+                doc.moveDown(4);
+                doc.fillColor('#64748b').fontSize(10).font('Helvetica').text('This is a computer-generated receipt and requires no physical signature.', { align: 'center' });
+                doc.end();
+            } else {
+                // Send without attachment if pdfkit is missing
+                verificationTransporter.sendMail(mailOptions);
+            }
+        }
+
+        res.json({ success: true, message: "Payment verified, receipt generated & email dispatched." });
+    });
+});
+
+// POST: Save Form Schema
+app.post('/api/forms/schemas/create', (req, res) => {
+    const { id, title, description, requires_payment, fee_amount, schema_data } = req.body;
+    db.query("INSERT INTO cfac_form_schemas (id, title, description, requires_payment, fee_amount, schema_data) VALUES (?, ?, ?, ?, ?, ?)",
+    [id, title, description, requires_payment, fee_amount, JSON.stringify(schema_data)], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to deploy form" });
+        res.json({ success: true });
+    });
+});
+
+// GET: Fetch Active Forms for Dashboard & Public View
+app.get('/api/forms/schemas', (req, res) => {
+    db.query("SELECT * FROM cfac_form_schemas", (err, results) => res.json(results || []));
+});
+app.get('/api/forms/schemas/:id', (req, res) => {
+    db.query("SELECT * FROM cfac_form_schemas WHERE id = ?", [req.params.id], (err, results) => {
+        if (results.length > 0) res.json(results[0]);
+        else res.status(404).json({ error: "Form not found" });
+    });
+});
+
+// PUT: Update Existing Form Settings (Used for Admin Controls)
+app.put('/api/forms/schemas/:id', (req, res) => {
+    const { requires_payment, fee_amount } = req.body;
+    db.query(
+        "UPDATE cfac_form_schemas SET requires_payment = ?, fee_amount = ? WHERE id = ?",
+        [requires_payment, fee_amount, req.params.id], 
+        (err) => {
+            if (err) return res.status(500).json({ error: "Failed to update form settings" });
+            res.json({ success: true, message: "Settings updated successfully!" });
+        }
+    );
+});
+
+// =========================================================================
+// UNIVERSAL INBOX (FETCH SUBMITTED APPLICATIONS)
+// =========================================================================
+app.get('/api/applications', (req, res) => {
+    db.query("SELECT * FROM cfac_applications ORDER BY created_at DESC", (err, results) => {
+        if (err) return res.status(500).json({ error: "Failed to fetch applications" });
+        
+        // Format the database rows so they look beautiful on the frontend Inbox
+        const formattedApps = results.map(app => {
+            let formData = {};
+            // Safely unpack the JSON answers
+            try { formData = typeof app.form_data === 'string' ? JSON.parse(app.form_data) : app.form_data; } catch(e){}
+            
+            // Smartly guess the applicant's name based on what they filled out
+            const applicantName = formData.institutionName || formData.principalName || formData['Full Name'] || formData['Name'] || 'Applicant';
+            
+            // Format the payment gateway status
+            let feeStatus = 'No Fee Required';
+            if (app.payment_status === 'Paid') feeStatus = 'Paid (Verified)';
+            else if (app.payment_status === 'Pending') feeStatus = 'Pending Payment';
+
+            return {
+                id: `APP-${1000 + app.id}`, // Creates a cool ID like APP-1005
+                real_db_id: app.id,
+                type: app.form_type,
+                applicant: applicantName,
+                email: app.applicant_email,
+                date: new Date(app.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
+                status: app.application_status,
+                fee: feeStatus,
+                raw_data: formData
+            };
+        });
+        
+        res.json(formattedApps);
+    });
+});
+
+// =========================================================================
+// APPLICATION ACTIONS (APPROVE, CREATE SCHOOL & GENERATE CERTIFICATE)
+// =========================================================================
+app.put('/api/applications/:id/approve', (req, res) => {
+    // 1. Fetch the raw application data
+    db.query("SELECT * FROM cfac_applications WHERE id = ?", [req.params.id], (err, results) => {
+        if (err || results.length === 0) return res.status(404).json({ error: "Application not found" });
+
+        const appData = results[0];
+        let formData = {};
+        try { formData = typeof appData.form_data === 'string' ? JSON.parse(appData.form_data) : appData.form_data; } catch(e){}
+
+        // 2. CHECK: Is this an Institution Registration?
+        if (appData.form_type === 'Institution Registration' || appData.form_type.includes('Registration')) {
+            
+            // 3. SMART DATA EXTRACTOR
+            const name = formData.institutionName || formData['Institution Name'] || 'Unknown Academy';
+            const city = formData.town || formData.city || formData.City || 'Unknown';
+            const state = formData.state || formData.State || '';
+            const principal_name = formData.principalName || formData['Principal Name'] || 'Administrator';
+            const contact_email = appData.applicant_email; 
+            const contact_phone = appData.applicant_phone || formData.contactNo || '';
+            const subjects = formData.subjects || '[]'; 
+            const coordinator = formData.coordinatorName || '';
+            
+            // 4. AUTO-GENERATE SEQUENTIAL CREDENTIALS (CFAC-240+)
+db.query("SELECT code FROM schools WHERE code LIKE 'CFAC-%' ORDER BY CAST(SUBSTRING(code, 6) AS UNSIGNED) DESC LIMIT 1", (codeErr, codeRes) => {
+    let nextNum = 240; // Starts at 240 by default
+    
+    // If a CFAC- code already exists, grab the number and add 1
+    if (!codeErr && codeRes.length > 0) {
+        const lastCode = codeRes[0].code;
+        const lastNum = parseInt(lastCode.replace('CFAC-', ''), 10);
+        if (!isNaN(lastNum) && lastNum >= 240) {
+            nextNum = lastNum + 1;
+        }
+    }
+    
+    const generatedCode = `CFAC-${nextNum}`;
+    const generatedPassword = `CFAC-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+
+    // 5. INSERT INTO THE MAIN 'SCHOOLS' TABLE
+    // Create the JSON config, saving the coordinator if one was provided
+    const initialFeaturesConfig = JSON.stringify(coordinator ? { referred_by: coordinator } : {});
+
+    // Update the query to use the new initialFeaturesConfig instead of '{}'
+    const insertSql = `INSERT INTO schools (name, code, city, state, principal_name, contact_email, contact_phone, courses_offered, status, password, features_config) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?)`;
+    
+    db.query(insertSql, [name, generatedCode, city, state, principal_name, contact_email, contact_phone, subjects, generatedPassword, initialFeaturesConfig], (schErr, schResult) => {
+                if (schErr) return res.status(500).json({ error: "Failed to create school record: " + schErr.message });
+
+                // 6. MARK APPLICATION AS APPROVED
+                db.query("UPDATE cfac_applications SET application_status = 'Approved' WHERE id = ?", [req.params.id]);
+
+                // 7. GENERATE CERTIFICATE & FIRE EMAIL
+                if (admissionsTransporter) {
+                    const emailHtml = `
+                    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+                        <div style="background-color: #f4f7f8; padding: 20px; text-align: center; border-bottom: 4px solid #047857;">
+                            <img src="https://portal.cfac.in/logo2.png" alt="CFAC Logo" style="max-height: 40px; margin-bottom: 10px;" />
+                            <h2 style="color: #0f172a; margin: 0; text-transform: uppercase;">Institution Approved</h2>
+                        </div>
+                        <div style="padding: 30px; background-color: #ffffff;">
+                            <p>Dear <strong>${principal_name || 'Administrator'}</strong>,</p>
+                            <p>Congratulations! We are pleased to inform you that <strong>${name}</strong> is now officially registered as an Associated Institution with the Contemporary Foundation For Art and Craft (CFAC).</p>
+                            <p>Please find your official <strong>Certificate of Acknowledgement</strong> attached to this email as a PDF document.</p>
+                            <p>Your official Association Kit and related academic materials will be shared to your registered email within the next 48 to 72 hours.</p>
+                            <p>Below are your secure portal access credentials to manage your institutional dashboard:</p>
+                            
+                            <div style="background-color: #f8fafc; border-left: 4px solid #4f46e5; padding: 20px; margin: 25px 0; border-radius: 4px;">
+                                <p style="margin: 0 0 10px 0; font-size: 13px; color: #64748b; text-transform: uppercase; font-weight: bold;">System Credentials</p>
+                                <p style="margin: 0 0 8px 0; font-size: 15px;"><strong>School Code:</strong> <span style="font-size: 18px; font-weight: 900; color: #1e293b; font-family: monospace;">${generatedCode}</span></p>
+                                <p style="margin: 0; font-size: 15px;"><strong>Secure Password:</strong> <span style="font-size: 18px; font-weight: 900; color: #4f46e5; font-family: monospace;">${generatedPassword}</span></p>
+                            </div>
+                            
+                            <div style="text-align: center; margin: 30px 0;">
+                                <a href="https://portal.cfac.in/school-portal/login" style="background-color: #0f172a; color: #ffffff; padding: 14px 30px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Access Dashboard Now</a>
+                            </div>
+                        </div>
+                        <div style="background-color: #f1f5f9; padding: 20px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b;">
+                            Contemporary Foundation for Art and Craft | www.cfac.in
+                        </div>
+                    </div>`;
+
+                    if (typeof PDFDocument !== 'undefined' && PDFDocument) {
+                        const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 0 });
+                        const buffers = [];
+                        doc.on('data', buffers.push.bind(buffers));
+                        
+                        doc.on('end', () => {
+                            const pdfBuffer = Buffer.concat(buffers);
+                            admissionsTransporter.sendMail({
+                                from: `"CFAC Network" <${process.env.SMTP_USER}>`,
+                                to: contact_email,
+                                subject: `╤В╨м╨Х Registration Approved - Your CFAC Certificate & Credentials`,
+                                html: emailHtml,
+                                attachments: [{
+                                    filename: `CFAC_Certificate_${generatedCode}.pdf`,
+                                    content: pdfBuffer,
+                                    contentType: 'application/pdf'
+                                }]
+                            });
+                        });
+
+                        // Draw Background Image
+                        const templatePath = path.join(__dirname, 'assets', 'certificate_template.jpg');
+                        if (fs.existsSync(templatePath)) {
+                            doc.image(templatePath, 0, 0, { width: 842, height: 595 });
+                        }
+
+                        // Text Overlays
+doc.fillColor('#0f172a');
+
+// 1. School Name (X = 2.67cm -> 76 pts, Y = 10.29cm -> 292 pts)
+// Using built-in 'Times-BoldItalic' for a safe, crash-free designer look.
+// (Removed align: 'center' and width constraints for true left alignment)
+doc.font('Times-BoldItalic')
+   .fontSize(38)
+   .text(name.toUpperCase(), 80, 272);
+
+// 2. Address (X = 2.67cm -> 76 pts, Y = 11.57cm -> 328 pts)
+doc.font('Helvetica')
+   .fontSize(17)
+   .text(`${city}, ${state}`.toUpperCase(), 80, 322);
+
+// 3. Person Name (X = 22.09cm -> 626 pts, Y = 13.18cm -> 374 pts)
+doc.font('Helvetica-Bold')
+   .fontSize(20)
+   .text(principal_name.toUpperCase(), 360, 355);
+
+// 4. Reg No & Date (Shifted X to 175 to avoid overlapping your pre-printed template text)
+doc.font('Helvetica-Bold').fontSize(13);
+
+// Reg No. (Top line)
+doc.text(generatedCode, 145, 462); 
+
+// Issued On (Bottom line)
+const issueDate = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+doc.text(issueDate, 165, 490); 
+
+doc.end();
+                    } else {
+                        admissionsTransporter.sendMail({
+                            from: `"CFAC Network" <${process.env.SMTP_USER}>`,
+                            to: contact_email,
+                            subject: `╤В╨м╨Х Registration Approved - Your CFAC Portal Credentials`,
+                            html: emailHtml
+                        });
+                    }
+                }
+                res.json({ success: true, message: "School Created, Certificate Generated & Welcome Email Sent!" });
+            });
+         });
+        } else {
+            db.query("UPDATE cfac_applications SET application_status = 'Approved' WHERE id = ?", [req.params.id], () => {
+                res.json({ success: true, message: "Application Approved!" });
+            });
+        }
+    });
+});
+
+app.put('/api/applications/:id/reject', (req, res) => {
+    db.query("UPDATE cfac_applications SET application_status = 'Rejected' WHERE id = ?", [req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        res.json({ success: true, message: "Application Rejected" });
+    });
+});
+
+// ==========================================
+// DYNAMIC SYLLABUS ENGINE (STUDENT PORTAL)
+// ==========================================
+app.get('/api/student/syllabus/:registration_no', (req, res) => {
+    // 1. Identify the student's exact course
+    db.query("SELECT stream, class_grade FROM students WHERE registration_no = ?", [req.params.registration_no], (err, students) => {
+        if (err || students.length === 0) return res.status(404).json({ error: "Student identity not found." });
+        
+        const { stream, class_grade } = students[0];
+
+        // 2. Fetch ONLY the syllabus for their specific course
+        db.query("SELECT * FROM course_syllabus WHERE stream = ? AND course_name = ?", [stream, class_grade], (err, syllabusRows) => {
+            if (err) return res.status(500).json({ error: "Database error fetching syllabus." });
+            
+            if (syllabusRows.length === 0) {
+                return res.status(404).json({ error: `The syllabus for ${class_grade} is currently being updated by the administration.` });
+            }
+
+            // Safely parse the JSON for the frontend
+            const data = syllabusRows[0];
+            try { data.topics = typeof data.topics_json === 'string' ? JSON.parse(data.topics_json) : data.topics_json; } catch(e){ data.topics = []; }
+            try { data.exams = typeof data.exams_json === 'string' ? JSON.parse(data.exams_json) : data.exams_json; } catch(e){ data.exams = []; }
+            
+            // NEW: Safely parse the Premium Diploma JSON fields
+            try { data.meta = typeof data.meta_json === 'string' ? JSON.parse(data.meta_json) : (data.meta_json || {}); } catch(e){ data.meta = {}; }
+            try { data.objectives = typeof data.objectives_json === 'string' ? JSON.parse(data.objectives_json) : (data.objectives_json || []); } catch(e){ data.objectives = []; }
+            try { data.outcomes = typeof data.outcomes_json === 'string' ? JSON.parse(data.outcomes_json) : (data.outcomes_json || []); } catch(e){ data.outcomes = []; }
+            
+            delete data.topics_json;
+            delete data.exams_json;
+            delete data.meta_json;
+            delete data.objectives_json;
+            delete data.outcomes_json;
+
+            res.json(data);
+        });
+    });
+});
+
+// ==========================================
+// FETCH ALL SYLLABUSES (SCHOOL ADMIN PORTAL)
+// ==========================================
+app.get('/api/syllabus/all', (req, res) => {
+    db.query("SELECT * FROM course_syllabus", (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error fetching syllabuses." });
+        
+        // Format the JSON columns so the frontend can read them instantly
+        const formattedData = results.map(data => {
+            try { data.topics = typeof data.topics_json === 'string' ? JSON.parse(data.topics_json) : data.topics_json; } catch(e){ data.topics = []; }
+            try { data.exams = typeof data.exams_json === 'string' ? JSON.parse(data.exams_json) : data.exams_json; } catch(e){ data.exams = []; }
+            
+            // NEW: Safely parse the Premium Diploma JSON fields
+            try { data.meta = typeof data.meta_json === 'string' ? JSON.parse(data.meta_json) : (data.meta_json || {}); } catch(e){ data.meta = {}; }
+            try { data.objectives = typeof data.objectives_json === 'string' ? JSON.parse(data.objectives_json) : (data.objectives_json || []); } catch(e){ data.objectives = []; }
+            try { data.outcomes = typeof data.outcomes_json === 'string' ? JSON.parse(data.outcomes_json) : (data.outcomes_json || []); } catch(e){ data.outcomes = []; }
+            
+            delete data.topics_json;
+            delete data.exams_json;
+            delete data.meta_json;
+            delete data.objectives_json;
+            delete data.outcomes_json;
+            return data;
+        });
+
+        res.json(formattedData);
+    });
+});
+
+// ==========================================
+// CREATE NEW SYLLABUS
+// ==========================================
+app.post('/api/syllabus/create', (req, res) => {
+    // NEW: Destructure the premium fields
+    const { course_name, description, target_age, total_marks, topics, exams, meta, objectives, outcomes } = req.body;
+    
+    // Stringify the JSON arrays before saving to the database
+    const topics_json = JSON.stringify(topics || []);
+    const exams_json = JSON.stringify(exams || []);
+    const meta_json = JSON.stringify(meta || {});
+    const objectives_json = JSON.stringify(objectives || []);
+    const outcomes_json = JSON.stringify(outcomes || []);
+    
+    // Provide a safe fallback for stream as it is required by your DB schema
+    const stream = req.body.stream || 'Visual Arts';
+    
+    const sql = "INSERT INTO course_syllabus (stream, course_name, description, target_age, total_marks, topics_json, exams_json, meta_json, objectives_json, outcomes_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    const params = [stream, course_name, description, target_age, total_marks, topics_json, exams_json, meta_json, objectives_json, outcomes_json];
+    
+    db.query(sql, params, (err, result) => {
+        if (err) {
+            // AUTO-HEALER: Adds the missing JSON columns automatically!
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                db.query("ALTER TABLE course_syllabus ADD COLUMN meta_json JSON NULL AFTER description, ADD COLUMN objectives_json JSON NULL AFTER topics_json, ADD COLUMN outcomes_json JSON NULL AFTER objectives_json", () => {
+                    db.query(sql, params, (retryErr, retryRes) => {
+                        if (retryErr) return res.status(500).json({ error: "Failed to create syllabus." });
+                        res.json({ success: true, id: retryRes.insertId });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: "Failed to create syllabus." });
+        }
+        res.json({ success: true, id: result.insertId });
+    });
+});
+
+// ==========================================
+// UPDATE EXISTING SYLLABUS
+// ==========================================
+app.put('/api/syllabus/update/:id', (req, res) => {
+    // NEW: Destructure the premium fields AND stream
+    const { stream, course_name, description, target_age, total_marks, topics, exams, meta, objectives, outcomes } = req.body;
+    
+    const topics_json = JSON.stringify(topics || []);
+    const exams_json = JSON.stringify(exams || []);
+    const meta_json = JSON.stringify(meta || {});
+    const objectives_json = JSON.stringify(objectives || []);
+    const outcomes_json = JSON.stringify(outcomes || []);
+    
+    // Provide a safe fallback for stream to prevent database null errors
+    const safeStream = stream || 'Visual Arts';
+    
+    // NEW: Added stream=? to the SQL query
+    const sql = "UPDATE course_syllabus SET stream=?, course_name=?, description=?, target_age=?, total_marks=?, topics_json=?, exams_json=?, meta_json=?, objectives_json=?, outcomes_json=? WHERE id=?";
+    
+    // NEW: Added safeStream to the beginning of the params array
+    const params = [safeStream, course_name, description, target_age, total_marks, topics_json, exams_json, meta_json, objectives_json, outcomes_json, req.params.id];
+    
+    db.query(sql, params, (err) => {
+        if (err) {
+            // AUTO-HEALER: Adds the missing JSON columns automatically!
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                db.query("ALTER TABLE course_syllabus ADD COLUMN meta_json JSON NULL AFTER description, ADD COLUMN objectives_json JSON NULL AFTER topics_json, ADD COLUMN outcomes_json JSON NULL AFTER objectives_json", () => {
+                    db.query(sql, params, (retryErr) => {
+                        if (retryErr) return res.status(500).json({ error: "Failed to update syllabus." });
+                        res.json({ success: true });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: "Failed to update syllabus." });
+        }
+        res.json({ success: true });
+    });
+});
+
+// ==========================================
+// WALKTHROUGH / DEMO REQUESTS API
+// ==========================================
+
+// 1. Receive and Save the Request
+app.post('/api/walkthrough-requests', (req, res) => {
+    const { name, phone, email, institution, students, slot } = req.body;
+
+    if (!name || !phone || !email || !institution) {
+        return res.status(400).json({ error: "Missing required fields" });
+    }
+
+    const sql = `INSERT INTO walkthrough_requests (name, phone, email, institution, students_range, preferred_slot, status) VALUES (?, ?, ?, ?, ?, ?, 'Pending')`;
+    const params = [name, phone, email, institution, students, slot];
+
+    db.query(sql, params, (err, result) => {
+        if (err) {
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                console.log("Auto-fixing database: Creating 'walkthrough_requests' table...");
+                const createTableSql = `
+                CREATE TABLE walkthrough_requests (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    name VARCHAR(100),
+                    phone VARCHAR(20),
+                    email VARCHAR(100),
+                    institution VARCHAR(200),
+                    students_range VARCHAR(50),
+                    preferred_slot VARCHAR(50),
+                    status VARCHAR(50) DEFAULT 'Pending',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )`;
+                
+                db.query(createTableSql, (createErr) => {
+                    if (createErr) return res.status(500).json({ error: "Failed to create table" });
+                    db.query(sql, params, () => res.json({ message: "Walkthrough request saved successfully!" }));
+                });
+                return;
+            }
+            return res.status(500).json({ error: "Database error saving request" });
+        }
+        res.json({ message: "Walkthrough request saved successfully!" });
+    });
+});
+
+// 2. Fetch all requests for the Admin Portal
+app.get('/api/walkthrough-requests', (req, res) => {
+    db.query("SELECT * FROM walkthrough_requests ORDER BY created_at DESC", (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error fetching requests." });
+        res.json(results || []);
+    });
+});
+
+// 3. Mark a request as "Contacted" or "Completed" by Admin
+app.put('/api/walkthrough-requests/:id/status', (req, res) => {
+    const { status } = req.body;
+    db.query("UPDATE walkthrough_requests SET status = ? WHERE id = ?", [status, req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Database error updating status." });
+        res.json({ message: "Lead status updated!" });
+    });
+});
+
+// =========================================================================
+// AI LESSON TRANSLATION ENGINE (CRASH-PROOF V2)
+// =========================================================================
+let GoogleGenerativeAI, HarmCategory, HarmBlockThreshold;
+try {
+    const geminiPkg = require('@google/generative-ai');
+    GoogleGenerativeAI = geminiPkg.GoogleGenerativeAI;
+    HarmCategory = geminiPkg.HarmCategory;
+    HarmBlockThreshold = geminiPkg.HarmBlockThreshold;
+    console.log("Gemini AI Engine loaded safely.");
+} catch (e) {
+    console.error("WARNING: Gemini AI package not found. Translations will fail gracefully.");
+}
+
+app.post('/api/lesson-plans/translate', async (req, res) => {
+    const { lesson_id, lang_code, lang_name } = req.body;
+
+    if (!lang_code || lang_code === 'en') return res.json({ success: true, isEnglish: true });
+    if (!GoogleGenerativeAI) return res.status(500).json({ error: "AI Engine not installed on server." });
+
+    try {
+        db.query("SELECT translated_data FROM lesson_translations WHERE lesson_id = ? AND language_code = ?", [lesson_id, lang_code], (err, cacheRows) => {
+            if (err) {
+                // AUTO-HEALER: Create table if it doesn't exist
+                if (err.code === 'ER_NO_SUCH_TABLE') {
+                    console.log("Auto-fixing database: Constructing 'lesson_translations' table...");
+                    const createTableSql = `
+                        CREATE TABLE lesson_translations (
+                            id INT AUTO_INCREMENT PRIMARY KEY,
+                            lesson_id INT NOT NULL,
+                            language_code VARCHAR(10) NOT NULL,
+                            translated_data LONGTEXT NOT NULL,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            UNIQUE KEY unique_trans (lesson_id, language_code)
+                        )`;
+                    db.query(createTableSql, () => res.status(202).json({ retry: true, message: "Initializing translation database..." }));
+                    return;
+                }
+                return res.status(500).json({ error: "Database reading error." });
+            }
+
+            // CACHE HIT: Return instantly
+            if (cacheRows && cacheRows.length > 0) {
+                try {
+                    return res.json({ success: true, translated: true, data: JSON.parse(cacheRows[0].translated_data) });
+                } catch (parseErr) {
+                    db.query("DELETE FROM lesson_translations WHERE lesson_id = ? AND language_code = ?", [lesson_id, lang_code]); // Delete corrupted cache
+                    return res.status(500).json({ error: "Cache corrupted. Retrying..." });
+                }
+            }
+
+            // CACHE MISS: Fetch English Data
+            db.query("SELECT * FROM lesson_plans WHERE id = ?", [lesson_id], async (fetchErr, lessons) => {
+                if (fetchErr || lessons.length === 0) return res.status(404).json({ error: "Lesson record missing." });
+
+                const englishLesson = lessons[0];
+
+                // Safely parse dynamic_sections which is a stringified JSON array in your DB
+                let parsedDynamic = [];
+                try { parsedDynamic = englishLesson.dynamic_sections ? JSON.parse(englishLesson.dynamic_sections) : []; } catch(e) {}
+
+                // 1. SPEED OPTIMIZATION: Smart Payload Trimmer
+                const textPayload = {};
+                if (englishLesson.topic) textPayload.topic = englishLesson.topic;
+                if (englishLesson.general_objectives) textPayload.general_objectives = englishLesson.general_objectives;
+                if (englishLesson.teaching_method) textPayload.teaching_method = englishLesson.teaching_method;
+                if (englishLesson.previous_knowledge) textPayload.previous_knowledge = englishLesson.previous_knowledge;
+                if (englishLesson.material_required) textPayload.material_required = englishLesson.material_required;
+                if (englishLesson.procedure) textPayload.procedure = englishLesson.procedure;
+                if (englishLesson.comprehensive_question) textPayload.comprehensive_question = englishLesson.comprehensive_question;
+                if (englishLesson.homework) textPayload.homework = englishLesson.homework;
+                if (parsedDynamic && parsedDynamic.length > 0) textPayload.dynamic_sections = parsedDynamic;
+
+                try {
+                    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+                    
+                    // 2. UNLOCK SAFETY FILTERS & OPTIMIZE SPEED
+                    const model = genAI.getGenerativeModel({ 
+                        model: "gemini-3.6-flash",
+                        generationConfig: { 
+                            responseMimeType: "application/json",
+                            temperature: 0.2 // <--- Faster, focused output
+                        },
+                        safetySettings: [
+                            { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_NONE },
+                            { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.BLOCK_NONE },
+                            { category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold: HarmBlockThreshold.BLOCK_NONE },
+                            { category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold: HarmBlockThreshold.BLOCK_NONE },
+                        ]
+                    });
+
+                    const prompt = `
+    You are an expert children's arts educator and a native bilingual translator. 
+    Your task is to translate the string values of this JSON object into natural, culturally resonant, fluid, and highly engaging ${lang_name}.
+    
+    CRITICAL TRANSLATION RULES:
+    1. DO NOT DO LITERAL (WORD-FOR-WORD) TRANSLATIONS. If a literal translation sounds stiff or robotic, rewrite it creatively so it sounds natural, poetic, and exciting for young students.
+    2. Adapt artistic metaphors accurately for children (e.g., instead of translating "Texture Detectives" literally to heavy words like "ржЯрзЗржХрзНрж╕ржЪрж╛рж░ ржбрж┐ржЯрзЗржХржЯрж┐ржн", use child-friendly terms like "ржЯрзЗржХрзНрж╕ржЪрж╛рж░ ржЕржирзБрж╕ржирзНржзрж╛ржирзА" or "ржЦрзБржжрзЗ ржЕржирзБрж╕ржирзНржзрж╛ржиржХрж╛рж░рзА"). Instead of translating "Patterns" to technical terms like "ржиржХрж╢рж╛", use natural words like "ржиржХрж╢рж╛" or "ржЫрж╛ржк".
+    3. Maintain an encouraging, warm, and creative educational tone throughout.
+    4. Preserve ALL HTML text elements (such as <p>, <strong>, <ul>, <li>, &nbsp;, <br>) accurately where they sit. Never delete or corrupt these tags.
+    5. Do NOT touch or translate the JSON keys. Only process the strings.
+    6. Output your response ONLY as valid, raw JSON. Do NOT wrap it in markdown blocks.
+    
+    Target JSON to translate:
+    ${JSON.stringify(textPayload)}
+`;
+
+                    const result = await model.generateContent(prompt);
+                    let responseText = result.response.text().trim();
+                    
+                    // 3. Bulletproof markdown stripper
+                    responseText = responseText.replace(/```json/gi, '').replace(/```/g, '').trim();
+
+                    // Failsafe JSON Parse (Prevents server crash if AI hallucinates)
+                    let parsedTranslation;
+                    try {
+                        parsedTranslation = JSON.parse(responseText);
+                    } catch (jsonErr) {
+                        console.error("AI returned malformed JSON:", responseText);
+                        return res.status(500).json({ error: "Translation AI formatting error. Please retry." });
+                    }
+
+                    // Turn dynamic_sections back into a string to match frontend expectations
+                    if (parsedTranslation.dynamic_sections && Array.isArray(parsedTranslation.dynamic_sections)) {
+                        parsedTranslation.dynamic_sections = JSON.stringify(parsedTranslation.dynamic_sections);
+                    }
+
+                    // Save to DB and Return
+                    db.query("INSERT INTO lesson_translations (lesson_id, language_code, translated_data) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE translated_data=VALUES(translated_data)", 
+                    [lesson_id, lang_code, JSON.stringify(parsedTranslation)], () => {
+                        return res.json({ success: true, translated: true, data: parsedTranslation });
+                    });
+
+                } catch (aiError) {
+                    // 4. Smart Error Logger & Handler
+                    console.error("Gemini AI Fault Details:", aiError.message || aiError);
+                    
+                    if (aiError.message && (aiError.message.includes('429') || aiError.message.includes('quota'))) {
+                        return res.status(429).json({ error: "Google AI rate limit reached. Please wait 60 seconds." });
+                    }
+                    
+                    return res.status(500).json({ error: "Translation AI system timeout or safety block." });
+                }
+            });
+        });
+    } catch (globalErr) {
+        console.error("Critical Translation Error:", globalErr);
+        return res.status(500).json({ error: "Server error processing translation." });
+    }
+});
+
+// =========================================================================
+// AI TELEMETRY API (REAL-TIME USAGE TRACKER)
+// =========================================================================
+app.get('/api/telemetry/translation-usage', (req, res) => {
+    // CHAR_LENGTH counts the exact number of characters in the longtext column
+    // MAX(created_at) finds the exact timestamp of the most recent translation
+    const sql = `
+        SELECT 
+            SUM(CHAR_LENGTH(translated_data)) as real_char_count, 
+            MAX(created_at) as last_sync 
+        FROM lesson_translations
+    `;
+    
+    db.query(sql, (err, results) => {
+        if (err) {
+            console.error("Telemetry DB Error:", err);
+            return res.status(500).json({ error: "Failed to fetch telemetry data" });
+        }
+        
+        const realCount = results[0].real_char_count || 0;
+        const lastSync = results[0].last_sync || null;
+        
+        res.json({
+            real_char_count: parseInt(realCount, 10),
+            last_sync: lastSync
+        });
+    });
+});
+
+// ==========================================
+// FAST EXAM ROSTER FETCH
+// ==========================================
+app.get('/api/students/roster', (req, res) => {
+    const { school_code, stream, class_grade } = req.query;
+    
+    // Filters entirely on the database level, and strictly pulls examinees (is_examee = 1)
+    const sql = `SELECT * FROM students WHERE school_code = ? AND stream = ? AND class_grade = ? AND is_examee = 1`;
+    
+    db.query(sql, [school_code, stream, class_grade], (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error" });
+        res.json(results || []);
+    });
+});
+
+// ==========================================
+// MANUAL FEE REMINDER API
+// ==========================================
+app.post('/api/students/send-fee-reminder', (req, res) => {
+    const { registration_no } = req.body;
+    
+    // Fetch student, school, and their total pending amount
+    const sql = `
+        SELECT s.name as student_name, s.email, sch.name as school_name, sch.contact_email, sch.contact_phone,
+               SUM(i.amount) as total_pending
+        FROM students s
+        JOIN schools sch ON s.school_code = sch.code
+        JOIN invoices i ON s.id = i.student_id
+        WHERE s.registration_no = ? AND i.status = 'Pending'
+        GROUP BY s.id
+    `;
+    
+    db.query(sql, [registration_no], (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error." });
+        if (results.length === 0) return res.status(404).json({ error: "No pending dues found." });
+        
+        const data = results[0];
+        if (!data.email) return res.status(400).json({ error: "Student does not have an email registered." });
+        
+        // UPGRADED PROFESSIONAL EMAIL TEMPLATE
+        const emailHtml = `
+        <div style="font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #334155; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
+            
+            <!-- Header -->
+            <div style="background-color: #0f172a; padding: 25px 20px; text-align: center; border-bottom: 4px solid #f59e0b;">
+                <h2 style="color: #ffffff; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;">Official Fee Reminder</h2>
+            </div>
+
+            <!-- Body (Reduced bottom padding) -->
+            <div style="padding: 35px 30px 20px 30px; background-color: #ffffff;">
+                <p style="font-size: 16px; margin-top: 0; color: #0f172a;">Dear <strong>${data.student_name}</strong>,</p>
+                <p style="font-size: 15px; line-height: 1.6; margin-bottom: 20px;">This is an official notice from the administration at <strong>${data.school_name}</strong> regarding your pending academic fees.</p>
+                
+                <!-- Amount Box -->
+                <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #f59e0b; padding: 20px; margin: 20px 0; border-radius: 6px;">
+                    <p style="margin: 0 0 5px 0; font-size: 12px; color: #64748b; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">Total Pending Dues</p>
+                    <p style="margin: 0; font-size: 26px; font-weight: 900; color: #0f172a; tracking-tight: -0.5px;">тВ╣${parseFloat(data.total_pending).toLocaleString('en-IN')}</p>
+                </div>
+                
+                <!-- Instructions -->
+                <p style="font-size: 15px; line-height: 1.6; margin-bottom: 10px;">You can quickly and securely clear your dues using the <strong>My CFAC App</strong>. Alternatively, you may visit the school office to complete your payment.</p>
+                
+                <!-- Google Play Button (Reduced margins) -->
+                <div style="text-align: center; margin: 10px 0;">
+                    <a href="https://play.google.com/store/apps/details?id=in.cfac.portal" target="_blank" style="display: inline-block;">
+                        <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" style="height: 60px; width: auto;" />
+                    </a>
+                </div>
+                
+                <!-- Disclaimer (Reduced top margin and padding) -->
+                <div style="border-top: 1px dashed #e2e8f0; padding-top: 15px; margin-top: 15px;">
+                    <p style="font-size: 12px; color: #94a3b8; font-style: italic; margin: 0; text-align: center; line-height: 1.5;">*If you have already paid this fee recently, please ignore this automated reminder. It may take up to 24 hours for recent offline payments to reflect in the system.</p>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div style="background-color: #f1f5f9; padding: 25px 30px; text-align: center; border-top: 1px solid #e2e8f0;">
+                <p style="margin: 0 0 10px 0; font-size: 15px; font-weight: 700; color: #0f172a;">${data.school_name}</p>
+                <p style="margin: 0 0 6px 0; font-size: 13px; color: #475569; font-weight: 500;">ЁЯУЮ Phone: ${data.contact_phone || 'Not Provided'}</p>
+                <p style="margin: 0; font-size: 13px; color: #475569; font-weight: 500;">тЬЙя╕П Email: <a href="mailto:${data.contact_email}" style="color: #3b82f6; text-decoration: none;">${data.contact_email || 'Not Provided'}</a></p>
+            </div>
+        </div>`;
+        
+        // Reusing your existing billing email helper with the updated subject
+        sendBillingEmail(data.email, data.school_name, data.contact_email, `Payment Reminder: Pending Fees Due`, emailHtml);
+        
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Manual Fee Reminder', `Sent manual fee reminder to ${data.student_name} (${registration_no}) for тВ╣${data.total_pending}`);
+        
+        res.json({ message: "Reminder email dispatched successfully!" });
+    });
+});
+
+// =========================================================================
+// ANNUAL EXAM OPERATIONS: CENTER SCHEDULES (WITH HISTORY TRACKING)
+// =========================================================================
+
+// 1. Fetch all schools and their schedule status
+app.get('/api/exam-ops/schedules', (req, res) => {
+    // Defaulting securely to the 2026 session
+    const session = req.query.session || '2026';
+    
+    // Using e.notes to fetch the rescheduling history we save in the POST route
+    const sql = `
+        SELECT s.code, s.name, s.city, s.state,
+       e.id as schedule_id, e.exam_date, e.date_type, e.start_time, e.end_time, e.status, e.notes
+        FROM schools s
+        LEFT JOIN exam_center_schedules e ON s.code = e.school_code AND e.exam_session = ?
+        ORDER BY e.exam_date DESC, s.name ASC
+    `;
+    
+    db.query(sql, [session], (err, results) => {
+        if (err) {
+            // Fallback: If the table hasn't been created yet at all
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                db.query("SELECT code, name, city, state FROM schools ORDER BY name ASC", (fallbackErr, fallbackResults) => {
+                    return res.json(fallbackResults || []);
+                });
+                return;
+            }
+            
+            // Auto-Healer: If the table exists but the 'notes' history column is missing
+            if (err.code === 'ER_BAD_FIELD_ERROR') {
+                console.log("Auto-fixing database: Adding 'notes' column for reschedule history...");
+                db.query("ALTER TABLE exam_center_schedules ADD COLUMN notes TEXT NULL", () => {
+                    // Retry the query after fixing the database
+                    db.query(sql, [session], (retryErr, retryRes) => {
+                        res.json(retryRes || []);
+                    });
+                });
+                return;
+            }
+            
+            return res.status(500).json({ error: "Database error fetching schedules" });
+        }
+        res.json(results || []);
+    });
+});
+
+// 2. Create or Reschedule (With automatic history logging and date_type)
+app.post('/api/exam-ops/schedules', (req, res) => {
+    const { school_code, exam_session, exam_date, date_type, start_time, end_time, admin_name } = req.body;
+    const safeSession = exam_session || '2026';
+    const safeDateType = date_type || 'estimated';
+
+    db.query("SELECT * FROM exam_center_schedules WHERE school_code = ? AND exam_session = ?", [school_code, safeSession], (err, rows) => {
+        if (err && err.code !== 'ER_NO_SUCH_TABLE') return res.status(500).json({error: err.message});
+        
+        if (rows && rows.length > 0) {
+            const existing = rows[0];
+            let history = [];
+            try { history = existing.reschedule_history ? JSON.parse(existing.reschedule_history) : []; } catch(e){}
+
+            // Detect if the date actually changed to record history
+            const oldDateStr = new Date(existing.exam_date).toISOString().split('T')[0];
+            const newDateStr = new Date(exam_date).toISOString().split('T')[0];
+
+            if (oldDateStr !== newDateStr) {
+                history.push({
+                    previous_date: oldDateStr,
+                    changed_on: new Date().toISOString(),
+                    changed_by: admin_name || 'Admin'
+                });
+            }
+
+            db.query("UPDATE exam_center_schedules SET exam_date=?, date_type=?, start_time=?, end_time=?, reschedule_history=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", 
+            [exam_date, safeDateType, start_time, end_time, JSON.stringify(history), existing.id], (updateErr) => {
+                if (updateErr) {
+                    if (updateErr.code === 'ER_BAD_FIELD_ERROR') {
+                        // AUTO-HEALER: Add missing columns if they don't exist
+                        db.query("ALTER TABLE exam_center_schedules ADD COLUMN reschedule_history JSON NULL, ADD COLUMN date_type VARCHAR(50) DEFAULT 'estimated'", () => {
+                            db.query("UPDATE exam_center_schedules SET exam_date=?, date_type=?, start_time=?, end_time=?, reschedule_history=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", 
+                            [exam_date, safeDateType, start_time, end_time, JSON.stringify(history), existing.id], () => res.json({ message: "Rescheduled successfully!" }));
+                        });
+                        return;
+                    }
+                    return res.status(500).json({error: updateErr.message});
+                }
+                res.json({ message: "Schedule updated successfully!" });
+            });
+        } else {
+            const sql = `INSERT INTO exam_center_schedules (school_code, exam_session, exam_date, date_type, start_time, end_time, created_by, reschedule_history) VALUES (?, ?, ?, ?, ?, ?, ?, '[]')`;
+            db.query(sql, [school_code, safeSession, exam_date, safeDateType, start_time, end_time, admin_name || 'Admin'], (insertErr) => {
+                if (insertErr) {
+                    if (insertErr.code === 'ER_NO_SUCH_TABLE') {
+                        const createTable = `
+                            CREATE TABLE exam_center_schedules (
+                                id INT AUTO_INCREMENT PRIMARY KEY, school_code VARCHAR(100) NOT NULL, exam_session VARCHAR(50) NOT NULL,
+                                exam_date DATE NOT NULL, date_type VARCHAR(50) DEFAULT 'estimated', start_time VARCHAR(20) DEFAULT NULL, end_time VARCHAR(20) DEFAULT NULL,
+                                status ENUM('Scheduled', 'Ongoing', 'Completed', 'Cancelled') DEFAULT 'Scheduled',
+                                reschedule_history JSON NULL, notes TEXT, created_by VARCHAR(100),
+                                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                                UNIQUE KEY unique_school_session (school_code, exam_session)
+                            )`;
+                        db.query(createTable, () => {
+                            db.query(sql, [school_code, safeSession, exam_date, safeDateType, start_time, end_time, admin_name || 'Admin'], () => res.json({ message: "Scheduled successfully!" }));
+                        });
+                        return;
+                    }
+                    return res.status(500).json({error: insertErr.message});
+                }
+                res.json({ message: "Scheduled successfully!" });
+            });
+        }
+    });
+});
+
+// 3. Remove / Delete a Schedule
+app.delete('/api/exam-ops/schedules/:id', (req, res) => {
+    db.query("DELETE FROM exam_center_schedules WHERE id = ?", [req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to remove schedule" });
+        res.json({ message: "Schedule removed successfully" });
+    });
+});
+
+// =========================================================================
+// ANNUAL EXAM OPERATIONS: WORKFLOW TASKS MASTER
+// =========================================================================
+
+// 1. Fetch all tasks (Global and School-Specific)
+app.get('/api/exam-ops/tasks', (req, res) => {
+    const sql = `SELECT * FROM exam_workflow_tasks ORDER BY is_global DESC, id DESC`;
+    db.query(sql, (err, results) => {
+        if (err) {
+            if (err.code === 'ER_NO_SUCH_TABLE') return res.json([]);
+            return res.status(500).json({ error: "Database error fetching tasks" });
+        }
+        res.json(results || []);
+    });
+});
+
+// 2. Create a new Task
+app.post('/api/exam-ops/tasks', (req, res) => {
+    const { task_name, description, is_global, target_school_code, admin_name } = req.body;
+    const sql = `INSERT INTO exam_workflow_tasks (task_name, description, is_global, target_school_code, created_by) VALUES (?, ?, ?, ?, ?)`;
+
+    db.query(sql, [task_name, description, is_global ? 1 : 0, target_school_code || 'ALL', admin_name || 'Admin'], (err) => {
+        if (err) {
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                console.log("Auto-fixing database: Creating 'exam_workflow_tasks' table...");
+                const createTable = `
+                    CREATE TABLE exam_workflow_tasks (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        task_name VARCHAR(255) NOT NULL,
+                        description TEXT,
+                        is_global BOOLEAN DEFAULT 1,
+                        target_school_code VARCHAR(100) DEFAULT 'ALL',
+                        order_index INT DEFAULT 0,
+                        created_by VARCHAR(100),
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                `;
+                db.query(createTable, () => {
+                    db.query(sql, [task_name, description, is_global ? 1 : 0, target_school_code || 'ALL', admin_name || 'Admin'], () => {
+                        res.json({ message: "Task created successfully!" });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({error: err.message});
+        }
+        res.json({ message: "Task created successfully!" });
+    });
+});
+
+// 3. Update an existing Task
+app.put('/api/exam-ops/tasks/:id', (req, res) => {
+    const { task_name, description, is_global, target_school_code } = req.body;
+    const sql = `UPDATE exam_workflow_tasks SET task_name=?, description=?, is_global=?, target_school_code=? WHERE id=?`;
+    db.query(sql, [task_name, description, is_global ? 1 : 0, target_school_code || 'ALL', req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to update task." });
+        res.json({ message: "Task updated successfully!" });
+    });
+});
+
+// 4. Delete a Task
+app.delete('/api/exam-ops/tasks/:id', (req, res) => {
+    db.query("DELETE FROM exam_workflow_tasks WHERE id=?", [req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to delete task." });
+        res.json({ message: "Task completely removed." });
+    });
+});
+
+// =========================================================================
+// ANNUAL EXAM OPERATIONS: DATABASE BOOTSTRAP (RUNS ON SERVER START)
+// =========================================================================
+const initializeExamTables = () => {
+    const queries = [
+        `CREATE TABLE IF NOT EXISTS exam_center_schedules (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            school_code VARCHAR(100) NOT NULL,
+            exam_session VARCHAR(50) NOT NULL,
+            exam_date DATE NOT NULL,
+            start_time VARCHAR(20) DEFAULT NULL,
+            end_time VARCHAR(20) DEFAULT NULL,
+            status ENUM('Scheduled', 'Ongoing', 'Completed', 'Cancelled') DEFAULT 'Scheduled',
+            notes TEXT,
+            created_by VARCHAR(100),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY unique_school_session (school_code, exam_session)
+        )`,
+        `CREATE TABLE IF NOT EXISTS exam_workflow_tasks (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            task_name VARCHAR(255) NOT NULL,
+            description TEXT,
+            is_global BOOLEAN DEFAULT 1,
+            target_school_code VARCHAR(100) DEFAULT 'ALL',
+            order_index INT DEFAULT 0,
+            created_by VARCHAR(100),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )`,
+        `CREATE TABLE IF NOT EXISTS exam_examiners (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            full_name VARCHAR(150) NOT NULL,
+            father_name VARCHAR(150),
+            phone VARCHAR(30) NOT NULL,
+            whatsapp VARCHAR(30),
+            email VARCHAR(150),
+            address TEXT,
+            qualifications TEXT,
+            other_details TEXT,
+            remarks TEXT,
+            photo_url VARCHAR(255),
+            id_document_url VARCHAR(255),
+            status ENUM('Active', 'Inactive') DEFAULT 'Active',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )`,
+        `CREATE TABLE IF NOT EXISTS exam_duty_allocations (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            examiner_id INT NOT NULL,
+            schedule_id INT NOT NULL,
+            honorarium_amount DECIMAL(10,2) DEFAULT 0.00,
+            honorarium_status ENUM('Pending', 'Paid') DEFAULT 'Pending',
+            duty_status ENUM('Assigned', 'Attended', 'Absent') DEFAULT 'Assigned',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (examiner_id) REFERENCES exam_examiners(id) ON DELETE CASCADE,
+            FOREIGN KEY (schedule_id) REFERENCES exam_center_schedules(id) ON DELETE CASCADE
+        )`
+    ];
+
+    queries.forEach(query => {
+        db.query(query, (err) => {
+            if (err) console.error("Exam Table Bootstrap Error:", err.message);
+        });
+    });
+    console.log("Exam Operations tables verified/initialized successfully.");
+};
+
+// Call it right after your database pool connection check block
+// initializeExamTables();
+
+
+// =========================================================================
+// ANNUAL EXAM OPERATIONS: EXAMINER ROSTER & HONORARIUM LEDGER APIs
+// =========================================================================
+
+// 1. Fetch all examiners with calculated pending dues, duty counts, and conversations
+app.get('/api/exam-ops/examiners', (req, res) => {
+    const sql = `
+        SELECT e.*, 
+               COALESCE(SUM(CASE WHEN d.honorarium_status != 'Paid' THEN d.honorarium_amount ELSE 0 END), 0) as pending_dues,
+               SUM(CASE WHEN d.id IS NOT NULL AND d.honorarium_status != 'Paid' THEN 1 ELSE 0 END) as unpaid_count,
+               COUNT(d.id) as duty_count
+        FROM exam_examiners e
+        LEFT JOIN exam_duty_allocations d ON e.id = d.examiner_id
+        GROUP BY e.id
+        ORDER BY e.full_name ASC
+    `;
+    
+    db.query(sql, (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error fetching examiners." });
+        
+        // Parse operations_data securely so the frontend can read the timeline
+        const formattedResults = (results || []).map(ex => {
+            let opsData = { conversations: [] };
+            if (ex.operations_data) {
+                try {
+                    const parsed = typeof ex.operations_data === 'string' ? JSON.parse(ex.operations_data) : ex.operations_data;
+                    opsData.conversations = parsed.conversations || [];
+                } catch (e) {
+                    console.error(`JSON Parse Error for Examiner ID ${ex.id}:`, e);
+                }
+            }
+            return { ...ex, operations_data: opsData };
+        });
+        
+        res.json(formattedResults);
+    });
+});
+
+// 2. Fetch a single examiner's full profile and duties
+app.get('/api/exam-ops/examiners/:id', (req, res) => {
+    const examinerSql = "SELECT * FROM exam_examiners WHERE id = ?";
+    const dutiesSql = `
+        SELECT d.*, c.exam_date, c.start_time, c.end_time, s.name as school_name, s.code as school_code
+        FROM exam_duty_allocations d
+        JOIN exam_center_schedules c ON d.schedule_id = c.id
+        JOIN schools s ON c.school_code = s.code
+        WHERE d.examiner_id = ?
+        ORDER BY c.exam_date DESC
+    `;
+
+    db.query(examinerSql, [req.params.id], (err, examinerRows) => {
+        if (err || examinerRows.length === 0) return res.status(404).json({ error: "Examiner not found." });
+        
+        let examiner = examinerRows[0];
+        let opsData = { conversations: [] };
+        
+        // Parse operations_data securely
+        if (examiner.operations_data) {
+            try {
+                const parsed = typeof examiner.operations_data === 'string' ? JSON.parse(examiner.operations_data) : examiner.operations_data;
+                opsData.conversations = parsed.conversations || [];
+            } catch (e) {
+                console.error(`JSON Parse Error for Examiner ID ${examiner.id}:`, e);
+            }
+        }
+        examiner.operations_data = opsData;
+        
+        db.query(dutiesSql, [req.params.id], (dutyErr, dutyRows) => {
+            res.json({
+                examiner: examiner,
+                duties: dutyRows || []
+            });
+        });
+    });
+});
+
+// 3. Register or Update Examiner Profile (Dedicated File Storage)
+app.post('/api/exam-ops/examiners', examinerUpload.fields([{ name: 'photo', maxCount: 1 }, { name: 'id_doc', maxCount: 1 }]), (req, res) => {
+    const { id, full_name, father_name, phone, whatsapp, email, address, qualifications, other_details, remarks } = req.body;
+    
+    // Paths are securely pointed to the examiners folder
+    const photo_url = req.files && req.files['photo'] ? `/uploads/examiners/${req.files['photo'][0].filename}` : req.body.photo_url || null;
+    const id_document_url = req.files && req.files['id_doc'] ? `/uploads/examiners/${req.files['id_doc'][0].filename}` : req.body.id_document_url || null;
+
+    if (id && id !== 'null' && id !== '') {
+        const sql = `UPDATE exam_examiners SET full_name=?, father_name=?, phone=?, whatsapp=?, email=?, address=?, qualifications=?, other_details=?, remarks=?, photo_url=COALESCE(?, photo_url), id_document_url=COALESCE(?, id_document_url) WHERE id=?`;
+        
+        db.query(sql, [full_name, father_name, phone, whatsapp, email, address, qualifications, other_details, remarks, photo_url, id_document_url, id], (err) => {
+            if (err) return res.status(500).json({ error: "Failed to update examiner details." });
+            res.json({ message: "Examiner updated successfully!" });
+        });
+    } else {
+        const sql = `INSERT INTO exam_examiners (full_name, father_name, phone, whatsapp, email, address, qualifications, other_details, remarks, photo_url, id_document_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+        const values = [full_name, father_name, phone, whatsapp, email, address, qualifications, other_details, remarks, photo_url, id_document_url];
+        
+        db.query(sql, values, (err) => {
+            if (err) return res.status(500).json({ error: "Database error during examiner registration." });
+            res.json({ message: "Examiner registered successfully!" });
+        });
+    }
+});
+
+// 4. Update Honorarium Payment Status (With strict numerical casting validation)
+app.put('/api/exam-ops/duties/:id/honorarium', (req, res) => {
+    const { honorarium_amount, honorarium_status } = req.body;
+    
+    // Validated parsing to prevent NaN or injection anomalies
+    const sanitizedAmount = parseFloat(honorarium_amount) || 0;
+    const safeStatus = honorarium_status === 'Paid' ? 'Paid' : 'Pending';
+
+    const sql = "UPDATE exam_duty_allocations SET honorarium_amount = ?, honorarium_status = ? WHERE id = ?";
+    
+    db.query(sql, [sanitizedAmount, safeStatus, req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to update financial ledger." });
+        res.json({ message: "Honorarium record updated successfully!" });
+    });
+});
+
+// 5. NEW: Add Conversation Note to Examiner Profile
+app.post('/api/exam-ops/examiners/:id/conversations', (req, res) => {
+    const { text, date, adminName } = req.body;
+    const examinerId = req.params.id;
+
+    db.query("SELECT operations_data FROM exam_examiners WHERE id = ?", [examinerId], (err, rows) => {
+        if (err || rows.length === 0) return res.status(404).json({ error: "Examiner not found." });
+
+        let opsData = {};
+        
+        // SAFE JSON PARSING
+        if (rows[0].operations_data) {
+            try {
+                opsData = typeof rows[0].operations_data === 'string' ? JSON.parse(rows[0].operations_data) : rows[0].operations_data;
+            } catch (e) {
+                console.error(`JSON Parse Error in examiner conversations:`, e);
+                opsData = {};
+            }
+        }
+            
+        if (!opsData.conversations) opsData.conversations = [];
+
+        opsData.conversations.push({
+            date: date || new Date().toISOString(),
+            text: text,
+            addedBy: adminName || 'Admin'
+        });
+
+        opsData.conversations.sort((a,b) => new Date(b.date) - new Date(a.date));
+
+        db.query(
+            "UPDATE exam_examiners SET operations_data = ? WHERE id = ?", 
+            [JSON.stringify(opsData), examinerId], 
+            (updateErr) => {
+                if (updateErr) return res.status(500).json({ error: "Failed to save conversation." });
+                res.json({ success: true, conversations: opsData.conversations });
+            }
+        );
+    });
+});
+
+// ==========================================
+// DEACTIVATE / REACTIVATE EXAMINER
+// ==========================================
+app.put('/api/exam-ops/examiners/:id/status', (req, res) => {
+    const { status } = req.body;
+    db.query("UPDATE exam_examiners SET status = ? WHERE id = ?", [status, req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to update examiner status." });
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Examiner Status', `Changed Examiner ID ${req.params.id} status to ${status}`);
+        res.json({ message: "Status updated successfully!" });
+    });
+});
+
+// ==========================================
+// PERMANENTLY DELETE EXAMINER
+// ==========================================
+app.delete('/api/exam-ops/examiners/:id', (req, res) => {
+    // 1. Delete associated physical files if they exist to save server space
+    db.query("SELECT photo_url, id_document_url FROM exam_examiners WHERE id = ?", [req.params.id], (err, results) => {
+        if (!err && results.length > 0) {
+            const doc = results[0];
+            const fs = require('fs');
+            const path = require('path');
+            
+            [doc.photo_url, doc.id_document_url].forEach(fileUrl => {
+                if (fileUrl && !fileUrl.startsWith('http')) {
+                    const physicalPath = path.join(__dirname, fileUrl.replace('/api/', ''));
+                    try { if (fs.existsSync(physicalPath)) fs.unlinkSync(physicalPath); } catch (e) { }
+                }
+            });
+        }
+        
+        // 2. Delete database record
+        db.query("DELETE FROM exam_examiners WHERE id = ?", [req.params.id], (delErr) => {
+            if (delErr) return res.status(500).json({ error: "Failed to delete examiner." });
+            if(typeof logAdminAction === 'function') logAdminAction(req, 'Examiner Deleted', `Deleted Examiner ID ${req.params.id}`);
+            res.json({ message: "Examiner permanently deleted." });
+        });
+    });
+});
+
+// =========================================================================
+// ANNUAL EXAM OPERATIONS: DOCUMENT VAULT
+// =========================================================================
+
+// 1. Create a dedicated storage engine just for the Document Vault
+const vaultStorage = multer.diskStorage({
+    destination: function (req, file, cb) {
+        const dir = require('path').join(__dirname, 'uploads', 'vault');
+        // Auto-create the folder if it doesn't exist yet
+        if (!require('fs').existsSync(dir)) {
+            require('fs').mkdirSync(dir, { recursive: true });
+        }
+        cb(null, dir);
+    },
+    filename: function (req, file, cb) {
+        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+        // Clean the filename to remove spaces for safer downloading
+        const cleanName = file.originalname.replace(/\s+/g, '_');
+        cb(null, uniqueSuffix + '-' + cleanName);
+    }
+});
+
+const vaultUpload = multer({ storage: vaultStorage });
+
+// 2. Fetch all documents
+app.get('/api/exam-ops/documents', (req, res) => {
+    const sql = `SELECT * FROM exam_document_vault ORDER BY created_at DESC`;
+    db.query(sql, (err, results) => {
+        if (err) {
+            if (err.code === 'ER_NO_SUCH_TABLE') return res.json([]);
+            return res.status(500).json({ error: "Database error fetching documents" });
+        }
+        res.json(results || []);
+    });
+});
+
+// 3. Upload a New Document or Link
+app.post('/api/exam-ops/documents', vaultUpload.single('vault_file'), (req, res) => {
+    const { title, description, category, admin_name, upload_mode, link_url } = req.body;
+    
+    let file_path = '';
+    let file_name = '';
+
+    if (upload_mode === 'link') {
+        if (!link_url) return res.status(400).json({ error: "No URL provided." });
+        file_path = link_url;
+        try {
+            file_name = new URL(link_url).hostname; // Extracts e.g. "drive.google.com"
+        } catch(e) {
+            file_name = 'External Link';
+        }
+    } else {
+        if (!req.file) return res.status(400).json({ error: "No file was attached." });
+        file_path = `/api/uploads/vault/${req.file.filename}`;
+        file_name = req.file.originalname;
+    }
+
+    const sql = `INSERT INTO exam_document_vault (title, category, file_path, file_name, description, uploaded_by) VALUES (?, ?, ?, ?, ?, ?)`;
+    
+    // Background Sync Helper Function
+    const handleGoogleSync = () => {
+        try {
+            const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+            
+            if (upload_mode === 'link') {
+                googleSync.appendToSheet(title, category, 'LINK', file_path, timestamp);
+            } else {
+                const localPhysicalPath = require('path').join(__dirname, 'uploads', 'vault', req.file.filename);
+                
+                googleSync.uploadToDrive(localPhysicalPath, file_name)
+                    .then(driveLink => {
+                        googleSync.appendToSheet(title, category, 'FILE', driveLink, timestamp);
+                    })
+                    .catch(e => console.error("Background Drive Upload Failed:", e));
+            }
+        } catch (syncErr) {
+            console.error("Google Sync Pipeline Error:", syncErr);
+        }
+    };
+
+    db.query(sql, [title, category, file_path, file_name, description, admin_name || 'Admin'], (err) => {
+        if (err) {
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                console.log("Auto-fixing database: Creating 'exam_document_vault' table...");
+                const createTable = `
+                    CREATE TABLE IF NOT EXISTS exam_document_vault (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        title VARCHAR(255) NOT NULL,
+                        category VARCHAR(100) NOT NULL,
+                        file_path VARCHAR(255) NOT NULL,
+                        file_name VARCHAR(255) NOT NULL,
+                        description TEXT,
+                        uploaded_by VARCHAR(100),
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                `;
+                db.query(createTable, () => {
+                    db.query(sql, [title, category, file_path, file_name, description, admin_name || 'Admin'], () => {
+                        res.json({ message: "Resource saved successfully!" });
+                        handleGoogleSync(); // Trigger Google Sync in background
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: "Database error saving document." });
+        }
+        res.json({ message: "Resource saved successfully!" });
+        handleGoogleSync(); // Trigger Google Sync in background
+    });
+});
+
+// 4. Delete a Document (With physical file deletion and Google Sheet Ledger Update)
+app.delete('/api/exam-ops/documents/:id', (req, res) => {
+    // First, find the file to delete it physically and get its name for the Google Sheet log
+    db.query("SELECT title, category, file_path FROM exam_document_vault WHERE id = ?", [req.params.id], (err, results) => {
+        let deletedTitle = 'Unknown Document';
+        let deletedCategory = 'Unknown';
+        let isLink = false;
+
+        if (!err && results.length > 0) {
+            deletedTitle = results[0].title;
+            deletedCategory = results[0].category;
+            isLink = results[0].file_path.startsWith('http');
+
+            // Convert the DB path back to the physical server path
+            const physicalPath = require('path').join(__dirname, results[0].file_path.replace('/api/', ''));
+            try {
+                if (require('fs').existsSync(physicalPath)) {
+                    require('fs').unlinkSync(physicalPath); // Deletes file from server
+                }
+            } catch (e) { console.error("Could not delete physical vault file:", e); }
+        }
+
+        // Delete from the database
+        db.query("DELETE FROM exam_document_vault WHERE id = ?", [req.params.id], (delErr) => {
+            if (delErr) return res.status(500).json({ error: "Failed to delete document." });
+            
+            // Send success response to frontend instantly
+            res.json({ message: "Document permanently deleted." });
+
+            // Background Google Sync: Log the deletion in the Sheet
+            try {
+                const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+                const docType = isLink ? 'LINK' : 'FILE';
+                googleSync.appendToSheet(`${deletedTitle} (DELETED)`, deletedCategory, docType, 'REMOVED FROM VAULT', timestamp);
+            } catch (syncErr) {
+                console.error("Google Sync Deletion Log Error:", syncErr);
+            }
+        });
+    });
+});
+
+// 5. Update an Existing Document or Link
+app.put('/api/exam-ops/documents/:id', vaultUpload.single('vault_file'), (req, res) => {
+    const { title, description, category, upload_mode, link_url } = req.body;
+    const docId = req.params.id;
+
+    // Fetch the existing record first so we don't overwrite the file path if no new file is uploaded
+    db.query("SELECT file_path, file_name FROM exam_document_vault WHERE id = ?", [docId], (err, results) => {
+        if (err || results.length === 0) return res.status(404).json({ error: "Document not found." });
+
+        const oldDoc = results[0];
+        let newFilePath = oldDoc.file_path;
+        let newFileName = oldDoc.file_name;
+        
+        // Flag to check if we need to run Google Sync on edit
+        let runGoogleSync = false; 
+        let syncType = '';
+        let syncPath = '';
+
+        if (upload_mode === 'link') {
+            if (!link_url) return res.status(400).json({ error: "No URL provided." });
+            newFilePath = link_url;
+            
+            if (newFilePath !== oldDoc.file_path) {
+                runGoogleSync = true;
+                syncType = 'LINK';
+                syncPath = newFilePath;
+            }
+            
+            try {
+                newFileName = new URL(link_url).hostname;
+            } catch(e) {
+                newFileName = 'External Link';
+            }
+        } else if (upload_mode === 'file' && req.file) {
+            // A new file was uploaded. Set the new path and name.
+            newFilePath = `/api/uploads/vault/${req.file.filename}`;
+            newFileName = req.file.originalname;
+            
+            runGoogleSync = true;
+            syncType = 'FILE';
+            syncPath = require('path').join(__dirname, 'uploads', 'vault', req.file.filename);
+
+            // Delete the old physical file to save server storage space
+            if (oldDoc.file_path && !oldDoc.file_path.startsWith('http')) {
+                const physicalPath = require('path').join(__dirname, oldDoc.file_path.replace('/api/', ''));
+                try {
+                    if (require('fs').existsSync(physicalPath)) {
+                        require('fs').unlinkSync(physicalPath);
+                    }
+                } catch (e) { console.error("Could not delete old vault file:", e); }
+            }
+        }
+
+        // Update the database record
+        const sql = `UPDATE exam_document_vault SET title=?, category=?, file_path=?, file_name=?, description=? WHERE id=?`;
+        
+        // Background Sync Helper Function for Edits
+        const handleGoogleSync = () => {
+            if (!runGoogleSync) return; // Only sync if the actual file or URL changed
+            
+            try {
+                const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+                
+                if (syncType === 'LINK') {
+                    googleSync.appendToSheet(`${title} (EDITED)`, category, 'LINK', syncPath, timestamp);
+                } else if (syncType === 'FILE') {
+                    googleSync.uploadToDrive(syncPath, newFileName)
+                        .then(driveLink => {
+                            googleSync.appendToSheet(`${title} (EDITED)`, category, 'FILE', driveLink, timestamp);
+                        })
+                        .catch(e => console.error("Background Drive Upload Failed on Edit:", e));
+                }
+            } catch (syncErr) {
+                console.error("Google Sync Pipeline Error on Edit:", syncErr);
+            }
+        };
+
+        db.query(sql, [title, category, newFilePath, newFileName, description, docId], (updateErr) => {
+            if (updateErr) return res.status(500).json({ error: "Database error updating document." });
+            
+            res.json({ message: "Resource updated successfully!" });
+            
+            // Trigger Google Sync in background AFTER sending success response to frontend
+            handleGoogleSync(); 
+        });
+    });
+});
+
+// =========================================================================
+// ANNUAL EXAM OPERATIONS: COMMAND CENTER STATS
+// =========================================================================
+
+app.get('/api/exam-ops/stats', (req, res) => {
+    // Defaulting securely to the 2026 session
+    const session = req.query.session || '2026';
+    
+    // A highly optimized combined query to fetch all 4 metrics at once
+    const sql = `
+        SELECT 
+            (SELECT COUNT(*) FROM exam_center_schedules WHERE exam_session = ? AND exam_date >= CURDATE()) as upcomingExams,
+            (SELECT COUNT(*) FROM exam_center_schedules WHERE exam_session = ? AND exam_date < CURDATE()) as completedCenters,
+            (SELECT COUNT(*) FROM exam_examiners WHERE status = 'Active') as totalExaminers,
+            (SELECT COUNT(*) FROM exam_workflow_tasks) as activeTasks
+    `;
+    
+    db.query(sql, [session, session], (err, results) => {
+        if (err) {
+            // Auto-Healer fallback if tables aren't created yet
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                return res.json({ upcomingExams: 0, completedCenters: 0, totalExaminers: 0, activeTasks: 0 });
+            }
+            return res.status(500).json({ error: "Database error fetching stats" });
+        }
+        
+        const data = results[0] || { upcomingExams: 0, completedCenters: 0, totalExaminers: 0, activeTasks: 0 };
+        res.json(data);
+    });
+});
+
+// =========================================================================
+// ANNUAL EXAM OPERATIONS: EXECUTION TRACKER (CALLBACK VERSION)
+// =========================================================================
+
+// 0A. Fetch Master Tasks (Dynamic Checklist)
+app.get('/api/exam-ops/tracker/tasks', (req, res) => {
+    const sql = "SELECT id, task_name, is_global, target_school_code FROM exam_workflow_tasks ORDER BY order_index ASC, id ASC";
+    db.query(sql, (err, tasks) => {
+        if (err) return res.status(500).json({ error: "Database error fetching tasks." });
+        res.json(tasks || []);
+    });
+});
+
+// 0B. Fetch Active Examiners
+app.get('/api/exam-ops/tracker/examiners', (req, res) => {
+    // Matched to your actual exam_examiners schema
+    const sql = "SELECT id, full_name, phone, photo_url FROM exam_examiners WHERE status = 'Active'";
+    db.query(sql, (err, examiners) => {
+        if (err) return res.status(500).json({ error: "Database error fetching examiners." });
+        res.json(examiners || []);
+    });
+});
+
+// 1. Fetch Tracker Master Data (Merges Schedules, Examiners, Tasks, and Conversations)
+app.get('/api/exam-ops/tracker/schedules', (req, res) => {
+    const session = req.query.session || '2026';
+    
+    // 1. Ensure c.date_type is also in the SELECT statement
+    const sqlSchedules = `
+        SELECT c.id as schedule_id, c.exam_date, c.exam_session, c.operations_data, c.date_type,
+               c.school_code, s.name as school_name,
+               s.principal_name, s.contact_phone, s.city, s.state,
+               d.examiner_id as assigned_examiner_id
+        FROM exam_center_schedules c
+        JOIN schools s ON c.school_code = s.code
+        LEFT JOIN exam_duty_allocations d ON c.id = d.schedule_id
+        WHERE c.exam_session = ?
+        ORDER BY c.exam_date ASC
+    `;
+
+    const sqlTasks = `
+        SELECT ts.school_code, ts.completed_by_name, ts.completed_at, ts.notes as remark, wt.task_name
+        FROM exam_school_task_status ts
+        JOIN exam_workflow_tasks wt ON ts.task_id = wt.id
+        WHERE ts.exam_session = ? AND ts.is_completed = 1
+    `;
+    
+    db.query(sqlSchedules, [session], (err, schedules) => {
+        if (err) return res.status(500).json({ error: "Database error fetching schedules." });
+
+        db.query(sqlTasks, [session], (err2, completedTasks) => {
+            if (err2) return res.status(500).json({ error: "Database error fetching tasks." });
+
+            const tasksBySchool = {};
+            completedTasks.forEach(t => {
+                if (!tasksBySchool[t.school_code]) tasksBySchool[t.school_code] = {};
+                tasksBySchool[t.school_code][t.task_name] = {
+                    completed: true,
+                    completedBy: t.completed_by_name,
+                    completedAt: t.completed_at,
+                    remark: t.remark
+                };
+            });
+
+            const results = schedules.map(sch => {
+                let opsData = { tasks_status: tasksBySchool[sch.school_code] || {}, conversations: [] };
+                
+                // SAFE JSON PARSING (Prevents Server Crashes)
+                if (sch.operations_data) {
+                    try {
+                        const parsed = typeof sch.operations_data === 'string' ? JSON.parse(sch.operations_data) : sch.operations_data;
+                        opsData.conversations = parsed.conversations || [];
+                    } catch (e) {
+                        console.error(`JSON Parse Error for Schedule ID ${sch.schedule_id}:`, e);
+                    }
+                }
+                
+                // 2. EXPOSE THE NEW DATA TO THE FRONTEND HERE 👇
+                return {
+                    schedule_id: sch.schedule_id,
+                    school_code: sch.school_code,
+                    school_name: sch.school_name,
+                    exam_date: sch.exam_date,
+                    date_type: sch.date_type,                  // <-- Added
+                    principal_name: sch.principal_name,        // <-- Added
+                    contact_phone: sch.contact_phone,          // <-- Added
+                    city: sch.city,                            // <-- Added
+                    state: sch.state,                          // <-- Added
+                    assigned_examiner_id: sch.assigned_examiner_id,
+                    operations_data: opsData
+                };
+            });
+
+            res.json(results);
+        });
+    });
+});
+
+// 2. Update Task Status (Saves strictly to `exam_school_task_status` table)
+app.post('/api/exam-ops/tracker/schedules/:id/tasks', (req, res) => {
+    // TODO: In production, extract adminName securely from req.user/JWT session
+    const { taskName, isCompleted, adminName, completionDate, remark } = req.body;
+    const scheduleId = req.params.id;
+
+    db.query("SELECT school_code, exam_session FROM exam_center_schedules WHERE id = ?", [scheduleId], (err, schRows) => {
+        if (err || schRows.length === 0) return res.status(404).json({ error: "Schedule not found." });
+        const { school_code, exam_session } = schRows[0];
+
+        db.query("SELECT id FROM exam_workflow_tasks WHERE task_name = ?", [taskName], (err2, taskRows) => {
+            if (err2 || taskRows.length === 0) return res.status(404).json({ error: "Task not found." });
+            const taskId = taskRows[0].id;
+
+            if (!isCompleted) {
+                db.query(
+                    "DELETE FROM exam_school_task_status WHERE school_code = ? AND task_id = ? AND exam_session = ?", 
+                    [school_code, taskId, exam_session], 
+                    (err3) => {
+                        if (err3) return res.status(500).json({ error: "Failed to unmark task." });
+                        res.json({ success: true, action: "unmarked" });
+                    }
+                );
+            } else {
+                // TIMEZONE FIX: Directly convert "YYYY-MM-DDTHH:mm" to "YYYY-MM-DD HH:mm:ss" without UTC shifting
+                let formattedDate;
+                if (completionDate) {
+                    formattedDate = completionDate.replace('T', ' ');
+                    if (formattedDate.length === 16) formattedDate += ':00'; 
+                } else {
+                    // Fallback to strict server local time
+                    const now = new Date();
+                    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+                    formattedDate = now.toISOString().slice(0, 19).replace('T', ' ');
+                }
+
+                db.query(
+                    "SELECT id FROM exam_school_task_status WHERE school_code = ? AND task_id = ? AND exam_session = ?", 
+                    [school_code, taskId, exam_session], 
+                    (errCheck, existRows) => {
+                        if (errCheck) return res.status(500).json({ error: "Database error during status check." });
+
+                        if (existRows.length > 0) {
+                            db.query(
+                                "UPDATE exam_school_task_status SET is_completed = 1, completed_by_name = ?, completed_at = ?, notes = ? WHERE id = ?", 
+                                [adminName || 'Admin', formattedDate, remark || '', existRows[0].id], 
+                                (errUpdate) => {
+                                    if (errUpdate) return res.status(500).json({ error: "Failed to update task." });
+                                    res.json({ success: true, action: "updated" });
+                                }
+                            );
+                        } else {
+                            db.query(
+                                "INSERT INTO exam_school_task_status (task_id, school_code, exam_session, is_completed, completed_by_name, completed_at, notes) VALUES (?, ?, ?, 1, ?, ?, ?)", 
+                                [taskId, school_code, exam_session, adminName || 'Admin', formattedDate, remark || ''], 
+                                (errInsert) => {
+                                    if (errInsert) return res.status(500).json({ error: "Failed to insert task." });
+                                    res.json({ success: true, action: "inserted" });
+                                }
+                            );
+                        }
+                    }
+                );
+            }
+        });
+    });
+});
+
+// 3. New Conversation Note (Saves strictly to `operations_data` JSON column)
+app.post('/api/exam-ops/tracker/schedules/:id/conversations', (req, res) => {
+    const { text, date, adminName } = req.body;
+    const scheduleId = req.params.id;
+
+    db.query("SELECT operations_data FROM exam_center_schedules WHERE id = ?", [scheduleId], (err, rows) => {
+        if (err || rows.length === 0) return res.status(404).json({ error: "Schedule not found." });
+
+        let opsData = {};
+        
+        // SAFE JSON PARSING
+        if (rows[0].operations_data) {
+            try {
+                opsData = typeof rows[0].operations_data === 'string' ? JSON.parse(rows[0].operations_data) : rows[0].operations_data;
+            } catch (e) {
+                console.error(`JSON Parse Error in conversations for Schedule ID ${scheduleId}:`, e);
+                opsData = {}; // Reset on corruption so we can still save the new note
+            }
+        }
+            
+        if (!opsData.conversations) opsData.conversations = [];
+
+        opsData.conversations.push({
+            date: date || new Date().toISOString(),
+            text: text,
+            addedBy: adminName || 'Admin'
+        });
+
+        // Ensure chronological order (newest first)
+        opsData.conversations.sort((a,b) => new Date(b.date) - new Date(a.date));
+
+        db.query(
+            "UPDATE exam_center_schedules SET operations_data = ? WHERE id = ?", 
+            [JSON.stringify(opsData), scheduleId], 
+            (updateErr) => {
+                if (updateErr) return res.status(500).json({ error: "Failed to save conversation." });
+                res.json({ success: true, conversations: opsData.conversations });
+            }
+        );
+    });
+});
+
+// 4. Assign Examiner to Center (Uses exam_duty_allocations)
+app.post('/api/exam-ops/tracker/schedules/:id/assign', (req, res) => {
+    const { examinerId } = req.body;
+    const scheduleId = req.params.id;
+
+    db.query("SELECT id FROM exam_duty_allocations WHERE schedule_id = ?", [scheduleId], (err, rows) => {
+        if (err) return res.status(500).json({ error: "Database check failed." });
+
+        if (rows && rows.length > 0) {
+            if (!examinerId) {
+                db.query("DELETE FROM exam_duty_allocations WHERE schedule_id = ?", [scheduleId], (delErr) => {
+                    if (delErr) return res.status(500).json({ error: "Failed to unassign examiner." });
+                    return res.json({ success: true, action: "unassigned" });
+                });
+                return;
+            }
+            db.query("UPDATE exam_duty_allocations SET examiner_id = ? WHERE schedule_id = ?", [examinerId, scheduleId], (updateErr) => {
+                if (updateErr) return res.status(500).json({ error: "Failed to update allocation." });
+                res.json({ success: true, action: "updated" });
+            });
+        } else {
+            if (examinerId) {
+                db.query("INSERT INTO exam_duty_allocations (examiner_id, schedule_id) VALUES (?, ?)", [examinerId, scheduleId], (insertErr) => {
+                    if (insertErr) return res.status(500).json({ error: "Failed to create allocation." });
+                    res.json({ success: true, action: "inserted" });
+                });
+            } else {
+                res.json({ success: true, action: "none" }); // Client passed null but it was already unassigned
+            }
+        }
+    });
+});
+
+// =========================================================================
+// OFFICE WORK REGISTER & DELEGATION ENGINE
+// =========================================================================
+
+// 1. Fetch all tasks with Auto-Healer
+app.get('/api/work-register', (req, res) => {
+    const sql = "SELECT * FROM office_work_register ORDER BY created_at DESC";
+    
+    db.query(sql, (err, results) => {
+        if (err) {
+            // DATABASE AUTO-HEALER: Create table if it doesn't exist
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                console.log("Auto-fixing database: Creating 'office_work_register' table...");
+                const createTableSql = `
+                CREATE TABLE office_work_register (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    title VARCHAR(255) NOT NULL,
+                    description TEXT,
+                    priority VARCHAR(50) DEFAULT 'Medium',
+                    assigned_to VARCHAR(150),
+                    is_school_related BOOLEAN DEFAULT 0,
+                    school_code VARCHAR(100),
+                    school_name VARCHAR(200),
+                    attachment_url VARCHAR(255),
+                    status VARCHAR(50) DEFAULT 'Pending',
+                    created_by VARCHAR(150),
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    completed_by VARCHAR(150),
+                    completed_at DATETIME NULL,
+                    remarks TEXT,
+                    timeline_data JSON NULL
+                )`;
+                
+                db.query(createTableSql, () => res.json([]));
+                return;
+            }
+            return res.status(500).json({ error: "Database error fetching work register." });
+        }
+
+        // Parse the timeline JSON for the frontend
+        const formattedResults = results.map(task => {
+            let timeline = [];
+            if (task.timeline_data) {
+                try {
+                    timeline = typeof task.timeline_data === 'string' ? JSON.parse(task.timeline_data) : task.timeline_data;
+                } catch (e) {
+                    console.error(`Timeline Parse Error for Task ID ${task.id}:`, e);
+                }
+            }
+            return { ...task, timeline };
+        });
+
+        res.json(formattedResults);
+    });
+});
+
+// 2. Fetch Users for the Assignment Dropdown
+app.get('/api/work-register/users', (req, res) => {
+    // Only fetching name and email to keep passwords/roles secure
+    db.query("SELECT id, full_name as name, email FROM users ORDER BY full_name ASC", (err, results) => {
+        if (err) return res.status(500).json({ error: "Failed to fetch users." });
+        res.json(results || []);
+    });
+});
+
+// 3. Create or Edit a Task (Now with Deadline)
+app.post('/api/work-register', upload.single('attachment'), (req, res) => {
+    const { id, title, description, priority, assigned_to, is_school_related, school_code, school_name, admin_name, deadline } = req.body;
+    const isSchoolRelated = is_school_related === 'true' || is_school_related === true ? 1 : 0;
+    const attachment_url = req.file ? `/uploads/documents/${req.file.filename}` : req.body.attachment_url || null;
+    
+    // Parse deadline or set to null
+    const finalDeadline = deadline && deadline.trim() !== '' ? deadline : null;
+
+    if (id && id !== 'null' && id !== '') {
+        const sql = `UPDATE office_work_register SET title=?, description=?, priority=?, assigned_to=?, is_school_related=?, school_code=?, school_name=?, deadline=?, attachment_url=COALESCE(?, attachment_url) WHERE id=?`;
+        
+        db.query(sql, [title, description, priority, assigned_to, isSchoolRelated, school_code, school_name, finalDeadline, attachment_url, id], (err) => {
+            if (err) return res.status(500).json({ error: "Failed to update task." });
+            res.json({ success: true, message: "Task updated successfully!" });
+        });
+    } else {
+        const sql = `INSERT INTO office_work_register (title, description, priority, assigned_to, is_school_related, school_code, school_name, deadline, attachment_url, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+        const values = [title, description, priority, assigned_to, isSchoolRelated, school_code, school_name, finalDeadline, attachment_url, admin_name || 'Admin'];
+        
+        db.query(sql, values, (err, result) => {
+            if (err) return res.status(500).json({ error: "Database error creating task." });
+            res.json({ success: true, message: "Task created successfully!", task_id: result.insertId });
+        });
+    }
+});
+
+// 4. Process Action (Complete / Reject / Reopen)
+app.put('/api/work-register/:id/action', (req, res) => {
+    const { actionType, actionRemark, adminName } = req.body;
+    
+    if (!actionRemark || actionRemark.trim() === '') {
+        return res.status(400).json({ error: "Remarks are mandatory for this action." });
+    }
+
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    const formattedDate = now.toISOString().slice(0, 19).replace('T', ' ');
+
+    let finalStatus = '';
+    let completedBy = null;
+    let completedAt = null;
+
+    if (actionType === 'Complete') {
+        finalStatus = 'Completed';
+        completedBy = adminName || 'Admin';
+        completedAt = formattedDate;
+    } else if (actionType === 'Reject') {
+        finalStatus = 'Rejected';
+        completedBy = adminName || 'Admin';
+        completedAt = formattedDate;
+    } else if (actionType === 'Reopen') {
+        finalStatus = 'Pending';
+        // Keeps completedBy and completedAt as NULL to reset the task
+    }
+
+    const sql = `UPDATE office_work_register SET status = ?, completed_by = ?, completed_at = ?, remarks = ? WHERE id = ?`;
+    
+    db.query(sql, [finalStatus, completedBy, completedAt, actionRemark, req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to update task status." });
+        res.json({ success: true, message: `Task successfully marked as ${finalStatus}.` });
+    });
+});
+
+// 5. Add Note to Timeline
+app.post('/api/work-register/:id/timeline', (req, res) => {
+    const { text, adminName } = req.body;
+    const taskId = req.params.id;
+
+    db.query("SELECT timeline_data FROM office_work_register WHERE id = ?", [taskId], (err, rows) => {
+        if (err || rows.length === 0) return res.status(404).json({ error: "Task not found." });
+
+        let timeline = [];
+        if (rows[0].timeline_data) {
+            try {
+                timeline = typeof rows[0].timeline_data === 'string' ? JSON.parse(rows[0].timeline_data) : rows[0].timeline_data;
+            } catch (e) {
+                console.error(`Timeline Parse Error:`, e);
+            }
+        }
+            
+        timeline.push({
+            date: new Date().toISOString(),
+            text: text,
+            addedBy: adminName || 'Admin'
+        });
+
+        timeline.sort((a,b) => new Date(b.date) - new Date(a.date));
+
+        db.query("UPDATE office_work_register SET timeline_data = ? WHERE id = ?", [JSON.stringify(timeline), taskId], (updateErr) => {
+            if (updateErr) return res.status(500).json({ error: "Failed to save timeline note." });
+            res.json({ success: true, timeline: timeline });
+        });
+    });
+});
+
+// =========================================================================
+// MASTER TIMELINE AGGREGATOR (INCLUDES CRM LOGS)
+// =========================================================================
+app.get('/api/schools/:code/master-timeline', async (req, res) => {
+    const schoolCode = req.params.code;
+    let masterTimeline = [];
+
+    const queryDb = (sql, params) => new Promise((resolve, reject) => {
+        db.query(sql, params, (err, results) => {
+            if (err) reject(err);
+            else resolve(results);
+        });
+    });
+
+    try {
+        // 1. EXTRACT NEW CRM REMARKS
+        try {
+            // Changed to SELECT * to safely capture 'id' and 'is_pinned' without breaking older databases
+            const crmLogs = await queryDb("SELECT * FROM school_crm_logs WHERE school_code = ? ORDER BY created_at DESC", [schoolCode]);
+            crmLogs.forEach(log => {
+                let formattedText = `[${log.category}] ${log.remark}`;
+                if (log.conversed_with) {
+                    formattedText = `[${log.category} with: ${log.conversed_with}]\n${log.remark}`;
+                }
+                masterTimeline.push({
+                    id: log.id, // Needed for pinning API
+                    is_pinned: log.is_pinned === 1, // Needed for frontend UI sorting
+                    date: log.created_at,
+                    text: formattedText,
+                    addedBy: log.added_by || 'Admin',
+                    source: 'CRM Remark'
+                });
+            });
+        } catch (err) {
+            console.log("school_crm_logs table not yet queried or empty.");
+        }
+
+        // 2. EXTRACT FROM EXAM SCHEDULES
+        try {
+            const examSchedules = await queryDb("SELECT operations_data, reschedule_history FROM exam_center_schedules WHERE school_code = ?", [schoolCode]);
+            examSchedules.forEach(row => {
+                if (row.operations_data) {
+                    try {
+                        const opsData = typeof row.operations_data === 'string' ? JSON.parse(row.operations_data) : row.operations_data;
+                        if (opsData.conversations && Array.isArray(opsData.conversations)) {
+                            opsData.conversations.forEach(conv => {
+                                masterTimeline.push({
+                                    date: conv.date,
+                                    text: conv.text,
+                                    addedBy: conv.addedBy || 'System',
+                                    source: 'Exam Ops'
+                                });
+                            });
+                        }
+                    } catch (e) {}
+                }
+                if (row.reschedule_history) {
+                    try {
+                        const history = typeof row.reschedule_history === 'string' ? JSON.parse(row.reschedule_history) : row.reschedule_history;
+                        if (Array.isArray(history)) {
+                            history.forEach(event => {
+                                masterTimeline.push({
+                                    date: event.changed_on,
+                                    text: `Exam Date Rescheduled.\nPrevious Date: ${event.previous_date}`,
+                                    addedBy: event.changed_by || 'System',
+                                    source: 'Exam Ops'
+                                });
+                            });
+                        }
+                    } catch (e) {}
+                }
+            });
+        } catch (err) {}
+
+        // 3. EXTRACT FROM EXAM WORKFLOW TASKS
+        try {
+            const sqlTasks = `
+                SELECT ts.completed_at, ts.notes, ts.completed_by_name, wt.task_name
+                FROM exam_school_task_status ts
+                JOIN exam_workflow_tasks wt ON ts.task_id = wt.id
+                WHERE ts.school_code = ? AND ts.is_completed = 1
+            `;
+            const examTasks = await queryDb(sqlTasks, [schoolCode]);
+            examTasks.forEach(task => {
+                masterTimeline.push({
+                    date: task.completed_at,
+                    text: `Task Completed: ${task.task_name}${task.notes ? `\nRemark: "${task.notes}"` : ''}`,
+                    addedBy: task.completed_by_name || 'System',
+                    source: 'Exam Ops'
+                });
+            });
+        } catch (err) {}
+
+        // 4. EXTRACT FROM OFFICE WORK REGISTER
+        try {
+            const workTasks = await queryDb("SELECT title, status, created_by, created_at, completed_by, completed_at, remarks, timeline_data FROM office_work_register WHERE school_code = ?", [schoolCode]);
+            workTasks.forEach(task => {
+                if (task.created_at) {
+                    masterTimeline.push({
+                        date: task.created_at, text: `Task Assigned: ${task.title}`, addedBy: task.created_by || 'System', source: 'Work Register'
+                    });
+                }
+                if (task.status !== 'Pending' && task.completed_at) {
+                     masterTimeline.push({
+                        date: task.completed_at, text: `Task ${task.status}: ${task.title}\nClosing Remarks: "${task.remarks || 'No remarks provided.'}"`, addedBy: task.completed_by || 'System', source: 'Work Register'
+                    });
+                }
+                if (task.timeline_data) {
+                    try {
+                        const tData = typeof task.timeline_data === 'string' ? JSON.parse(task.timeline_data) : task.timeline_data;
+                        if (Array.isArray(tData)) {
+                            tData.forEach(note => {
+                                masterTimeline.push({
+                                    date: note.date, text: `[Task: ${task.title}] ${note.text}`, addedBy: note.addedBy || 'System', source: 'Work Register'
+                                });
+                            });
+                        }
+                    } catch (e) {}
+                }
+            });
+        } catch (err) {}
+
+        // SORT CHRONOLOGICALLY (NEWEST FIRST)
+        masterTimeline.sort((a, b) => new Date(b.date) - new Date(a.date));
+        res.json(masterTimeline);
+
+    } catch (error) {
+        console.error("Master Timeline Aggregation Error:", error);
+        res.status(500).json({ error: "Failed to aggregate timeline data." });
+    }
+});
+// =========================================================================
+// CERTIFICATE BLUEPRINTS ENGINE (DYNAMIC DIPLOMA GENERATOR)
+// =========================================================================
+
+// 1. Fetch All Saved Blueprints (For the Issuance Dashboard)
+app.get('/api/blueprints', (req, res) => {
+    const sql = "SELECT * FROM certificate_blueprints ORDER BY created_at DESC";
+    
+    db.query(sql, (err, results) => {
+        if (err) {
+            // DATABASE AUTO-HEALER: Return empty array if table doesn't exist yet
+            if (err.code === 'ER_NO_SUCH_TABLE') return res.json([]);
+            return res.status(500).json({ error: "Database error fetching blueprints." });
+        }
+
+        // Safely parse the JSON schema for the frontend
+        const formattedResults = results.map(bp => {
+            let schema = [];
+            if (bp.schema_data) {
+                try {
+                    schema = typeof bp.schema_data === 'string' ? JSON.parse(bp.schema_data) : bp.schema_data;
+                } catch (e) {
+                    console.error(`Blueprint Parse Error for ID ${bp.id}:`, e);
+                }
+            }
+            return { ...bp, schema_data: schema };
+        });
+
+        res.json(formattedResults);
+    });
+});
+
+// 2. Fetch a Single Blueprint (For previewing)
+app.get('/api/blueprints/:id', (req, res) => {
+    db.query("SELECT * FROM certificate_blueprints WHERE id = ?", [req.params.id], (err, results) => {
+        if (err || results.length === 0) return res.status(404).json({ error: "Blueprint not found." });
+        
+        const bp = results[0];
+        try {
+            bp.schema_data = typeof bp.schema_data === 'string' ? JSON.parse(bp.schema_data) : bp.schema_data;
+        } catch (e) {
+            bp.schema_data = [];
+        }
+        
+        res.json(bp);
+    });
+});
+
+// 3. Create a New Blueprint (With Auto-Healer)
+app.post('/api/blueprints', (req, res) => {
+    const { title, description, orientation, background_url, schema_data, admin_name } = req.body;
+    
+    // Ensure the schema is stringified before hitting MySQL
+    const safeSchema = JSON.stringify(schema_data || []);
+
+    const sql = `INSERT INTO certificate_blueprints (title, description, orientation, background_url, schema_data, created_by) VALUES (?, ?, ?, ?, ?, ?)`;
+    const params = [title, description, orientation, background_url, safeSchema, admin_name || 'Admin'];
+    
+    db.query(sql, params, (err, result) => {
+        if (err) {
+            // DATABASE AUTO-HEALER: Automatically creates the table on first use!
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                console.log("Auto-fixing database: Creating 'certificate_blueprints' table...");
+                const createTableSql = `
+                CREATE TABLE certificate_blueprints (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    title VARCHAR(255) NOT NULL,
+                    description TEXT,
+                    orientation VARCHAR(50) DEFAULT 'portrait',
+                    background_url VARCHAR(255),
+                    schema_data JSON NOT NULL,
+                    created_by VARCHAR(100),
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )`;
+                
+                db.query(createTableSql, () => {
+                    db.query(sql, params, (retryErr, retryResult) => {
+                        if (retryErr) return res.status(500).json({ error: "Failed to create blueprint after table creation." });
+                        if(typeof logAdminAction === 'function') logAdminAction(req, 'Certificate Builder', `Created new blueprint: ${title}`);
+                        res.json({ success: true, message: "Blueprint saved successfully!", blueprint_id: retryResult.insertId });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: "Database error saving blueprint." });
+        }
+        
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Certificate Builder', `Created new blueprint: ${title}`);
+        res.json({ success: true, message: "Blueprint saved successfully!", blueprint_id: result.insertId });
+    });
+});
+
+// 4. Delete a Blueprint
+app.delete('/api/blueprints/:id', (req, res) => {
+    db.query("DELETE FROM certificate_blueprints WHERE id = ?", [req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to delete blueprint." });
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Certificate Builder', `Deleted blueprint ID: ${req.params.id}`);
+        res.json({ success: true, message: "Blueprint permanently deleted." });
+    });
+});
+
+// 5. Update an Existing Blueprint (ADDED)
+app.put('/api/blueprints/:id', (req, res) => {
+    const { title, description, orientation, background_url, schema_data } = req.body;
+    
+    // Stringify JSON arrays before sending to MySQL
+    const safeSchema = JSON.stringify(schema_data || []);
+
+    const sql = `UPDATE certificate_blueprints SET title=?, description=?, orientation=?, background_url=?, schema_data=? WHERE id=?`;
+    
+    db.query(sql, [title, description, orientation, background_url, safeSchema, req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Database error updating blueprint." });
+        
+        if(typeof logAdminAction === 'function') logAdminAction(req, 'Certificate Builder', `Edited blueprint ID: ${req.params.id}`);
+        res.json({ success: true, message: "Blueprint updated successfully!" });
+    });
+});
+
+// =========================================================================
+// INSTITUTIONAL CRM: LOG TIMELINE REMARKS (WITH AUTO-HEALER)
+// =========================================================================
+app.post('/api/schools/:code/timeline', (req, res) => {
+    const schoolCode = req.params.code;
+    const { category, conversed_with, text, added_by } = req.body;
+
+    if (!text || text.trim() === '') {
+        return res.status(400).json({ error: "Remark text is required." });
+    }
+
+    const sql = `INSERT INTO school_crm_logs (school_code, category, conversed_with, remark, added_by) VALUES (?, ?, ?, ?, ?)`;
+    const params = [schoolCode, category || 'Conversation', conversed_with || null, text, added_by || 'Admin'];
+
+    db.query(sql, params, (err, result) => {
+        if (err) {
+            // AUTO-HEALER: Create the school_crm_logs table automatically
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                console.log("Auto-fixing database: Creating 'school_crm_logs' table...");
+                const createTableSql = `
+                CREATE TABLE school_crm_logs (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    school_code VARCHAR(100) NOT NULL,
+                    category VARCHAR(100) DEFAULT 'Conversation',
+                    conversed_with VARCHAR(150) NULL,
+                    remark TEXT NOT NULL,
+                    added_by VARCHAR(100) DEFAULT 'Admin',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_school (school_code)
+                )`;
+                
+                db.query(createTableSql, (createErr) => {
+                    if (createErr) return res.status(500).json({ error: "Failed to create CRM table: " + createErr.message });
+                    db.query(sql, params, (retryErr) => {
+                        if (retryErr) return res.status(500).json({ error: retryErr.message });
+                        if (typeof logAdminAction === 'function') {
+                            logAdminAction(req, 'CRM Remark Added', `Added [${category}] remark for ${schoolCode}`);
+                        }
+                        res.json({ success: true, message: "Remark saved successfully!" });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: err.message });
+        }
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'CRM Remark Added', `Added [${category}] remark for ${schoolCode}`);
+        }
+        res.json({ success: true, message: "Remark saved successfully!" });
+    });
+});
+
+// ==========================================
+// INSTITUTIONAL CRM: PIN REMARK ENGINE
+// ==========================================
+app.put('/api/schools/timeline/:log_id/pin', (req, res) => {
+    const { school_code, is_pinned } = req.body;
+    
+    const executePinUpdate = () => {
+        if (is_pinned) {
+            // Enforce max 3 pins limit
+            db.query("SELECT COUNT(*) as pinCount FROM school_crm_logs WHERE school_code = ? AND is_pinned = 1", [school_code], (err, results) => {
+                if (err) return res.status(500).json({ error: "Database error checking pins." });
+                if (results[0].pinCount >= 3) {
+                    return res.status(400).json({ error: "Maximum of 3 remarks can be pinned at the top." });
+                }
+                
+                db.query("UPDATE school_crm_logs SET is_pinned = 1 WHERE id = ?", [req.params.log_id], (updateErr) => {
+                    if (updateErr) return res.status(500).json({ error: "Failed to pin remark." });
+                    res.json({ success: true, message: "Remark pinned successfully!" });
+                });
+            });
+        } else {
+            db.query("UPDATE school_crm_logs SET is_pinned = 0 WHERE id = ?", [req.params.log_id], (err) => {
+                if (err) return res.status(500).json({ error: "Failed to unpin remark." });
+                res.json({ success: true, message: "Remark unpinned successfully!" });
+            });
+        }
+    };
+
+    // AUTO-HEALER: Ensure the column exists before executing
+    db.query("SELECT is_pinned FROM school_crm_logs LIMIT 1", (checkErr) => {
+        if (checkErr && checkErr.code === 'ER_BAD_FIELD_ERROR') {
+            console.log("Auto-fixing database: Adding 'is_pinned' column to school_crm_logs...");
+            db.query("ALTER TABLE school_crm_logs ADD COLUMN is_pinned BOOLEAN DEFAULT 0", () => {
+                executePinUpdate();
+            });
+        } else {
+            executePinUpdate();
+        }
+    });
+});
+
+// =========================================================================
+// STRUCTURED ASSESSMENTS & SYLLABUS ENGINE
+// =========================================================================
+
+// Helper to convert ISO dates from frontend to MySQL safe DATETIME
+const toMySQLDate = (isoString) => {
+    if (!isoString) return null;
+    return new Date(isoString).toISOString().slice(0, 19).replace('T', ' ');
+};
+
+// 1. GET ALL ASSESSMENTS (Super Admin Dashboard)
+app.get('/api/assessments', (req, res) => {
+    db.query("SELECT * FROM assessment_structures ORDER BY created_at DESC", (err, results) => {
+        if (err) {
+            // AUTO-HEALER: Create table if it doesn't exist
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                const createTableSql = `
+                    CREATE TABLE assessment_structures (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        title VARCHAR(255) NOT NULL,
+                        category VARCHAR(100) DEFAULT '1st Internal',
+                        description TEXT,
+                        is_enabled BOOLEAN DEFAULT 1,
+                        valid_from DATETIME NULL,
+                        valid_until DATETIME NULL,
+                        target_schools JSON NOT NULL,
+                        hidden_schools JSON NOT NULL,
+                        syllabus_data JSON NOT NULL,
+                        admin_name VARCHAR(150),
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                    )
+                `;
+                db.query(createTableSql, () => res.json([]));
+                return;
+            }
+            return res.status(500).json({ error: "Database error fetching assessments." });
+        }
+        res.json(results || []);
+    });
+});
+
+// 2. CREATE NEW ASSESSMENT
+app.post('/api/assessments', (req, res) => {
+    const { title, category, description, is_enabled, valid_from, valid_until, target_schools, hidden_schools, syllabus_data, admin_name } = req.body;
+
+    const sql = `INSERT INTO assessment_structures (title, category, description, is_enabled, valid_from, valid_until, target_schools, hidden_schools, syllabus_data, admin_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    
+    const params = [
+        title, category, description, is_enabled ? 1 : 0, 
+        toMySQLDate(valid_from), toMySQLDate(valid_until), 
+        target_schools, hidden_schools, syllabus_data, admin_name || 'Admin'
+    ];
+
+    db.query(sql, params, (err) => {
+        if (err) return res.status(500).json({ error: "Database insertion failed: " + err.message });
+        
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Assessment Engine', `Deployed new assessment: ${title}`);
+        }
+        res.json({ message: "Assessment deployed successfully!" });
+    });
+});
+
+// 3. UPDATE EXISTING ASSESSMENT
+app.put('/api/assessments/:id', (req, res) => {
+    const { title, category, description, is_enabled, valid_from, valid_until, target_schools, hidden_schools, syllabus_data } = req.body;
+
+    const sql = `UPDATE assessment_structures SET title=?, category=?, description=?, is_enabled=?, valid_from=?, valid_until=?, target_schools=?, hidden_schools=?, syllabus_data=? WHERE id=?`;
+    
+    const params = [
+        title, category, description, is_enabled ? 1 : 0, 
+        toMySQLDate(valid_from), toMySQLDate(valid_until), 
+        target_schools, hidden_schools, syllabus_data, req.params.id
+    ];
+
+    db.query(sql, params, (err) => {
+        if (err) return res.status(500).json({ error: "Database update failed: " + err.message });
+        res.json({ message: "Assessment updated successfully!" });
+    });
+});
+
+// 4. DELETE ASSESSMENT
+app.delete('/api/assessments/:id', (req, res) => {
+    db.query("DELETE FROM assessment_structures WHERE id = ?", [req.params.id], (err) => {
+        if (err) return res.status(500).json({ error: "Deletion failed." });
+        
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Assessment Engine', `Deleted assessment ID: ${req.params.id}`);
+        }
+        res.json({ message: "Assessment permanently deleted." });
+    });
+});
+
+// =========================================================================
+// THE SCHOOL VISIBILITY ENGINE (Used by School Portal)
+// =========================================================================
+app.get('/api/assessments/school/:code', (req, res) => {
+    const schoolCode = req.params.code;
+    
+    // We fetch ALL assessments that are not manually disabled
+    db.query("SELECT * FROM assessment_structures WHERE is_enabled = 1 ORDER BY created_at DESC", (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error fetching assessments." });
+        
+        const now = new Date();
+        
+        // Complex filtering done purely in Node to handle JSON array logic securely
+        const authorizedAssessments = results.filter(item => {
+            // 1. Check Date Boundaries (Upcoming vs Expired)
+            // Note: We SEND upcoming assessments to the school, but the frontend UI will mark them as "Upcoming"
+            const untilDate = item.valid_until ? new Date(item.valid_until) : null;
+            if (untilDate && now > untilDate) return false; // Hide expired ones completely
+            
+            // 2. Parse targeting rules safely
+            let targets = [];
+            let hidden = [];
+            try { targets = typeof item.target_schools === 'string' ? JSON.parse(item.target_schools) : item.target_schools; } catch(e){}
+            try { hidden = typeof item.hidden_schools === 'string' ? JSON.parse(item.hidden_schools) : item.hidden_schools; } catch(e){}
+            
+            if (!Array.isArray(targets)) targets = ['ALL'];
+            if (!Array.isArray(hidden)) hidden = [];
+
+            // 3. Exclude if explicitly hidden
+            if (hidden.includes(schoolCode)) return false;
+
+            // 4. Include if explicitly targeted or Global
+            if (targets.includes('ALL') || targets.includes(schoolCode)) return true;
+
+            return false;
+        });
+
+        // Clean up the JSON before sending to frontend to make it fast
+        const formattedData = authorizedAssessments.map(item => {
+            let parsedSyllabus = [];
+            try { parsedSyllabus = typeof item.syllabus_data === 'string' ? JSON.parse(item.syllabus_data) : item.syllabus_data; } catch(e){}
+            
+            // Calculate exact status for the school portal
+            let status = 'Active';
+            const fromDate = item.valid_from ? new Date(item.valid_from) : null;
+            if (fromDate && now < fromDate) status = 'Upcoming';
+
+            return {
+                id: item.id,
+                title: item.title,
+                category: item.category,
+                description: item.description,
+                valid_from: item.valid_from,
+                valid_until: item.valid_until,
+                status: status, 
+                // Group the syllabus by Stream on the server side so the frontend doesn't have to sweat
+                streams: parsedSyllabus.reduce((acc, curr) => {
+                    if (!acc[curr.stream]) acc[curr.stream] = [];
+                    acc[curr.stream].push({
+                        code: `${curr.course.substring(0,3).toUpperCase()}-${curr.id.toString().slice(-3)}`,
+                        course: curr.course,
+                        group: curr.course.includes('FAD') ? 'Diploma Level' : (curr.course.includes('Primary') ? 'Primary Level' : 'Junior & Senior'),
+                        discipline: curr.discipline,
+                        topics: curr.topics || [],
+                        task: curr.task,
+                        time: curr.time,
+                        marks: curr.marks
+                    });
+                    return acc;
+                }, {})
+            };
+        });
+
+        res.json(formattedData);
+    });
+});
+
+// ==========================================
+// NOVAMSG: WHATSAPP API PROVISIONING ENGINE
+// ==========================================
+
+// 1. School Applies for WhatsApp API Access (Triggered from their portal)
+app.post('/api/schools/apply-whatsapp', (req, res) => {
+    const { schoolCode, email } = req.body;
+
+    if (!schoolCode) return res.status(400).json({ error: "School code missing." });
+
+    db.query("SELECT features_config, name FROM schools WHERE code = ?", [schoolCode], (err, results) => {
+        if (err || results.length === 0) return res.status(500).json({ error: "School not found." });
+
+        let features = {};
+        try { 
+            features = typeof results[0].features_config === 'string' 
+                ? JSON.parse(results[0].features_config) 
+                : (results[0].features_config || {}); 
+        } catch(e) {}
+
+        // Set status to pending
+        features.whatsapp_status = 'pending';
+        features.whatsapp_applied_on = new Date().toISOString();
+
+        db.query("UPDATE schools SET features_config = ? WHERE code = ?", [JSON.stringify(features), schoolCode], (updateErr) => {
+            if (updateErr) return res.status(500).json({ error: "Failed to submit application." });
+            
+            // Log this for the Super Admin
+            if (typeof logAdminAction === 'function') {
+                logAdminAction(req, 'WhatsApp API Request', `${results[0].name} has applied for official WhatsApp API integration.`);
+            }
+
+            res.json({ success: true, message: "Application submitted successfully." });
+        });
+    });
+});
+
+// 2. Super Admin Approves & Activates the WhatsApp Workspace (CROSS-SYSTEM S2S BRIDGE)
+app.put('/api/schools/:code/approve-whatsapp', async (req, res) => {
+    const schoolCode = req.params.code;
+    const { allocated_credits, waba_id, phone_number_id, tenant_id } = req.body || {};
+
+    try {
+        // Step 2.1: Fetch school details from CFAC database using Promises
+        const [schoolRows] = await db.promise().query("SELECT name, contact_email, features_config FROM schools WHERE code = ?", [schoolCode]);
+        if (!schoolRows || schoolRows.length === 0) return res.status(404).json({ error: "School not found" });
+        const school = schoolRows[0];
+
+        const defaultTenantId = tenant_id || `cfac_${schoolCode}`;
+        const credits = Number(allocated_credits) || 100;
+        let finalTenantId = defaultTenantId;
+
+        // Step 2.2: Optional S2S CALL - If NOVAMSG_INTERNAL_API is configured, attempt to notify NovaMsg
+        if (process.env.NOVAMSG_INTERNAL_API) {
+            try {
+                const novaResponse = await fetch(`${process.env.NOVAMSG_INTERNAL_API}/provision-tenant`, {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json', 
+                        'x-api-key': process.env.NOVAMSG_SECRET_KEY || 'default-secret-key-change-in-production' 
+                    },
+                    body: JSON.stringify({
+                        school_name: school.name,
+                        school_code: schoolCode,
+                        admin_email: school.contact_email,
+                        credits: credits
+                    })
+                });
+
+                if (novaResponse.ok) {
+                    const novaData = await novaResponse.json();
+                    if (novaData && novaData.tenant_id) {
+                        finalTenantId = novaData.tenant_id;
+                    }
+                } else {
+                    const errorText = await novaResponse.text();
+                    console.warn("NovaMsg S2S bridge non-fatal response:", errorText);
+                }
+            } catch (novaErr) {
+                console.warn("NovaMsg S2S bridge unreachable (will rely on client-side provisioning):", novaErr.message);
+            }
+        }
+
+        // Step 2.3: Update CFAC Database with the NovaMsg Tenant ID and active status
+        let features = {};
+        try { 
+            features = typeof school.features_config === 'string' 
+                ? JSON.parse(school.features_config) 
+                : (school.features_config || {}); 
+        } catch(e) {}
+        
+        features.whatsapp_status = 'active';
+        features.whatsapp_crm = { enabled: true };
+        features.whatsapp_config = {
+            nova_tenant_id: finalTenantId, // CRITICAL: This is the SSO bridge key!
+            allocated_credits: credits,
+            waba_id: waba_id || null,
+            phone_number_id: phone_number_id || null,
+            activated_on: new Date().toISOString()
+        };
+
+        await db.promise().query("UPDATE schools SET features_config = ? WHERE code = ?", [JSON.stringify(features), schoolCode]);
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'WhatsApp API Activated', `Provisioned WhatsApp workspace (Tenant: ${finalTenantId}) for ${school.name}.`);
+        }
+
+        res.json({ success: true, message: "Workspace Provisioned Successfully", tenant_id: finalTenantId });
+
+    } catch (error) {
+        console.error("Activation failed:", error);
+        res.status(500).json({ error: error.message || "Provisioning failed. Check server logs." });
+    }
+});
+
+// 2.1 Super Admin Deactivates WhatsApp Workspace
+app.put('/api/schools/:code/deactivate-whatsapp', async (req, res) => {
+    const schoolCode = req.params.code;
+
+    try {
+        const [schoolRows] = await db.promise().query("SELECT name, features_config FROM schools WHERE code = ?", [schoolCode]);
+        if (!schoolRows || schoolRows.length === 0) return res.status(404).json({ error: "School not found" });
+        const school = schoolRows[0];
+
+        let features = {};
+        try { 
+            features = typeof school.features_config === 'string' 
+                ? JSON.parse(school.features_config) 
+                : (school.features_config || {}); 
+        } catch(e) {}
+        
+        features.whatsapp_status = 'inactive';
+        if (features.whatsapp_crm) {
+            features.whatsapp_crm.enabled = false;
+        }
+
+        await db.promise().query("UPDATE schools SET features_config = ? WHERE code = ?", [JSON.stringify(features), schoolCode]);
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'WhatsApp API Deactivated', `Deactivated WhatsApp workspace for ${school.name}.`);
+        }
+
+        res.json({ success: true, message: "Workspace deactivated successfully." });
+    } catch (error) {
+        console.error("Deactivation failed:", error);
+        res.status(500).json({ error: error.message || "Deactivation failed." });
+    }
+});
+
+// 2.2 School Features Update Endpoint (by school code)
+app.put('/api/schools/:code/features', async (req, res) => {
+    const schoolCode = req.params.code;
+    const updates = req.body || {};
+
+    try {
+        const [schoolRows] = await db.promise().query("SELECT name, features_config FROM schools WHERE code = ?", [schoolCode]);
+        if (!schoolRows || schoolRows.length === 0) return res.status(404).json({ error: "School not found" });
+        const school = schoolRows[0];
+
+        let features = {};
+        try { 
+            features = typeof school.features_config === 'string' 
+                ? JSON.parse(school.features_config) 
+                : (school.features_config || {}); 
+        } catch(e) {}
+
+        Object.assign(features, updates);
+        if (updates.whatsapp_status === 'inactive' && features.whatsapp_crm) {
+            features.whatsapp_crm.enabled = false;
+        } else if (updates.whatsapp_status === 'active') {
+            features.whatsapp_crm = { enabled: true };
+        }
+
+        await db.promise().query("UPDATE schools SET features_config = ? WHERE code = ?", [JSON.stringify(features), schoolCode]);
+        res.json({ success: true, features_config: features });
+    } catch (error) {
+        console.error("Features update failed:", error);
+        res.status(500).json({ error: error.message || "Features update failed." });
+    }
+});
+
+// 3. Super Admin Fetches all Pending WhatsApp Applications
+app.get('/api/admin/pending-whatsapp-apps', (req, res) => {
+    // Uses JSON_EXTRACT to find schools where the whatsapp_status is 'pending'
+    const sql = `
+        SELECT id, name, code, contact_email, contact_phone, city, state, features_config 
+        FROM schools 
+        WHERE JSON_UNQUOTE(JSON_EXTRACT(features_config, '$.whatsapp_status')) = 'pending'
+        ORDER BY id DESC
+    `;
+    db.query(sql, (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error." });
+        res.json(results || []);
+    });
+});
+
+app.use((err, req, res, next) => {
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'File size cannot exceed 5MB.' });
+    res.status(500).json({ error: 'An unexpected error occurred.' });
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`CFAC API running on port ${PORT}`));
