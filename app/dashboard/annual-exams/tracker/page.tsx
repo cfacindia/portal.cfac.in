@@ -17,7 +17,7 @@ const getLocalISOString = () => {
 const getPhotoUrl = (url) => {
     if (!url) return 'https://via.placeholder.com/150';
     if (url.startsWith('http')) return url;
-    return `https://cfac.in/api/${url.replace(/^\/+/, '')}`;
+    return `http://localhost:5000/api/${url.replace(/^\/+/, '')}`;
 };
 
 export default function OperationsTracker() {
@@ -66,9 +66,9 @@ export default function OperationsTracker() {
 
       try {
           const [tasksRes, examinersRes, schedulesRes] = await Promise.all([
-              fetch('https://cfac.in/api/exam-ops/tracker/tasks'),
-              fetch('https://cfac.in/api/exam-ops/tracker/examiners'),
-              fetch('https://cfac.in/api/exam-ops/tracker/schedules?session=2026')
+              fetch('http://localhost:5000/api/exam-ops/tracker/tasks'),
+              fetch('http://localhost:5000/api/exam-ops/tracker/examiners'),
+              fetch('http://localhost:5000/api/exam-ops/tracker/schedules?session=2026')
           ]);
           
           if (tasksRes.ok) {
@@ -129,7 +129,7 @@ export default function OperationsTracker() {
     const finalDate = completionDate ? new Date(completionDate).toISOString() : new Date().toISOString();
 
     try {
-        const response = await fetch(`https://cfac.in/api/exam-ops/tracker/schedules/${scheduleId}/tasks`, {
+        const response = await fetch(`http://localhost:5000/api/exam-ops/tracker/schedules/${scheduleId}/tasks`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ taskName, isCompleted, adminName, completionDate, remark })
@@ -171,7 +171,7 @@ export default function OperationsTracker() {
     const dateToSave = new Date(newNote.date).toISOString();
 
     try {
-        const response = await fetch(`https://cfac.in/api/exam-ops/tracker/schedules/${schoolTimelineModal}/conversations`, {
+        const response = await fetch(`http://localhost:5000/api/exam-ops/tracker/schedules/${schoolTimelineModal}/conversations`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ text: textToSave, date: dateToSave, adminName })
@@ -204,7 +204,7 @@ export default function OperationsTracker() {
   // 4. Assign Examiner
   const assignExaminer = async (scheduleId, examinerId) => {
       try {
-         const response = await fetch(`https://cfac.in/api/exam-ops/tracker/schedules/${scheduleId}/assign`, {
+         const response = await fetch(`http://localhost:5000/api/exam-ops/tracker/schedules/${scheduleId}/assign`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ examinerId })

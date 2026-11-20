@@ -119,8 +119,8 @@ export default function InteractiveSyllabus() {
                 
                 // Securely fetch live teacher profile to get up-to-date assignments
                 const [teacherRes, syllabusRes] = await Promise.all([
-                    fetch(`https://cfac.in/api/teachers/${localTeacherData.school_code}`),
-                    fetch(`https://cfac.in/api/syllabus/all`)
+                    fetch(`http://localhost:5000/api/teachers/${localTeacherData.school_code}`),
+                    fetch(`http://localhost:5000/api/syllabus/all`)
                 ]);
 
                 const allTeachers = await teacherRes.json();

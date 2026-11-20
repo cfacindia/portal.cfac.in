@@ -9,7 +9,8 @@ export default function SchoolResultsTerminal() {
   const [selectedStream, setSelectedStream] = useState('');
   const [selectedCourse, setSelectedCourse] = useState('');
   const currentYear = new Date().getFullYear();
-  const [session, setSession] = useState(currentYear.toString()); 
+  const [session, setSession] = useState('2026'); 
+  const [isLocked, setIsLocked] = useState(false);
   const availableSessions = Array.from({length: 6}, (_, i) => (currentYear + 1 - i).toString());
   
   const [students, setStudents] = useState([]);
@@ -29,7 +30,7 @@ export default function SchoolResultsTerminal() {
       if (!url) return null;
       if (url.startsWith('http')) return url;
       const cleanPath = url.startsWith('/') ? url : `/${url}`;
-      return `https://cfac.in/api${cleanPath}`;
+      return `http://localhost:5000/api${cleanPath}`;
   };
 
   useEffect(() => {
@@ -39,24 +40,53 @@ export default function SchoolResultsTerminal() {
           return;
       }
       const parsedSchool = JSON.parse(stored);
-      fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+      fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
         .then(res => res.json())
         .then(data => setSchool(data))
         .catch(() => setSchool(parsedSchool));
         
+      const savedSession = localStorage.getItem('cfac_selected_session') || '2026';
+      setSession(savedSession);
+
+      const checkLock = async (sess) => {
+          try {
+              const res = await fetch(`http://localhost:5000/api/school-sessions/${parsedSchool.code}`);
+              if (res.ok) {
+                  const data = await res.json();
+                  const match = (data.sessions || []).find(s => s.session_name === sess);
+                  setIsLocked(match ? (match.is_locked === true || match.is_locked === 1 || match.status === 'Archived') : false);
+              }
+          } catch(e) {}
+      };
+      checkLock(savedSession);
+
+      const handleSessionChange = (e) => {
+          if (e.detail && e.detail.session) {
+              setSession(e.detail.session);
+              if (typeof e.detail.isLocked !== 'undefined') {
+                  setIsLocked(e.detail.isLocked || e.detail.isArchived || false);
+              } else {
+                  checkLock(e.detail.session);
+              }
+          }
+      };
+      window.addEventListener('cfac_session_changed', handleSessionChange);
+
       fetchStreams();
       fetchRules();
+
+      return () => window.removeEventListener('cfac_session_changed', handleSessionChange);
   }, []);
 
   useEffect(() => { setHasLoaded(false); }, [selectedStream, selectedCourse, session]);
 
   const fetchStreams = async () => {
-      try { const res = await fetch('https://cfac.in/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (e) {}
+      try { const res = await fetch('http://localhost:5000/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (e) {}
   };
 
   const fetchRules = async () => {
       try { 
-          const res = await fetch('https://cfac.in/api/grading-rules'); 
+          const res = await fetch('http://localhost:5000/api/grading-rules'); 
           if (res.ok) {
               const rules = await res.json();
               setGradingRules({ grades: rules.filter(r => r.rule_type === 'Grade'), divisions: rules.filter(r => r.rule_type === 'Division') });
@@ -69,24 +99,18 @@ export default function SchoolResultsTerminal() {
       
       setLoading(true); setHasLoaded(false); 
       try {
-          const stuRes = await fetch('https://cfac.in/api/students');
+          const stuRes = await fetch(`http://localhost:5000/api/students/roster?school_code=${encodeURIComponent(school.code)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}&session=${encodeURIComponent(session)}`);
           if (stuRes.ok) {
-              const allStudents = await stuRes.json();
-              const filtered = allStudents.filter(s => 
-    s.school_code === school.code && 
-    s.stream === selectedStream && 
-    s.class_grade === selectedCourse &&
-    (s.is_examee === 1 || s.is_examee === true) && // Strictly ensure they are marked as an examee
-    s.enrollment_status !== 'Disabled' &&          // Remove if disabled
-    s.enrollment_status !== 'Suspended'            // Remove if suspended
-);
-setStudents(filtered);
+              const roster = await stuRes.json();
+              setStudents(roster || []);
+          } else {
+              setStudents([]);
           }
 
-          const subRes = await fetch(`https://cfac.in/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
+          const subRes = await fetch(`http://localhost:5000/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
           if (subRes.ok) setSubjects(await subRes.json());
 
-          const marksRes = await fetch(`https://cfac.in/api/exam-marks?session=${encodeURIComponent(session)}`);
+          const marksRes = await fetch(`http://localhost:5000/api/exam-marks?session=${encodeURIComponent(session)}`);
           if (marksRes.ok) {
               const existingMarks = await marksRes.json();
               const marksMap = {};
@@ -113,6 +137,10 @@ setStudents(filtered);
   };
 
   const saveStudentMarks = async (student) => {
+      if (isLocked) {
+          alert(`Session ${session} is locked by school administration. Marks submissions are disabled.`);
+          return;
+      }
       setSavingId(student.id);
       const studentMarks = marksData[student.id] || {};
       const currentStatuses = marksStatusData[student.id] || {};
@@ -142,7 +170,7 @@ setStudents(filtered);
       };
 
       try {
-          const res = await fetch('https://cfac.in/api/exam-marks/save', {
+          const res = await fetch('http://localhost:5000/api/exam-marks/save', {
               method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
           });
           if (res.ok) {
@@ -170,30 +198,23 @@ setStudents(filtered);
       
       setReportLoading(true);
       try {
-          // Fetch Fresh Master Data
+          // Fetch Fresh Master Data with exact school and session
+          const stuUrl = mode === 'course'
+              ? `http://localhost:5000/api/students/roster?school_code=${encodeURIComponent(school.code)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}&session=${encodeURIComponent(session)}`
+              : `http://localhost:5000/api/students/roster?school_code=${encodeURIComponent(school.code)}&session=${encodeURIComponent(session)}`;
+
           const [stuRes, subRes, marksRes] = await Promise.all([
-              fetch('https://cfac.in/api/students'),
-              fetch('https://cfac.in/api/exam-subjects'),
-              fetch(`https://cfac.in/api/exam-marks?session=${encodeURIComponent(session)}`)
+              fetch(stuUrl),
+              fetch('http://localhost:5000/api/exam-subjects'),
+              fetch(`http://localhost:5000/api/exam-marks?session=${encodeURIComponent(session)}`)
           ]);
 
-          const allStu = await stuRes.json();
-          const allSub = await subRes.json();
-          const allMarks = await marksRes.json();
+          const myStudents = stuRes.ok ? await stuRes.json() : [];
+          const allSub = subRes.ok ? await subRes.json() : [];
+          const allMarks = marksRes.ok ? await marksRes.json() : [];
 
-          let myStudents = allStu.filter(s => 
-    s.school_code === school.code && 
-    (s.is_examee === 1 || s.is_examee === true) &&
-    s.enrollment_status !== 'Disabled' &&
-    s.enrollment_status !== 'Suspended'
-);
-          
-          if (mode === 'course') {
-              myStudents = myStudents.filter(s => s.stream === selectedStream && s.class_grade === selectedCourse);
-          }
-
-          if (myStudents.length === 0) {
-              alert("No active students found to generate a report.");
+          if (!myStudents || myStudents.length === 0) {
+              alert(`No active examinee students found for Session ${session}.`);
               setReportLoading(false);
               return;
           }
@@ -404,7 +425,17 @@ setStudents(filtered);
           subjects.length === 0 ? (
               <div className="bg-amber-50 py-8 px-6 rounded-2xl border border-amber-200 text-center shadow-sm"><div className="text-5xl mb-4">⚠️</div><h3 className="text-xl font-black text-amber-800 mb-2">No Subjects Found</h3><p className="text-amber-700 font-medium">CFAC HQ has not mapped subjects to <b>{selectedCourse}</b> yet.</p></div>
           ) : students.length === 0 ? (
-              <div className="bg-white py-8 px-6 rounded-2xl border border-slate-200 text-center shadow-sm"><div className="text-5xl mb-4 opacity-50">🎓</div><h3 className="text-xl font-bold text-slate-700">No active students found in this course.</h3></div>
+              <div className="bg-white py-12 px-8 rounded-2xl border border-slate-200 text-center shadow-sm max-w-xl mx-auto">
+                  <div className="text-5xl mb-4 opacity-50">🎓</div>
+                  <h3 className="text-xl font-bold text-slate-800 mb-2">No Students in Roster for Session {session}</h3>
+                  <p className="text-slate-500 text-sm leading-relaxed">
+                      {session && session !== '2026' ? (
+                          <>Students will appear here once previous session final examination results are declared and students are officially promoted to <b>{selectedCourse}</b> for Session {session}.</>
+                      ) : (
+                          <>No active examinee students found in <b>{selectedCourse}</b> for Session {session}.</>
+                      )}
+                  </p>
+              </div>
           ) : (
               <div className="bg-white rounded-3xl shadow-lg border border-slate-200 overflow-hidden">
                   <div className="p-5 border-b border-slate-200 bg-slate-50 flex items-center gap-3">
@@ -436,7 +467,7 @@ setStudents(filtered);
                                       <tr key={student.id} className={`transition-colors ${hasPendingMarks ? 'bg-amber-50/80' : 'hover:bg-slate-50/50'}`}>
                                           <td className="p-3 sticky left-0 z-10 border-r border-slate-200 bg-white group-hover:bg-slate-50">
                                               <div className="flex items-center gap-3">
-                                                  <div className="w-9 h-9 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-[10px] font-black">{student.name.charAt(0)}</span>}</div>
+                                                  <div className="w-9 h-9 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`http://localhost:5000/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-[10px] font-black">{student.name.charAt(0)}</span>}</div>
                                                   <div className="min-w-[130px] pr-2">
                                                       <p className="font-bold text-sm text-slate-900 leading-tight truncate max-w-[160px]" title={student.name}>{student.name}</p>
                                                       <p className="text-[10px] font-semibold text-slate-500 font-mono mt-0.5">{student.registration_no}</p>

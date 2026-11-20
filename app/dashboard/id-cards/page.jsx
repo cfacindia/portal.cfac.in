@@ -26,18 +26,18 @@ export default function IDCardGenerator() {
   useEffect(() => { setHasLoaded(false); }, [selectedSchool, selectedStream, selectedCourse, session]);
 
   const fetchSchools = async () => {
-      try { const res = await fetch('https://cfac.in/api/schools'); if (res.ok) setSchools(await res.json()); } catch (e) {}
+      try { const res = await fetch('http://localhost:5000/api/schools'); if (res.ok) setSchools(await res.json()); } catch (e) {}
   };
 
   const fetchStreams = async () => {
-      try { const res = await fetch('https://cfac.in/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (e) {}
+      try { const res = await fetch('http://localhost:5000/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (e) {}
   };
 
   const loadRoster = async () => {
       if (!selectedSchool || !selectedStream || !selectedCourse || !session) return;
       setLoading(true); setHasLoaded(false); 
       try {
-          const stuRes = await fetch('https://cfac.in/api/students');
+          const stuRes = await fetch('http://localhost:5000/api/students');
           if (stuRes.ok) {
               const allStudents = await stuRes.json();
               const filtered = allStudents.filter(s => 
@@ -61,7 +61,7 @@ export default function IDCardGenerator() {
   const activeSchoolData = schools.find(s => s.code === selectedSchool);
 
   // Helper for dynamic image URLs
-  const getImageUrl = (url) => url ? (url.startsWith('http') ? url : `https://cfac.in/api${url}`) : null;
+  const getImageUrl = (url) => url ? (url.startsWith('http') ? url : `http://localhost:5000/api${url}`) : null;
 
 // =========================================================================
   // PREMIUM CR80 PORTRAIT ID CARD TEMPLATE (54mm x 86mm)
@@ -126,7 +126,7 @@ export default function IDCardGenerator() {
                       <div className="flex justify-center -mt-4 shrink-0 relative z-20">
                           <div className="w-[18mm] h-[23mm] bg-white rounded-[2mm] p-[2px] shadow-md border-[1.5px] border-slate-200" style={printStyle}>
                               {student.photo_url ? (
-                                  <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover rounded-[1mm]" />
+                                  <img src={`http://localhost:5000/api${student.photo_url}`} className="w-full h-full object-cover rounded-[1mm]" />
                               ) : ( 
                                   <span className="flex items-center justify-center h-full w-full bg-slate-50 rounded-[1mm] text-[5px] text-slate-400 font-bold tracking-widest">PHOTO</span> 
                               )}
@@ -263,7 +263,7 @@ export default function IDCardGenerator() {
                           {/* Desktop Preview Grid */}
                           {students.slice(0,8).map(student => (
                              <div key={student.id} className="w-[200px] bg-white border border-gray-200 rounded-lg p-3 flex flex-col items-center text-center shadow-sm">
-                                 <div className="w-16 h-20 bg-gray-100 border border-gray-300 rounded overflow-hidden mb-2">{student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover"/> : <span className="text-[10px] text-gray-400 flex items-center justify-center h-full">NO PHOTO</span>}</div>
+                                 <div className="w-16 h-20 bg-gray-100 border border-gray-300 rounded overflow-hidden mb-2">{student.photo_url ? <img src={`http://localhost:5000/api${student.photo_url}`} className="w-full h-full object-cover"/> : <span className="text-[10px] text-gray-400 flex items-center justify-center h-full">NO PHOTO</span>}</div>
                                  <p className="font-black text-sm text-gray-800 truncate w-full">{student.name}</p>
                                  <p className="text-xs font-bold text-indigo-600 mt-1">{student.registration_no}</p>
                                  <button onClick={() => executePrint([student])} className="mt-3 w-full py-1.5 bg-gray-100 hover:bg-indigo-100 hover:text-indigo-700 text-gray-600 font-bold text-xs rounded transition-colors">Print Single</button>

@@ -34,7 +34,7 @@ export default function TeacherPortalLayout({ children }) {
         // =========================================================
         // FIXED: LIVE SYNC WITH SCHOOL FEATURES CONFIG
         // =========================================================
-        fetch(`https://cfac.in/api/schools/code/${parsedTeacher.school_code}`)
+        fetch(`http://localhost:5000/api/schools/code/${parsedTeacher.school_code}`)
             .then(res => res.json())
             .then(liveData => {
                 let liveFeatures = {};

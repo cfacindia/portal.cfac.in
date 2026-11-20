@@ -22,21 +22,21 @@ export default function FormsManager() {
 
     async function fetchActiveForms() {
         try {
-            const res = await fetch('https://cfac.in/api/forms/schemas');
+            const res = await fetch('http://localhost:5000/api/forms/schemas');
             if (res.ok) setActiveForms(await res.json());
         } catch (e) {}
     }
 
     async function fetchApplications() {
         try {
-            const res = await fetch('https://cfac.in/api/applications');
+            const res = await fetch('http://localhost:5000/api/applications');
             if (res.ok) setApplications(await res.json());
         } catch (e) {}
     }
 
     async function fetchWalkthroughs() {
         try {
-            const res = await fetch('https://cfac.in/api/walkthrough-requests');
+            const res = await fetch('http://localhost:5000/api/walkthrough-requests');
             if (res.ok) setWalkthroughs(await res.json());
         } catch (e) { console.error("Failed to fetch walkthroughs", e); }
     }
@@ -51,7 +51,7 @@ export default function FormsManager() {
         if (!confirm(`Mark this lead as ${newStatus}?`)) return;
         setIsProcessingAction(true);
         try {
-            const res = await fetch(`https://cfac.in/api/walkthrough-requests/${id}/status`, {
+            const res = await fetch(`http://localhost:5000/api/walkthrough-requests/${id}/status`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ status: newStatus })
@@ -65,7 +65,7 @@ export default function FormsManager() {
         if (!confirm("Approve this application? If it is a School Registration, this will automatically generate their portal credentials and email them.")) return;
         setIsProcessingAction(true);
         try {
-            const res = await fetch(`https://cfac.in/api/applications/${id}/approve`, { method: 'PUT' });
+            const res = await fetch(`http://localhost:5000/api/applications/${id}/approve`, { method: 'PUT' });
             const data = await res.json();
             if(data.success) {
                 alert(data.message || "Approved Successfully!");
@@ -82,7 +82,7 @@ export default function FormsManager() {
         if (!confirm("Are you sure you want to reject this application?")) return;
         setIsProcessingAction(true);
         try {
-            const res = await fetch(`https://cfac.in/api/applications/${id}/reject`, { method: 'PUT' });
+            const res = await fetch(`http://localhost:5000/api/applications/${id}/reject`, { method: 'PUT' });
             if(res.ok) {
                 setViewingApp(null);
                 fetchApplications();
@@ -98,7 +98,7 @@ export default function FormsManager() {
         if (!formConfig.title || !formConfig.id) return alert("Title and Custom URL Slug are required.");
         setIsLoading(true);
         try {
-            const response = await fetch('https://cfac.in/api/forms/schemas/create', {
+            const response = await fetch('http://localhost:5000/api/forms/schemas/create', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     id: formConfig.id.toLowerCase().replace(/\s+/g, '-'), 

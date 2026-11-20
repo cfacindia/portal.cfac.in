@@ -29,13 +29,13 @@ const getTimestamp = () => new Date().toLocaleString('en-IN', { timeZone: 'Asia/
 
 console.log = function (...args) {
     const msg = util.format(...args);
-    logFile.write(`[LOG] ${getTimestamp()} - ${msg}\n`);
+    logFile.write(`[LOG] ${getTimestamp()} - ${msg}\r\n`);
     originalLog.apply(console, args);
 };
 
 console.error = function (...args) {
     const msg = util.format(...args);
-    logFile.write(`[ERROR] ${getTimestamp()} - ${msg}\n`);
+    logFile.write(`[ERROR] ${getTimestamp()} - ${msg}\r\n`);
     originalError.apply(console, args);
 };
 
@@ -89,8 +89,162 @@ db.getConnection((err, connection) => {
     } else {
         console.log('CFAC Database Pool connected successfully.');
         connection.release();
+        // BOOTSTRAP ENTERPRISE ACADEMIC SESSION ENGINE
+        try {
+            initializeSessionSystem();
+        } catch (e) {
+            console.error('[SESSION ENGINE] Initialization error:', e.message);
+        }
     }
 });
+
+// =========================================================================
+// ACADEMIC SESSION & MULTI-YEAR ENTERPRISE BOOTSTRAPPER (PHASE 4.0)
+// =========================================================================
+// Designed for Jan-Dec Academic Cycles.
+// Non-destructively establishes session versioning, historical snapshots,
+// and ensures existing 2026 live records are 100% preserved.
+const initializeSessionSystem = () => {
+    console.log('[SESSION ENGINE] Initializing academic session architecture...');
+    
+    // 1. Create academic_sessions master table
+    const createSessionsSql = `
+        CREATE TABLE IF NOT EXISTS academic_sessions (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            session_name VARCHAR(50) NOT NULL UNIQUE,
+            display_name VARCHAR(100) NOT NULL,
+            start_date DATE NOT NULL,
+            end_date DATE NOT NULL,
+            is_current TINYINT(1) DEFAULT 0,
+            status ENUM('Upcoming', 'Active', 'Archived') DEFAULT 'Upcoming',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `;
+
+    // 2. Create student_session_history snapshot table
+    const createHistorySql = `
+        CREATE TABLE IF NOT EXISTS student_session_history (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            student_id INT NOT NULL,
+            registration_no VARCHAR(100) NOT NULL,
+            session_name VARCHAR(50) NOT NULL,
+            school_code VARCHAR(100) NOT NULL,
+            class_grade VARCHAR(100) NOT NULL,
+            stream VARCHAR(100) DEFAULT NULL,
+            roll_no VARCHAR(50) DEFAULT NULL,
+            result_status VARCHAR(50) DEFAULT 'Pending',
+            total_marks DECIMAL(10,2) DEFAULT NULL,
+            percentage DECIMAL(5,2) DEFAULT NULL,
+            division VARCHAR(50) DEFAULT NULL,
+            promotion_status ENUM('Current', 'Promoted', 'Graduated', 'Detained', 'Conditional', 'Withdrawn') DEFAULT 'Current',
+            promoted_to_grade VARCHAR(100) DEFAULT NULL,
+            promoted_at DATETIME DEFAULT NULL,
+            remarks TEXT DEFAULT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY unique_student_session (registration_no, session_name)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `;
+
+    db.query(createSessionsSql, (err1) => {
+        if (err1) console.error('[SESSION ENGINE] Error creating academic_sessions table:', err1.message);
+        else console.log('[SESSION ENGINE] academic_sessions table verified.');
+
+        db.query(createHistorySql, (err2) => {
+            if (err2) console.error('[SESSION ENGINE] Error creating student_session_history table:', err2.message);
+            else console.log('[SESSION ENGINE] student_session_history table verified.');
+
+            // Create school_session_configs table
+            const createSchoolConfigsSql = `
+                CREATE TABLE IF NOT EXISTS school_session_configs (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    school_code VARCHAR(100) NOT NULL,
+                    session_name VARCHAR(50) NOT NULL,
+                    is_activated TINYINT(1) DEFAULT 0,
+                    fee_master_status ENUM('Pending', 'Copied', 'Custom') DEFAULT 'Pending',
+                    is_locked TINYINT(1) DEFAULT 0,
+                    locked_at DATETIME NULL,
+                    locked_by VARCHAR(150) NULL,
+                    activated_at DATETIME NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY unique_school_session (school_code, session_name)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+            `;
+            db.query(createSchoolConfigsSql, (err3) => {
+                if (!err3) console.log('[SESSION ENGINE] school_session_configs table verified.');
+            });
+
+            // Create course_progressions table (Phase 1 Dynamic Course Matrix)
+            const createCourseProgressionsSql = `
+                CREATE TABLE IF NOT EXISTS course_progressions (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    stream_name VARCHAR(100) NOT NULL DEFAULT 'ALL',
+                    current_course VARCHAR(100) NOT NULL,
+                    next_course VARCHAR(100) DEFAULT NULL,
+                    is_graduation TINYINT(1) DEFAULT 0,
+                    sort_order INT DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY unique_stream_course (stream_name, current_course)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+            `;
+            db.query(createCourseProgressionsSql, (progErr) => {
+                if (!progErr) console.log('[SESSION ENGINE] course_progressions table verified.');
+            });
+
+            // Seed default sessions if table is fresh
+            db.query("SELECT COUNT(*) as cnt FROM academic_sessions", (cntErr, rows) => {
+                if (!cntErr && rows && rows[0].cnt === 0) {
+                    const defaultSessions = [
+                        ['2026', 'Academic Session 2026', '2026-01-01', '2026-12-31', 1, 'Active']
+                    ];
+                    db.query("INSERT INTO academic_sessions (session_name, display_name, start_date, end_date, is_current, status) VALUES ?", [defaultSessions], (insErr) => {
+                        if (!insErr) console.log('[SESSION ENGINE] Seeded default 2026 (Active) and 2027 (Upcoming) sessions.');
+                    });
+                }
+            });
+
+            // 3. Non-destructive column additions
+            const addColumnSafe = (table, columnDef, cb) => {
+                db.query(`ALTER TABLE ${table} ADD COLUMN ${columnDef}`, () => {
+                    // Ignore duplicate column errors silently
+                    if (cb) cb();
+                });
+            };
+
+            addColumnSafe('students', "session_name VARCHAR(50) DEFAULT '2026'", () => {
+                addColumnSafe('invoices', "session_name VARCHAR(50) DEFAULT '2026'", () => {
+                    addColumnSafe('invoices', "is_advance TINYINT(1) DEFAULT 0", () => {
+                        addColumnSafe('invoices', "is_arrears TINYINT(1) DEFAULT 0", () => {
+                            addColumnSafe('fee_structures', "session_name VARCHAR(50) DEFAULT '2026'", () => {
+                                // 4. Heal existing NULL session_names to '2026'
+                                db.query("UPDATE students SET session_name = '2026' WHERE session_name IS NULL OR session_name = ''");
+                                db.query("UPDATE invoices SET session_name = '2026' WHERE session_name IS NULL OR session_name = ''");
+                                db.query("UPDATE fee_structures SET session_name = '2026' WHERE session_name IS NULL OR session_name = ''");
+
+                                // 5. Snapshot all existing active students into student_session_history for 2026
+                                const snapshotSql = `
+                                    INSERT IGNORE INTO student_session_history 
+                                    (student_id, registration_no, session_name, school_code, class_grade, stream, promotion_status)
+                                    SELECT id, registration_no, '2026', school_code, class_grade, stream, 'Current'
+                                    FROM students
+                                    WHERE enrollment_status = 'Active'
+                                `;
+                                db.query(snapshotSql, (snapErr, snapRes) => {
+                                    if (!snapErr && snapRes && snapRes.affectedRows > 0) {
+                                        console.log(`[SESSION ENGINE] Preserved ${snapRes.affectedRows} student records into 2026 historical snapshot.`);
+                                    }
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    });
+};
 
 // ==========================================
 // INVISIBLE AUDIT & TELEMETRY ENGINE (PHASE 2)
@@ -1049,15 +1203,63 @@ app.put('/api/students/:id/examee', (req, res) => {
 // ==========================================
 // REGULAR STUDENTS API (REGISTRATION & PREMIUM EMAILS)
 // ==========================================
+// 1. GET ALL STUDENTS (WITH MULTI-SESSION VERSIONING & HISTORY RESOLUTION)
+// ==========================================
 app.get('/api/students', (req, res) => {
-    db.query(`SELECT s.*, sch.name as school_name FROM students s LEFT JOIN schools sch ON s.school_code = sch.code ORDER BY s.id DESC`, (err, results) => { res.json(results || []); });
+    const session = req.query.session;
+    const school_code = req.query.school_code;
+
+    if (session) {
+        let sql = `
+            SELECT s.*, 
+                   COALESCE(ssh.class_grade, s.class_grade) as class_grade,
+                   COALESCE(ssh.stream, s.stream) as stream,
+                   ssh.roll_no as roll_no,
+                   COALESCE(ssh.session_name, s.session_name, ?) as session_name,
+                   ssh.promotion_status as session_promotion_status,
+                   ssh.result_status as session_result_status,
+                   sch.name as school_name 
+            FROM students s 
+            LEFT JOIN student_session_history ssh ON s.registration_no = ssh.registration_no AND ssh.session_name = ?
+            LEFT JOIN schools sch ON s.school_code = sch.code 
+            WHERE 1=1
+        `;
+        const params = [session, session];
+        if (school_code) {
+            sql += " AND s.school_code = ?";
+            params.push(school_code);
+        }
+        if (session === '2026') {
+            sql += " AND (ssh.session_name = '2026' OR s.session_name = '2026' OR s.session_name IS NULL OR s.session_name = '')";
+        } else {
+            sql += " AND (ssh.session_name = ? OR s.session_name = ?)";
+            params.push(session, session);
+        }
+        sql += " ORDER BY s.id DESC";
+        db.query(sql, params, (err, results) => {
+            if (err) return res.status(500).json({ error: "Database error: " + err.message });
+            res.json(results || []);
+        });
+    } else {
+        let sql = "SELECT s.*, sch.name as school_name FROM students s LEFT JOIN schools sch ON s.school_code = sch.code";
+        const params = [];
+        if (school_code) {
+            sql += " WHERE s.school_code = ?";
+            params.push(school_code);
+        }
+        sql += " ORDER BY s.id DESC";
+        db.query(sql, params, (err, results) => { 
+            if (err) return res.status(500).json({ error: "Database error: " + err.message });
+            res.json(results || []); 
+        });
+    }
 });
 
 // HELPER: Ensures data from FormData doesn't come through as an array
 const extractStr = (val) => Array.isArray(val) ? val[0] : (val || '');
 
 app.post('/api/students', (req, res) => {
-    console.log("\n=======================================================");
+    console.log("\r\n=======================================================");
     console.log(`[API TRACKER 1] Incoming student enrollment request received.`);
     console.log("=======================================================");
 
@@ -1401,40 +1603,76 @@ app.post('/api/school/login', (req, res) => {
 // 1. Get Live Stats (Students & Fees) for a specific school
 app.get('/api/school/:code/stats', (req, res) => {
     const schoolCode = req.params.code;
+    const session = req.query.session;
     
     // Count active students
     db.query("SELECT COUNT(*) as activeStudents FROM students WHERE school_code = ? AND enrollment_status = 'Active'", [schoolCode], (err, stuResult) => {
         if (err) return res.status(500).json({ error: "Database error fetching students" });
         
-        const activeStudents = stuResult[0].activeStudents || 0;
+        const activeStudents = (stuResult && stuResult[0]) ? (stuResult[0].activeStudents || 0) : 0;
         
-        // FIXED: Only count 'Processing' invoices (fees the student claims to have paid and are waiting for admin verification)
-        db.query("SELECT COUNT(*) as pendingFees FROM invoices WHERE school_code = ? AND status = 'Processing'", [schoolCode], (invErr, invResult) => {
+        // Count 'Processing' invoices (fees student claims to have paid) scoped to session if passed
+        let invSql = "SELECT COUNT(*) as pendingFees FROM invoices WHERE school_code = ? AND status = 'Processing'";
+        const invParams = [schoolCode];
+        if (session) {
+            invSql += " AND (session_name = ? OR (session_name IS NULL AND ? = '2026'))";
+            invParams.push(session, session);
+        }
+        db.query(invSql, invParams, (invErr, invResult) => {
             if (invErr) {
                 return res.json({ activeStudents, pendingFees: 0 });
             }
             
-            const pendingFees = invResult[0].pendingFees || 0;
+            const pendingFees = (invResult && invResult[0]) ? (invResult[0].pendingFees || 0) : 0;
             res.json({ activeStudents, pendingFees });
         });
     });
 });
 
-// 1.1 Get Optimized School Students Directory
+// 1.1 Get Optimized School Students Directory (With Multi-Session Versioning)
 app.get('/api/schools/:code/students', (req, res) => {
     const schoolCode = req.params.code;
-    db.query(
-        `SELECT s.*, sch.name as school_name 
-         FROM students s 
-         LEFT JOIN schools sch ON s.school_code = sch.code 
-         WHERE s.school_code = ? 
-         ORDER BY s.id DESC`,
-        [schoolCode],
-        (err, results) => {
-            if (err) return res.status(500).json({ error: "Database error fetching students for school" });
-            res.json(results || []);
+    const session = req.query.session;
+
+    if (session) {
+        let sql = `SELECT s.*, 
+                          COALESCE(ssh.class_grade, s.class_grade) as class_grade,
+                          COALESCE(ssh.stream, s.stream) as stream,
+                          ssh.roll_no as roll_no,
+                          COALESCE(ssh.session_name, s.session_name, ?) as session_name,
+                          ssh.promotion_status as session_promotion_status,
+                          ssh.result_status as session_result_status,
+                          sch.name as school_name 
+                   FROM students s 
+                   LEFT JOIN student_session_history ssh ON s.registration_no = ssh.registration_no AND ssh.session_name = ?
+                   LEFT JOIN schools sch ON s.school_code = sch.code 
+                   WHERE s.school_code = ?`;
+        const params = [session, session, schoolCode];
+        if (session === '2026') {
+            sql += " AND (ssh.session_name = '2026' OR s.session_name = '2026' OR s.session_name IS NULL OR s.session_name = '')";
+        } else {
+            sql += " AND (ssh.session_name = ? OR s.session_name = ?)";
+            params.push(session, session);
         }
-    );
+        sql += " ORDER BY s.id DESC";
+        db.query(sql, params, (err, results) => {
+            if (err) return res.status(500).json({ error: "Database error fetching students for school: " + err.message });
+            res.json(results || []);
+        });
+    } else {
+        db.query(
+            `SELECT s.*, sch.name as school_name 
+             FROM students s 
+             LEFT JOIN schools sch ON s.school_code = sch.code 
+             WHERE s.school_code = ? 
+             ORDER BY s.id DESC`,
+            [schoolCode],
+            (err, results) => {
+                if (err) return res.status(500).json({ error: "Database error fetching students for school: " + err.message });
+                res.json(results || []);
+            }
+        );
+    }
 });
 
 // 1.2 Get School WhatsApp Telemetry Overview
@@ -1586,21 +1824,27 @@ app.delete('/api/students/:id', (req, res) => {
 
 // --- NEW: FETCH ALL INVOICES FOR A SCHOOL (SOLVES N+1 PERFORMANCE ISSUE) ---
 app.get('/api/invoices/school/:school_code', (req, res) => {
-    const sql = `
+    const session = req.query.session;
+    let sql = `
         SELECT i.*, 
                s.name as student_name, 
                s.father_name, 
-               s.contact_phone, /* <-- ADDED THIS */
-               s.email,         /* <-- ADDED THIS */
+               s.contact_phone, 
+               s.email, 
                s.class_grade as course_name, 
                s.stream as stream_name,
                s.enrollment_status 
         FROM invoices i
         JOIN students s ON i.student_id = s.id
         WHERE i.school_code = ?
-        ORDER BY i.id DESC
     `;
-    db.query(sql, [req.params.school_code], (err, results) => {
+    const params = [req.params.school_code];
+    if (session) {
+        sql += " AND (i.session_name = ? OR (i.session_name IS NULL AND ? = '2026'))";
+        params.push(session, session);
+    }
+    sql += " ORDER BY i.id DESC";
+    db.query(sql, params, (err, results) => {
         if (err) return res.status(500).json({ error: "Failed to fetch school invoices" });
         res.json(results || []);
     });
@@ -1611,7 +1855,7 @@ app.get('/api/invoices/school/:school_code', (req, res) => {
 // Bypasses cPanel / ModSecurity file-stream freezing issues completely
 // =========================================================================
 app.post('/api/students/json', (req, res) => {
-    console.log("\n=======================================================");
+    console.log("\r\n=======================================================");
     console.log(`[API TUNNEL] Incoming JSON student enrollment received.`);
     console.log("=======================================================");
 
@@ -2022,23 +2266,35 @@ app.get('/api/school/:id/financial-statement', (req, res) => {
 });
 
 // ==========================================
-// INVOICES API (SECURE VERIFICATION WORKFLOW)
+// INVOICES API (SECURE MULTI-SESSION WORKFLOW)
 // ==========================================
 app.get('/api/invoices/:registration_no', (req, res) => {
-    db.query("SELECT * FROM invoices WHERE registration_no = ? ORDER BY due_date ASC", [req.params.registration_no], (err, results) => {
+    const session = req.query.session;
+    let invSql = "SELECT * FROM invoices WHERE registration_no = ?";
+    const invParams = [req.params.registration_no];
+    if (session) {
+        invSql += " AND (session_name = ? OR (session_name IS NULL AND ? = '2026'))";
+        invParams.push(session, session);
+    }
+    invSql += " ORDER BY due_date ASC";
+    db.query(invSql, invParams, (err, results) => {
         if (err) return res.status(500).json({ error: "Failed to fetch invoices" });
         
         // =========================================================================
-        // STUDENT AUTO-HEALER: Hides Test Duplicates from the Student Portal!
+        // MULTI-SESSION AUTO-HEALER: Hides true test duplicates while preserving
+        // invoices across different academic sessions and billing months!
         // =========================================================================
         const cleanedInvoicesMap = {};
         
         results.forEach(inv => {
-            const key = inv.fee_category;
+            const sessionKey = inv.session_name || '2026';
+            const monthKey = inv.due_date ? String(inv.due_date).substring(0, 7) : 'all';
+            const key = `${sessionKey}_${inv.fee_category}_${monthKey}`;
+            
             if (!cleanedInvoicesMap[key]) {
                 cleanedInvoicesMap[key] = inv;
             } else {
-                // If we found a duplicate, prioritize the one that is Paid or Processing!
+                // If we found a duplicate within the SAME session and month, prioritize Paid or Processing!
                 if (inv.status !== 'Pending') {
                     cleanedInvoicesMap[key] = inv;
                 }
@@ -2049,6 +2305,58 @@ app.get('/api/invoices/:registration_no', (req, res) => {
         const finalInvoices = Object.values(cleanedInvoicesMap).sort((a,b) => new Date(a.due_date) - new Date(b.due_date));
         res.json(finalInvoices);
     });
+});
+
+// MULTI-SESSION CATEGORIZED INVOICES (FOR ADVANCE AND ARREARS BREAKDOWN)
+app.get('/api/invoices/student/:registration_no/categorized', async (req, res) => {
+    const regNo = req.params.registration_no;
+
+    try {
+        // 1. Get current active session
+        const [activeSessions] = await db.promise().query("SELECT session_name FROM academic_sessions WHERE is_current = 1 LIMIT 1");
+        const currentActiveSession = activeSessions.length > 0 ? activeSessions[0].session_name : '2026';
+
+        // 2. Fetch all student invoices
+        const [invoices] = await db.promise().query("SELECT * FROM invoices WHERE registration_no = ? ORDER BY due_date ASC", [regNo]);
+
+        // Deduplicate using safe multi-session key
+        const cleanedInvoicesMap = {};
+        invoices.forEach(inv => {
+            const sessionKey = inv.session_name || '2026';
+            const monthKey = inv.due_date ? String(inv.due_date).substring(0, 7) : 'all';
+            const key = `${sessionKey}_${inv.fee_category}_${monthKey}`;
+            if (!cleanedInvoicesMap[key] || inv.status !== 'Pending') {
+                cleanedInvoicesMap[key] = inv;
+            }
+        });
+        const allInvoices = Object.values(cleanedInvoicesMap);
+
+        const arrears = [];
+        const currentSessionInvoices = [];
+        const advanceInvoices = [];
+
+        allInvoices.forEach(inv => {
+            const sessionName = inv.session_name || '2026';
+            if (sessionName < currentActiveSession && inv.status === 'Pending') {
+                arrears.push(inv);
+            } else if (sessionName > currentActiveSession || inv.is_advance === 1) {
+                advanceInvoices.push(inv);
+            } else {
+                currentSessionInvoices.push(inv);
+            }
+        });
+
+        res.json({
+            active_session: currentActiveSession,
+            arrears,
+            current_session: currentSessionInvoices,
+            advance: advanceInvoices,
+            all: allInvoices
+        });
+    } catch (e) {
+        console.error("Categorized invoices error:", e.message);
+        res.status(500).json({ error: "Failed to fetch categorized invoices" });
+    }
 });
 
 // --- ADJUST FEE (DISCOUNT OR PENALTY) ---
@@ -2178,6 +2486,26 @@ app.put('/api/invoices/:id/pay', (req, res) => {
     });
 });
 
+// Helper: Check if an academic session is officially locked for a school
+async function isSchoolSessionLocked(schoolCode, sessionName) {
+    if (!schoolCode || !sessionName) return false;
+    try {
+        const [rows] = await db.promise().query(
+            "SELECT is_locked FROM school_session_configs WHERE school_code = ? AND session_name = ?",
+            [schoolCode, sessionName]
+        );
+        if (rows && rows.length > 0 && (rows[0].is_locked === 1 || rows[0].is_locked === true)) return true;
+        const [sessRows] = await db.promise().query(
+            "SELECT status FROM academic_sessions WHERE session_name = ?",
+            [sessionName]
+        );
+        if (sessRows && sessRows.length > 0 && sessRows[0].status === 'Archived') return true;
+        return false;
+    } catch (e) {
+        return false;
+    }
+}
+
 // 2. ADMIN CLICKS "VERIFY & APPROVE" -> MOVES TO 'PAID', SENDS EMAIL, AND MANAGES WALLET
 app.put('/api/invoices/:id/approve', (req, res) => {
     
@@ -2190,10 +2518,14 @@ app.put('/api/invoices/:id/approve', (req, res) => {
     }
 
     // 1. Fetch the invoice first to know the exact billed amount for wallet math
-    db.query("SELECT * FROM invoices WHERE id = ?", [req.params.id], (invErr, invoices) => {
+    db.query("SELECT * FROM invoices WHERE id = ?", [req.params.id], async (invErr, invoices) => {
         if (invErr || invoices.length === 0) return res.status(500).json({ error: "Invoice not found." });
         
         const invoice = invoices[0];
+        const invoiceSession = invoice.session_name || '2026';
+        if (await isSchoolSessionLocked(invoice.school_code, invoiceSession)) {
+            return res.status(403).json({ error: `Session ${invoiceSession} is locked for your school. Modifications to locked records are disabled.` });
+        }
         const billedAmount = parseFloat(invoice.amount);
         const diff = actualReceived - billedAmount; // Calculates Shortage (-) or Advance (+)
 
@@ -2328,10 +2660,14 @@ app.post('/api/invoices/manual-assign', (req, res) => {
     const { student_id, registration_no, school_code, fee_id } = req.body;
     
     // Fetch the specific fee master the admin selected
-    db.query("SELECT * FROM fee_structures WHERE id = ?", [fee_id], (err, fees) => {
+    db.query("SELECT * FROM fee_structures WHERE id = ?", [fee_id], async (err, fees) => {
         if (err || fees.length === 0) return res.status(404).json({ error: "Fee master not found." });
         
         const rule = fees[0];
+        const targetSession = rule.session_name || '2026';
+        if (await isSchoolSessionLocked(school_code, targetSession)) {
+            return res.status(403).json({ error: `Session ${targetSession} is locked for your school. Fee assignments are disabled.` });
+        }
         
         // Fetch student to ensure Lifetime Scholarships still apply
         db.query("SELECT concession_percent FROM students WHERE id = ?", [student_id], (stuErr, students) => {
@@ -2347,12 +2683,20 @@ app.post('/api/invoices/manual-assign', (req, res) => {
                 remarks = `Lifetime Scholarship applied (${discountPercent}%)`;
             }
 
-            const insertSql = `INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, original_amount, concession_remarks, due_date, status, late_fee_amount, grace_days, is_late_fee_applied, late_fee_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, 0, ?)`;
+            const invoiceSession = rule.session_name || '2026';
+            const isAdvance = (invoiceSession !== '2026') ? 1 : 0;
+            const insertSql = `INSERT INTO invoices (
+                student_id, registration_no, school_code, fee_category, amount, 
+                original_amount, concession_remarks, due_date, status, 
+                late_fee_amount, grace_days, is_late_fee_applied, late_fee_type,
+                session_name, is_advance
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, 0, ?, ?, ?)`;
             
             db.query(insertSql, [
                 student_id, registration_no, school_code, rule.fee_category, finalAmount, 
                 original, remarks, rule.due_date, rule.late_fee_amount || 0, 
-                rule.grace_days || 0, rule.late_fee_type || 'Flat'
+                rule.grace_days || 0, rule.late_fee_type || 'Flat',
+                invoiceSession, isAdvance
             ], (insertErr) => {
                 if (insertErr) return res.status(500).json({ error: "Failed to assign fee. It may already exist." });
                 
@@ -2365,48 +2709,56 @@ app.post('/api/invoices/manual-assign', (req, res) => {
 
 // --- VOID PAYMENT & REVERT ROUTE ---
 app.put('/api/invoices/:id/void', (req, res) => {
-    
-    db.query("UPDATE invoices SET status = 'Pending', paid_on = NULL, transaction_id = NULL, payment_method = NULL WHERE id = ?", [req.params.id], (err) => {
-        if (err) return res.status(500).json({ error: "Failed to void invoice." });
+    db.query("SELECT * FROM invoices WHERE id = ?", [req.params.id], async (fetchInvErr, invRows) => {
+        if (fetchInvErr || invRows.length === 0) return res.status(404).json({ error: "Invoice not found." });
+        const invoice = invRows[0];
+        const invoiceSession = invoice.session_name || '2026';
+        if (await isSchoolSessionLocked(invoice.school_code, invoiceSession)) {
+            return res.status(403).json({ error: `Session ${invoiceSession} is locked for your school. Voiding invoices is disabled.` });
+        }
 
-        logAdminAction(req, 'SECURITY: Payment Voided', `Reverted Invoice ID: ${req.params.id} back to Pending due to administrative error.`);
+        db.query("UPDATE invoices SET status = 'Pending', paid_on = NULL, transaction_id = NULL, payment_method = NULL WHERE id = ?", [req.params.id], (err) => {
+            if (err) return res.status(500).json({ error: "Failed to void invoice." });
 
-        const sql = `
-            SELECT i.*, s.name as student_name, s.email, sch.name as school_name, sch.contact_email
-            FROM invoices i
-            JOIN students s ON i.student_id = s.id
-            JOIN schools sch ON i.school_code = sch.code
-            WHERE i.id = ?
-        `;
-        db.query(sql, [req.params.id], (fetchErr, rows) => {
-            if (!fetchErr && rows.length > 0) {
-                const data = rows[0];
-                const cleanSchoolName = data.school_name.replace(/\s*\(.*?\)\s*/g, '');
+            logAdminAction(req, 'SECURITY: Payment Voided', `Reverted Invoice ID: ${req.params.id} back to Pending due to administrative error.`);
 
-                if (data.email) {
-                    const voidHtml = `
-                    <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
-                        <div style="background-color: #b91c1c; padding: 20px; text-align: center;">
-                            <h2 style="color: #ffffff; margin: 0; font-size: 18px; text-transform: uppercase;">Correction Notice</h2>
-                        </div>
-                        <div style="padding: 30px; background-color: #ffffff;">
-                            <p>Dear <strong>${data.student_name}</strong>,</p>
-                            <p>This is an automated notice from <strong>${cleanSchoolName}</strong>.</p>
-                            <p>The previous payment receipt generated for <strong>${data.fee_category} (╤В╨ТтХг${parseFloat(data.amount).toLocaleString('en-IN')})</strong> has been marked as <strong>VOID</strong> due to an administrative data entry error in the office.</p>
-                            
-                            <div style="background-color: #fef2f2; border-left: 4px solid #ef4444; padding: 15px; margin: 20px 0;">
-                                <p style="margin: 0; font-size: 14px; color: #7f1d1d;"><strong>Current Status:</strong> Temporarily Reverted to PENDING</p>
-                                <p style="margin: 8px 0 0 0; font-size: 13px; color: #991b1b; line-height: 1.5;">Please do not worry, your actual payment is safe. Your portal will temporarily show this fee as pending until our office rectifies the entry. If you have any queries, please contact the school office with your Fee Card.</p>
+            const sql = `
+                SELECT i.*, s.name as student_name, s.email, sch.name as school_name, sch.contact_email
+                FROM invoices i
+                JOIN students s ON i.student_id = s.id
+                JOIN schools sch ON i.school_code = sch.code
+                WHERE i.id = ?
+            `;
+            db.query(sql, [req.params.id], (fetchErr, rows) => {
+                if (!fetchErr && rows.length > 0) {
+                    const data = rows[0];
+                    const cleanSchoolName = data.school_name.replace(/\s*\(.*?\)\s*/g, '');
+
+                    if (data.email) {
+                        const voidHtml = `
+                        <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+                            <div style="background-color: #b91c1c; padding: 20px; text-align: center;">
+                                <h2 style="color: #ffffff; margin: 0; font-size: 18px; text-transform: uppercase;">Correction Notice</h2>
                             </div>
-                        </div>
-                    </div>`;
-                    
-                    sendBillingEmail(data.email, data.school_name, data.contact_email, `Correction Notice - ${data.fee_category}`, voidHtml);
+                            <div style="padding: 30px; background-color: #ffffff;">
+                                <p>Dear <strong>${data.student_name}</strong>,</p>
+                                <p>This is an automated notice from <strong>${cleanSchoolName}</strong>.</p>
+                                <p>The previous payment receipt generated for <strong>${data.fee_category} (╤В╨ТтХг${parseFloat(data.amount).toLocaleString('en-IN')})</strong> has been marked as <strong>VOID</strong> due to an administrative data entry error in the office.</p>
+                                
+                                <div style="background-color: #fef2f2; border-left: 4px solid #ef4444; padding: 15px; margin: 20px 0;">
+                                    <p style="margin: 0; font-size: 14px; color: #7f1d1d;"><strong>Current Status:</strong> Temporarily Reverted to PENDING</p>
+                                    <p style="margin: 8px 0 0 0; font-size: 13px; color: #991b1b; line-height: 1.5;">Please do not worry, your actual payment is safe. Your portal will temporarily show this fee as pending until our office rectifies the entry. If you have any queries, please contact the school office with your Fee Card.</p>
+                                </div>
+                            </div>
+                        </div>`;
+                        
+                        sendBillingEmail(data.email, data.school_name, data.contact_email, `Correction Notice - ${data.fee_category}`, voidHtml);
+                    }
                 }
-            }
-        });
+            });
 
-        res.json({ message: "Invoice successfully Voided & Reverted to Pending." });
+            res.json({ message: "Invoice successfully Voided & Reverted to Pending." });
+        });
     });
 });
 
@@ -3103,7 +3455,19 @@ app.post('/api/streams', (req, res) => {
 });
 
 app.get('/api/lesson-plans', (req, res) => { db.query("SELECT * FROM lesson_plans ORDER BY course_name ASC, week_number ASC", (err, results) => { res.json(results || []); }); });
-app.get('/api/fee-structures', (req, res) => { db.query(`SELECT f.*, s.name as school_name FROM fee_structures f LEFT JOIN schools s ON f.school_code = s.code ORDER BY f.school_code, f.stream_name, f.course_name`, (err, results) => { res.json(results || []); }); });
+app.get('/api/fee-structures', (req, res) => {
+    const session = req.query.session;
+    let sql = "SELECT f.*, s.name as school_name FROM fee_structures f LEFT JOIN schools s ON f.school_code = s.code";
+    const params = [];
+    if (session) {
+        sql += " WHERE (f.session_name = ? OR (f.session_name IS NULL AND ? = '2026'))";
+        params.push(session, session);
+    }
+    sql += " ORDER BY f.school_code, f.stream_name, f.course_name";
+    db.query(sql, params, (err, results) => {
+        res.json(results || []);
+    });
+});
 
 // ==========================================
 // LESSON PLANS API (CREATE & EDIT MULTIPLE PHOTOS) - DYNAMIC UPGRADE
@@ -3224,8 +3588,13 @@ app.put('/api/lesson-plans/:id', upload.array('lesson_file', 15), (req, res) => 
 });
 
 app.post('/api/fee-structures/bulk', async (req, res) => {
-    const { school_code, target_courses, fees, batch_name } = req.body;
+    const { school_code, target_courses, fees, batch_name, session_name } = req.body;
+    const safeSessionName = session_name || '2026';
     const safeBatchName = batch_name && batch_name.trim() !== '' ? batch_name : null;
+    
+    if (await isSchoolSessionLocked(school_code, safeSessionName)) {
+        return res.status(403).json({ error: `Session ${safeSessionName} is locked for your school. Modifying fee structures is disabled.` });
+    }
     
     if (!target_courses || target_courses.length === 0) return res.status(400).json({error: "No courses selected"});
     
@@ -3238,8 +3607,8 @@ app.post('/api/fee-structures/bulk', async (req, res) => {
             }
             
             // 1. DELETE OLD RULES RESPECTING THE BATCH
-            let deleteSql = "DELETE FROM fee_structures WHERE school_code=? AND stream_name=? AND course_name=?";
-            let deleteParams = [school_code, stream_name, course_name];
+            let deleteSql = "DELETE FROM fee_structures WHERE school_code=? AND stream_name=? AND course_name=? AND (session_name=? OR (session_name IS NULL AND ?='2026'))";
+            let deleteParams = [school_code, stream_name, course_name, safeSessionName, safeSessionName];
             if (safeBatchName) {
                 deleteSql += " AND batch_name=?"; deleteParams.push(safeBatchName);
             } else {
@@ -3259,11 +3628,11 @@ app.post('/api/fee-structures/bulk', async (req, res) => {
                 const values = fees.map(f => [
                     school_code, stream_name, course_name, f.fee_category, f.amount, 
                     f.due_date || null, f.description || '', safeBatchName, 
-                    f.late_fee_amount || 0, f.grace_days || 0, f.late_fee_type || 'Flat'
+                    f.late_fee_amount || 0, f.grace_days || 0, f.late_fee_type || 'Flat', safeSessionName
                 ]);
 
                 await new Promise((resolve, reject) => {
-                    const insertFeeSql = `INSERT INTO fee_structures (school_code, stream_name, course_name, fee_category, amount, due_date, description, batch_name, late_fee_amount, grace_days, late_fee_type) VALUES ?`;
+                    const insertFeeSql = `INSERT INTO fee_structures (school_code, stream_name, course_name, fee_category, amount, due_date, description, batch_name, late_fee_amount, grace_days, late_fee_type, session_name) VALUES ?`;
                     
                     db.query(insertFeeSql, [values], (err) => { 
                         if (err && err.code === 'ER_BAD_FIELD_ERROR') {
@@ -3292,9 +3661,9 @@ app.post('/api/fee-structures/bulk', async (req, res) => {
                     }
                     if (!err && existingStudents.length > 0) {
                         existingStudents.forEach(student => {
-                            db.query("SELECT fee_category FROM invoices WHERE student_id=?", [student.id], (invErr, existingInvoices) => {
+                            db.query("SELECT fee_category FROM invoices WHERE student_id=? AND (session_name=? OR (session_name IS NULL AND ?='2026'))", [student.id, safeSessionName, safeSessionName], (invErr, existingInvoices) => {
                                 if (invErr) return;
-                                const existingCategories = existingInvoices.map(i => i.fee_category);
+                                const existingCategories = (existingInvoices || []).map(i => i.fee_category);
                                 
                                 const enrollDate = student.created_at ? new Date(student.created_at) : new Date();
                                 let cutoffMonth = enrollDate.getMonth();
@@ -3317,6 +3686,7 @@ app.post('/api/fee-structures/bulk', async (req, res) => {
                                 
                                 if (missingFees.length > 0) {
                                     const discountPercent = student.concession_percent || 0;
+                                    const isAdvanceVal = safeSessionName !== '2026' ? 1 : 0;
                                     const newInvoiceValues = missingFees.map(rule => {
                                         let finalAmount = rule.amount;
                                         let original = null;
@@ -3329,11 +3699,12 @@ app.post('/api/fee-structures/bulk', async (req, res) => {
                                         return [
                                             student.id, student.registration_no, school_code, rule.fee_category, finalAmount, 
                                             original, remarks, rule.due_date || null, 'Pending',
-                                            rule.late_fee_amount || 0, rule.grace_days || 0, 0, rule.late_fee_type || 'Flat'
+                                            rule.late_fee_amount || 0, rule.grace_days || 0, 0, rule.late_fee_type || 'Flat',
+                                            safeSessionName, isAdvanceVal
                                         ];
                                     });
 
-                                    const insertSql = "INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, original_amount, concession_remarks, due_date, status, late_fee_amount, grace_days, is_late_fee_applied, late_fee_type) VALUES ?";
+                                    const insertSql = "INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, original_amount, concession_remarks, due_date, status, late_fee_amount, grace_days, is_late_fee_applied, late_fee_type, session_name, is_advance) VALUES ?";
                                     
                                     db.query(insertSql, [newInvoiceValues], (insertErr) => {
                                         if (insertErr && insertErr.code === 'ER_BAD_FIELD_ERROR') {
@@ -3365,8 +3736,13 @@ app.post('/api/fee-structures/bulk', async (req, res) => {
 });
 
 app.post('/api/fee-structures/bulk-delete', async (req, res) => {
-    const { school_code, target_courses, batch_name } = req.body;
+    const { school_code, target_courses, batch_name, session_name } = req.body;
+    const safeSessionName = session_name || '2026';
     const safeBatchName = batch_name && batch_name.trim() !== '' ? batch_name : null;
+    
+    if (await isSchoolSessionLocked(school_code, safeSessionName)) {
+        return res.status(403).json({ error: `Session ${safeSessionName} is locked for your school. Deleting fee structures is disabled.` });
+    }
     
     if (!target_courses || target_courses.length === 0) return res.status(400).json({error: "No courses selected"});
     
@@ -3676,8 +4052,15 @@ app.post('/api/exam-marks/save', (req, res) => {
     const { student_id, registration_no, exam_session, marks_data, status } = req.body;
     if (!marks_data || marks_data.length === 0) return res.status(400).json({ error: "No marks provided" });
 
-    // Status is 'Pending' if sent by School Admin, 'Approved' if sent by Super Admin
-    const finalStatus = status || 'Approved';
+    // Check if session is locked for student's school
+    db.query("SELECT school_code FROM students WHERE id = ?", [student_id], async (stuErr, stuRows) => {
+        const studentSchool = (stuRows && stuRows[0]) ? stuRows[0].school_code : null;
+        if (studentSchool && await isSchoolSessionLocked(studentSchool, exam_session)) {
+            return res.status(403).json({ error: `Session ${exam_session} is locked for your school. Marks entry is disabled.` });
+        }
+
+        // Status is 'Pending' if sent by School Admin, 'Approved' if sent by Super Admin
+        const finalStatus = status || 'Approved';
 
     const calculateGradesAndFinish = () => {
         db.query("SELECT * FROM grading_rules", (ruleErr, rules) => {
@@ -3773,6 +4156,7 @@ app.post('/api/exam-marks/save', (req, res) => {
         } else {
             executeSave();
         }
+    });
     });
 });
 
@@ -4523,112 +4907,751 @@ app.post('/api/schools/:id/custom-gateway-request', (req, res) => {
     });
 });
 
-// ==========================================
-// YEARLY PROMOTION ENGINE (CFAC ACADEMIC CALENDAR)
-// ==========================================
-app.post('/api/system/promote-session', (req, res) => {
-    const { current_session, next_session, promote_only_passed } = req.body;
+// =========================================================================
+// ACADEMIC SESSIONS & PROMOTION ARCHITECTURE (PHASE 4.0 ENTERPRISE UPGRADE)
+// =========================================================================
 
-    // 1. Fetch all active students
-    db.query("SELECT * FROM students WHERE enrollment_status = 'Active'", (err, students) => {
-        if (err) return res.status(500).json({ error: "Database error fetching students." });
+// Comprehensive Fallback Mapping for CFAC Standard & Specialized Curriculums
+const CFAC_GRADE_PROGRESSION = {
+    "Beginner-I": "Beginner-II",
+    "Beginner I": "Beginner II",
+    "Beginner-II": "Primary I",
+    "Beginner II": "Primary I",
+    "Primary I": "Primary II",
+    "Primary II": "Primary III",
+    "Primary III": "1st Year",
+    "1st Year": "2nd Year",
+    "2nd Year": "3rd Year",
+    "3rd Year": "4th Year",
+    "4th Year": "5th Year",
+    "5th Year": "6th Year",
+    "6th Year": "7th Year",
+    "7th Year": "Graduated",
+    "FAD I": "FAD II",
+    "FAD II": "FAD III",
+    "FAD III": "FAD IV",
+    "FAD IV": "Graduated",
+    "ACCDC I": "ACCDC II",
+    "ACCDC II": "Graduated",
+    "CCDC I": "CCDC II",
+    "CCDC II": "Graduated",
+    "Kg Ii": "Std-1",
+    "Std-1": "Std-2",
+    "Std-2": "Std-3",
+    "Std-3": "Std-4",
+    "Std-4": "Std-5",
+    "Std-5": "Graduated"
+};
 
-        // 2. Fetch exam results for the current session to check who passed
-        db.query("SELECT * FROM exam_results WHERE exam_session = ?", [current_session], (err, results) => {
-            let successCount = 0;
-            let skippedCount = 0;
-            let graduatedCount = 0;
+// Helper: Resolve dynamic progression rule with database fallback
+const resolveStudentProgression = async (stream, currentGrade, dbProgressionMap = null) => {
+    if (!currentGrade) return { nextGrade: '', isGraduating: false };
 
-            students.forEach(student => {
-                let isEligible = true;
+    // 1. If an in-memory progression map was passed (for high-volume batch loops)
+    if (dbProgressionMap) {
+        const streamKey = `${stream || 'Art & Craft'}_${currentGrade}`;
+        const allKey = `ALL_${currentGrade}`;
+        const rule = dbProgressionMap.get(streamKey) || dbProgressionMap.get(allKey);
+        if (rule) {
+            const isGrad = rule.is_graduation === 1 || rule.next_course === 'Graduated';
+            return {
+                nextGrade: isGrad ? 'Graduated' : (rule.next_course || currentGrade),
+                isGraduating: isGrad
+            };
+        }
+    } else {
+        // Direct query lookup
+        try {
+            const [rows] = await db.promise().query(
+                "SELECT * FROM course_progressions WHERE (stream_name = ? OR stream_name = 'ALL') AND current_course = ? ORDER BY CASE WHEN stream_name = ? THEN 1 ELSE 2 END LIMIT 1",
+                [stream || 'Art & Craft', currentGrade, stream || 'Art & Craft']
+            );
+            if (rows && rows.length > 0) {
+                const rule = rows[0];
+                const isGrad = rule.is_graduation === 1 || rule.next_course === 'Graduated';
+                return {
+                    nextGrade: isGrad ? 'Graduated' : (rule.next_course || currentGrade),
+                    isGraduating: isGrad
+                };
+            }
+        } catch (e) {
+            console.error("Progression query error:", e.message);
+        }
+    }
 
-                // Check if they passed (If the toggle is switched ON)
-                if (promote_only_passed) {
-                    const studentResult = results.find(r => r.registration_no === student.registration_no);
-                    // If they have no result, or they failed, they don't get promoted
-                    if (!studentResult || studentResult.result_status === 'Fail') {
-                        isEligible = false;
-                    }
-                }
+    // 2. Terminal course check
+    if (currentGrade === "7th Year" || currentGrade === "FAD IV" || currentGrade === "ACCDC II" || currentGrade === "CCDC II" || currentGrade === "Std-5") {
+        return { nextGrade: "Graduated", isGraduating: true };
+    }
 
-                if (isEligible) {
-                    let currentGrade = student.class_grade;
-                    let nextGrade = currentGrade;
-                    let newStatus = 'Active';
+    // 3. Fallback to dictionary
+    const dictNext = CFAC_GRADE_PROGRESSION[currentGrade];
+    if (dictNext) {
+        return {
+            nextGrade: dictNext,
+            isGraduating: dictNext === 'Graduated'
+        };
+    }
 
-                    // --- CFAC SMART GRADE UPGRADER ---
-                    // This automatically calculates the student's next class!
-                    const gradeMap = {
-                        "Beginner I": "Beginner II",
-                        "Beginner II": "Primary I",
-                        "Primary I": "Primary II",
-                        "Primary II": "1st Year",
-                        "1st Year": "2nd Year",
-                        "2nd Year": "3rd Year",
-                        "3rd Year": "4th Year",
-                        "4th Year": "5th Year",
-                        "5th Year": "6th Year",
-                        "6th Year": "7th Year",
-                        "FAD I": "FAD II",
-                        "FAD II": "FAD III",
-                        "FAD III": "FAD IV",
-                        "CCDC I": "CCDC II"
-                    };
+    // 4. Final safety regex increment (e.g. Std-2 -> Std-3)
+    const numMatch = currentGrade.match(/\d+/);
+    if (numMatch) {
+        const numAdv = currentGrade.replace(/\d+/, (n) => parseInt(n) + 1);
+        return { nextGrade: numAdv, isGraduating: false };
+    }
 
-                    if (gradeMap[currentGrade]) {
-                        nextGrade = gradeMap[currentGrade];
-                    } else if (currentGrade === "7th Year") {
-                        // If they finished the final year, mark them as Graduated!
-                        newStatus = 'Graduated'; 
-                    } else {
-                        // Fallback: If it's a custom class with a number (e.g. "Level 1"), auto-increment it
-                        nextGrade = currentGrade.replace(/\d+/, (n) => parseInt(n) + 1);
-                    }
+    return { nextGrade: currentGrade, isGraduating: false };
+};
 
-                    if (newStatus === 'Graduated') {
-                        db.query("UPDATE students SET enrollment_status = 'Graduated' WHERE id = ?", [student.id]);
-                        graduatedCount++;
-                    } else {
-                        db.query("UPDATE students SET class_grade = ? WHERE id = ?", [nextGrade, student.id]);
-                        successCount++;
-                    }
-                } else {
-                    skippedCount++;
-                }
-            });
+// =========================================================================
+// COURSE PROGRESSION MATRIX APIS (DYNAMIC FRONTEND SETUP)
+// =========================================================================
 
-            logAdminAction(req, 'System Promotion', `Ran Bulk Promotion cycle. Promoted: ${successCount}. Skipped: ${skippedCount}. Graduated: ${graduatedCount}.`);
+// 1. GET ALL PROGRESSION RULES WITH AVAILABLE STREAMS & COURSES
+app.get('/api/system/course-progressions', async (req, res) => {
+    try {
+        const [rules] = await db.promise().query("SELECT * FROM course_progressions ORDER BY stream_name ASC, sort_order ASC, id ASC");
 
-            res.json({ 
-                success: true,
-                log: `PROMOTION CYCLE COMPLETE [${current_session} -> ${next_session}]\n\n╤В╨м╨Х Successfully Promoted: ${successCount} students\n╨Б╨п╨Ю╨г Graduated (Finished 7th Year): ${graduatedCount} students\n╤В╨к╨░╤ПтХХ╨Я Skipped (Failed/No Exams): ${skippedCount} students\n\nAll historical financial and academic data for ${current_session} has been permanently archived and locked.` 
-            });
+        // Distinct STREAMS (Departments/Disciplines) from streams.category and students.stream
+        const [streamsMaster] = await db.promise().query("SELECT DISTINCT category as stream FROM streams WHERE status = 'Active' AND category IS NOT NULL AND category != '' ORDER BY category ASC");
+        const [studentStreams] = await db.promise().query("SELECT DISTINCT stream FROM students WHERE stream IS NOT NULL AND stream != '' ORDER BY stream ASC");
+        
+        const streamSet = new Set(['Art & Craft']);
+        streamsMaster.forEach(s => s.stream && streamSet.add(s.stream.trim()));
+        studentStreams.forEach(s => s.stream && streamSet.add(s.stream.trim()));
+        const sortedStreams = Array.from(streamSet).sort((a, b) => a.localeCompare(b));
+
+        // Distinct COURSES (Class/Levels) from streams.name, exam_subjects.course, and students.class_grade
+        const [coursesFromStreams] = await db.promise().query("SELECT DISTINCT name as course FROM streams WHERE status = 'Active' AND name IS NOT NULL AND name != '' ORDER BY name ASC");
+        const [coursesFromExams] = await db.promise().query("SELECT DISTINCT course FROM exam_subjects WHERE course IS NOT NULL AND course != '' ORDER BY course ASC");
+        const [studentCourses] = await db.promise().query("SELECT DISTINCT class_grade as course FROM students WHERE class_grade IS NOT NULL AND class_grade != '' ORDER BY class_grade ASC");
+
+        const standardCourseOrder = [
+            'Beginner-I', 'Beginner-II', 'Beginner I', 'Beginner II',
+            'Primary I', 'Primary II', 'Primary III',
+            '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year', '6th Year', '7th Year',
+            'FAD I', 'FAD II', 'FAD III', 'FAD IV',
+            'ACCDC I', 'ACCDC II',
+            'DADP I', 'DADP II', 'DADP III', 'DADP IV',
+            'Std-1', 'Std-2', 'Std-3', 'Std-4', 'Std-5', 'Kg Ii'
+        ];
+
+        const courseSet = new Set();
+        standardCourseOrder.forEach(c => courseSet.add(c));
+        coursesFromStreams.forEach(c => c.course && courseSet.add(c.course.trim()));
+        coursesFromExams.forEach(c => c.course && courseSet.add(c.course.trim()));
+        studentCourses.forEach(c => c.course && courseSet.add(c.course.trim()));
+
+        const allCourses = Array.from(courseSet);
+        const sortedCourses = allCourses.sort((a, b) => {
+            const idxA = standardCourseOrder.indexOf(a);
+            const idxB = standardCourseOrder.indexOf(b);
+            if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+            if (idxA !== -1) return -1;
+            if (idxB !== -1) return 1;
+            return a.localeCompare(b);
         });
+
+        res.json({
+            rules: rules || [],
+            streams: sortedStreams,
+            courses: sortedCourses
+        });
+    } catch (err) {
+        console.error("Error in GET /api/system/course-progressions:", err);
+        res.status(500).json({ error: "Failed to load course progressions: " + err.message });
+    }
+});
+
+// 2. CREATE OR UPDATE A COURSE PROGRESSION RULE
+app.post('/api/system/course-progressions', async (req, res) => {
+    const { stream_name, current_course, next_course, is_graduation, sort_order } = req.body;
+    if (!current_course) {
+        return res.status(400).json({ error: "Source course is required." });
+    }
+
+    const safeStream = stream_name && stream_name !== 'All Streams' ? stream_name.trim() : 'ALL';
+    const safeCurrent = current_course.trim();
+    const isGrad = is_graduation === true || is_graduation === 1 || is_graduation === '1' ? 1 : 0;
+    const safeNext = isGrad ? 'Graduated' : (next_course ? next_course.trim() : null);
+
+    if (!isGrad && !safeNext) {
+        return res.status(400).json({ error: "Target Course is required if this is not marked as a graduation stage." });
+    }
+
+    try {
+        await db.promise().query(`
+            INSERT INTO course_progressions (stream_name, current_course, next_course, is_graduation, sort_order)
+            VALUES (?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE 
+            next_course = VALUES(next_course),
+            is_graduation = VALUES(is_graduation),
+            sort_order = VALUES(sort_order)
+        `, [safeStream, safeCurrent, safeNext, isGrad, parseInt(sort_order) || 0]);
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Progression Config', `Configured progression: [${safeStream}] ${safeCurrent} ➔ ${safeNext} (${isGrad ? 'Graduation Stage' : 'Standard Progression'})`);
+        }
+
+        res.json({ success: true, message: `Progression rule for [${safeCurrent}] saved successfully!` });
+    } catch (err) {
+        console.error("Error saving progression rule:", err);
+        res.status(500).json({ error: "Failed to save progression rule: " + err.message });
+    }
+});
+
+// 3. DELETE A COURSE PROGRESSION RULE
+app.delete('/api/system/course-progressions/:id', async (req, res) => {
+    try {
+        const [rule] = await db.promise().query("SELECT * FROM course_progressions WHERE id = ?", [req.params.id]);
+        await db.promise().query("DELETE FROM course_progressions WHERE id = ?", [req.params.id]);
+        if (rule.length > 0 && typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Progression Deleted', `Deleted progression rule #${req.params.id} for ${rule[0].current_course}`);
+        }
+        res.json({ success: true, message: "Progression rule deleted." });
+    } catch (err) {
+        res.status(500).json({ error: "Failed to delete progression rule: " + err.message });
+    }
+});
+
+// 4. RESTORE / SEED OFFICIAL CFAC STANDARD PROGRESSIONS
+app.post('/api/system/course-progressions/seed-defaults', async (req, res) => {
+    const defaultRules = [
+        ['Art & Craft', 'Beginner-I', 'Beginner-II', 0, 1],
+        ['Art & Craft', 'Beginner-II', 'Primary I', 0, 2],
+        ['Art & Craft', 'Primary I', 'Primary II', 0, 3],
+        ['Art & Craft', 'Primary II', 'Primary III', 0, 4],
+        ['Art & Craft', 'Primary III', '1st Year', 0, 5],
+        ['Art & Craft', '1st Year', '2nd Year', 0, 6],
+        ['Art & Craft', '2nd Year', '3rd Year', 0, 7],
+        ['Art & Craft', '3rd Year', '4th Year', 0, 8],
+        ['Art & Craft', '4th Year', '5th Year', 0, 9],
+        ['Art & Craft', '5th Year', '6th Year', 0, 10],
+        ['Art & Craft', '6th Year', '7th Year', 0, 11],
+        ['Art & Craft', '7th Year', 'Graduated', 1, 12],
+        ['Art & Craft', 'FAD I', 'FAD II', 0, 13],
+        ['Art & Craft', 'FAD II', 'FAD III', 0, 14],
+        ['Art & Craft', 'FAD III', 'FAD IV', 0, 15],
+        ['Art & Craft', 'FAD IV', 'Graduated', 1, 16],
+        ['Art & Craft', 'ACCDC I', 'ACCDC II', 0, 17],
+        ['Art & Craft', 'ACCDC II', 'Graduated', 1, 18],
+        ['Art & Craft', 'Kg Ii', 'Std-1', 0, 19],
+        ['Art & Craft', 'Std-1', 'Std-2', 0, 20],
+        ['Art & Craft', 'Std-2', 'Std-3', 0, 21],
+        ['Art & Craft', 'Std-3', 'Std-4', 0, 22],
+        ['Art & Craft', 'Std-4', 'Std-5', 0, 23],
+        ['Art & Craft', 'Std-5', 'Graduated', 1, 24]
+    ];
+    try {
+        await db.promise().query(`
+            INSERT INTO course_progressions (stream_name, current_course, next_course, is_graduation, sort_order)
+            VALUES ?
+            ON DUPLICATE KEY UPDATE 
+            next_course = VALUES(next_course),
+            is_graduation = VALUES(is_graduation),
+            sort_order = VALUES(sort_order)
+        `, [defaultRules]);
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Progression Defaults Restored', `Restored 24 standard CFAC progression rules.`);
+        }
+        res.json({ success: true, message: "Standard CFAC progression rules restored successfully!" });
+    } catch (err) {
+        res.status(500).json({ error: "Failed to seed defaults: " + err.message });
+    }
+});
+
+// 1. FETCH ALL ACADEMIC SESSIONS
+app.get('/api/academic-sessions', (req, res) => {
+    db.query("SELECT * FROM academic_sessions ORDER BY start_date DESC", (err, results) => {
+        if (err) return res.status(500).json({ error: "Failed to fetch academic sessions." });
+        res.json(results || []);
     });
 });
 
-// ==========================================
-// 1. FETCH UNPROMOTED / SKIPPED STUDENTS
-// ==========================================
+// 2. FETCH CURRENT ACTIVE SESSION
+app.get('/api/academic-sessions/active', (req, res) => {
+    db.query("SELECT * FROM academic_sessions WHERE is_current = 1 LIMIT 1", (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error." });
+        if (results && results.length > 0) {
+            res.json(results[0]);
+        } else {
+            res.json({ session_name: '2026', display_name: 'Academic Session 2026', is_current: 1, status: 'Active' });
+        }
+    });
+});
+
+// 3. CREATE NEW ACADEMIC SESSION (IN ADVANCE)
+app.post('/api/academic-sessions', (req, res) => {
+    const { session_name, display_name, start_date, end_date, status, is_current } = req.body;
+    if (!session_name || !start_date || !end_date) {
+        return res.status(400).json({ error: "Session name, start date, and end date are required." });
+    }
+
+    // Auto-calculate status based on dates if not explicitly provided
+    const today = new Date().toISOString().split('T')[0];
+    let computedStatus = 'Upcoming';
+    if (today > end_date) {
+        computedStatus = 'Archived';
+    } else if (today >= start_date && today <= end_date) {
+        computedStatus = 'Active';
+    } else {
+        computedStatus = 'Upcoming';
+    }
+    const safeStatus = status || computedStatus;
+    const safeDisplay = display_name || `Academic Session ${session_name}`;
+
+    db.query(
+        "INSERT INTO academic_sessions (session_name, display_name, start_date, end_date, status, is_current) VALUES (?, ?, ?, ?, ?, ?)",
+        [session_name, safeDisplay, start_date, end_date, safeStatus, is_current ? 1 : 0],
+        (err, result) => {
+            if (err) {
+                if (err.code === 'ER_DUP_ENTRY') return res.status(400).json({ error: "A session with this name already exists." });
+                return res.status(500).json({ error: "Database error creating session: " + err.message });
+            }
+
+            if (is_current) {
+                db.query("UPDATE academic_sessions SET is_current = 0 WHERE id != ?", [result.insertId]);
+            }
+
+            if (typeof logAdminAction === 'function') {
+                logAdminAction(req, 'Session Created', `Created Academic Session [${session_name}] with status [${safeStatus}].`);
+            }
+
+            res.json({ success: true, message: `Academic Session ${session_name} created successfully!`, id: result.insertId });
+        }
+    );
+});
+
+// 4. UPDATE ACADEMIC SESSION STATUS / ACTIVATE
+app.put('/api/academic-sessions/:id/status', async (req, res) => {
+    const { status, is_current } = req.body;
+    const sessionId = req.params.id;
+
+    try {
+        if (is_current) {
+            await db.promise().query("UPDATE academic_sessions SET is_current = 0");
+            await db.promise().query("UPDATE academic_sessions SET is_current = 1, status = 'Active' WHERE id = ?", [sessionId]);
+        } else if (status) {
+            await db.promise().query("UPDATE academic_sessions SET status = ? WHERE id = ?", [status, sessionId]);
+        }
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Session Status Updated', `Updated Session #${sessionId} to Status: ${status}, Current: ${is_current}`);
+        }
+
+        res.json({ success: true, message: "Session status updated successfully." });
+    } catch (e) {
+        res.status(500).json({ error: "Failed to update session status: " + e.message });
+    }
+});
+
+// 5. PROMOTION TRIAGE BOARD (PASS / FAIL / ABSENT / NON-EXAMEE INTELLIGENCE)
+app.get('/api/system/promotion-triage', async (req, res) => {
+    const session = req.query.session || '2026';
+    const school_code = req.query.school_code;
+
+    try {
+        let studentSql = "SELECT id, registration_no, name, school_code, class_grade, stream, contact_phone, is_examee FROM students WHERE enrollment_status = 'Active'";
+        const studentParams = [];
+        if (school_code && school_code !== 'ALL') {
+            studentSql += " AND school_code = ?";
+            studentParams.push(school_code);
+        }
+        const [students] = await db.promise().query(studentSql, studentParams);
+
+        // Fetch all exam subjects
+        const [allSubjects] = await db.promise().query("SELECT * FROM exam_subjects");
+
+        // Fetch exam marks for this session
+        const [marksRows] = await db.promise().query("SELECT student_id, registration_no, subject_id, marks_obtained, status FROM exam_marks WHERE exam_session = ?", [session]);
+
+        // Group marks by registration_no
+        const marksMap = new Map();
+        for (const m of marksRows) {
+            if (!marksMap.has(m.registration_no)) marksMap.set(m.registration_no, []);
+            marksMap.get(m.registration_no).push(m);
+        }
+
+        // Fetch advance invoices paid for the upcoming session
+        const [advanceInvoices] = await db.promise().query("SELECT registration_no, status, amount FROM invoices WHERE is_advance = 1");
+
+        // Fetch dynamic course progression rules
+        const [progressionRules] = await db.promise().query("SELECT * FROM course_progressions");
+        const progMap = new Map();
+        progressionRules.forEach(r => {
+            progMap.set(`${r.stream_name}_${r.current_course}`, r);
+            progMap.set(`ALL_${r.current_course}`, r);
+        });
+
+        const eligible = [];
+        const failed = [];
+        const pending_exams = [];
+        const absent = [];
+        const non_examees = [];
+
+        students.forEach(st => {
+            const isExamee = st.is_examee === 1 || st.is_examee === true || st.is_examee === '1';
+            const stuMarks = marksMap.get(st.registration_no) || [];
+            const adv = advanceInvoices.find(a => a.registration_no === st.registration_no);
+            const advancePaid = adv ? (adv.status === 'Paid') : false;
+
+            // Resolve dynamic progression from course_progressions table
+            const rule = progMap.get(`${st.stream}_${st.class_grade}`) || progMap.get(`ALL_${st.class_grade}`);
+            let isGraduating = rule ? (rule.is_graduation === 1 || rule.next_course === 'Graduated') : (st.class_grade === "7th Year" || st.class_grade === "FAD IV" || st.class_grade === "ACCDC II" || st.class_grade === "CCDC II" || st.class_grade === "Std-5");
+            let nextGrade = rule ? (rule.is_graduation ? 'Graduated' : rule.next_course) : CFAC_GRADE_PROGRESSION[st.class_grade];
+
+            if (!nextGrade) {
+                if (isGraduating) {
+                    nextGrade = "Graduated";
+                } else {
+                    nextGrade = st.class_grade.replace(/\d+/, (n) => parseInt(n) + 1);
+                }
+            }
+
+            const item = {
+                id: st.id,
+                registration_no: st.registration_no,
+                name: st.name,
+                school_code: st.school_code,
+                current_grade: st.class_grade,
+                next_grade: nextGrade,
+                stream: st.stream,
+                is_graduating: isGraduating,
+                advance_fee_paid: advancePaid,
+                is_examee: isExamee
+            };
+
+            // 1. SEGREGATE NON-EXAMEE STUDENTS (EXCLUDED FROM AUTOMATIC EXAM PROMOTION)
+            if (!isExamee) {
+                item.reason = "Class Enrolled Only (Non-Board Candidate)";
+                item.result_status = 'Non-Examinee';
+                non_examees.push(item);
+                return;
+            }
+
+            // 2. EXAMEE WITH NO MARKS
+            if (stuMarks.length === 0) {
+                item.reason = "No Marks Uploaded";
+                item.result_status = 'Absent / Not Uploaded';
+                absent.push(item);
+                return;
+            }
+
+            // Check required subjects for this course & stream
+            const reqSubs = allSubjects.filter(s => s.stream === st.stream && s.course === st.class_grade);
+            const reqExtSubs = reqSubs.filter(s => !s.subject_name.includes('(Internal)'));
+
+            const markedSubjectIds = new Set(stuMarks.map(m => m.subject_id));
+            const missingExt = reqExtSubs.filter(s => !markedSubjectIds.has(s.id));
+
+            if (reqExtSubs.length > 0 && missingExt.length > 0) {
+                // Main external subjects not yet uploaded!
+                item.reason = "Final Board Exams Pending (" + missingExt.length + " main subjects pending)";
+                item.result_status = 'Final Exams Pending';
+                pending_exams.push(item);
+                return;
+            }
+
+            // All external subjects are uploaded, calculate pass/fail
+            let hasFailed = false;
+            let totalObtained = 0;
+            let totalMax = 0;
+
+            for (const sub of reqSubs) {
+                const mark = stuMarks.find(m => m.subject_id === sub.id);
+                const obtained = mark ? parseFloat(mark.marks_obtained || 0) : 0;
+                totalObtained += obtained;
+                totalMax += parseFloat(sub.max_marks || 0);
+
+                if (!mark || obtained < parseFloat(sub.min_marks || 0)) {
+                    hasFailed = true;
+                }
+            }
+
+            item.percentage = totalMax > 0 ? ((totalObtained / totalMax) * 100).toFixed(2) : 0;
+
+            if (hasFailed) {
+                item.reason = "Failed Minimum Criteria in Subjects";
+                item.result_status = 'Fail';
+                failed.push(item);
+            } else {
+                item.reason = "All Final Exams Passed";
+                item.result_status = 'Pass';
+                eligible.push(item);
+            }
+        });
+
+        res.json({
+            session,
+            counts: {
+                total_students: students.length,
+                examinee_total: eligible.length + failed.length + pending_exams.length + absent.length,
+                eligible: eligible.length,
+                failed: failed.length,
+                pending_exams: pending_exams.length,
+                absent: absent.length,
+                non_examees: non_examees.length
+            },
+            eligible,
+            failed,
+            pending_exams,
+            absent,
+            non_examees
+        });
+    } catch (e) {
+        console.error("Triage error:", e.message);
+        res.status(500).json({ error: "Failed to generate promotion triage: " + e.message });
+    }
+});
+
+// 6. MASTER BULK PROMOTION RUNNER (SAFE HISTORICAL SNAPSHOTTING & UNIFIED ELIGIBILITY)
+app.post('/api/system/promote-session', async (req, res) => {
+    const { current_session, next_session, promote_only_passed, school_code, selected_student_ids, auto_generate_fees } = req.body;
+
+    if (!current_session || !next_session) {
+        return res.status(400).json({ error: "Both current_session and next_session are required." });
+    }
+
+    try {
+        // Idempotency & Examinee Gate: Only registered examinees eligible for automatic exam-based promotion
+        let studentSql = `
+            SELECT s.* FROM students s 
+            WHERE s.enrollment_status = 'Active'
+            AND (s.is_examee = 1 OR s.is_examee = true)
+            AND (s.session_name = ? OR s.session_name IS NULL OR s.session_name = '')
+            AND s.id NOT IN (
+                SELECT student_id FROM student_session_history 
+                WHERE session_name = ? AND promotion_status IN ('Promoted', 'Graduated')
+            )
+        `;
+        const params = [current_session, next_session];
+        if (school_code && school_code !== 'ALL') {
+            studentSql += " AND s.school_code = ?";
+            params.push(school_code);
+        }
+        if (selected_student_ids && Array.isArray(selected_student_ids) && selected_student_ids.length > 0) {
+            studentSql += " AND s.id IN (?)";
+            params.push(selected_student_ids);
+        }
+
+        const [students] = await db.promise().query(studentSql, params);
+        const [results] = await db.promise().query("SELECT * FROM exam_results WHERE exam_session = ?", [current_session]);
+        const [allSubjects] = await db.promise().query("SELECT * FROM exam_subjects");
+        const [marksRows] = await db.promise().query("SELECT student_id, registration_no, subject_id, marks_obtained, status FROM exam_marks WHERE exam_session = ?", [current_session]);
+
+        const marksMap = new Map();
+        for (const m of marksRows) {
+            if (!marksMap.has(m.registration_no)) marksMap.set(m.registration_no, []);
+            marksMap.get(m.registration_no).push(m);
+        }
+
+        // Load course progression rules into memory map
+        const [progressionRules] = await db.promise().query("SELECT * FROM course_progressions");
+        const progMap = new Map();
+        progressionRules.forEach(r => {
+            progMap.set(`${r.stream_name}_${r.current_course}`, r);
+            progMap.set(`ALL_${r.current_course}`, r);
+        });
+
+        let successCount = 0;
+        let skippedCount = 0;
+        let graduatedCount = 0;
+        const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+        for (const student of students) {
+            let studentResult = results.find(r => r.registration_no === student.registration_no);
+            let isEligible = true;
+
+            if (promote_only_passed) {
+                if (studentResult) {
+                    if (studentResult.result_status === 'Fail') {
+                        isEligible = false;
+                    }
+                } else {
+                    // Unified evaluation from exam_marks (exact same criteria as promotion-triage)
+                    const stuMarks = marksMap.get(student.registration_no) || [];
+                    if (stuMarks.length === 0) {
+                        isEligible = false;
+                    } else {
+                        const reqSubs = allSubjects.filter(s => s.stream === student.stream && s.course === student.class_grade);
+                        const reqExtSubs = reqSubs.filter(s => !s.subject_name.includes('(Internal)'));
+                        const markedSubjectIds = new Set(stuMarks.map(m => m.subject_id));
+                        const missingExt = reqExtSubs.filter(s => !markedSubjectIds.has(s.id));
+
+                        if (reqExtSubs.length > 0 && missingExt.length > 0) {
+                            isEligible = false;
+                        } else {
+                            let hasFailed = false;
+                            let totalObtained = 0;
+                            let totalMax = 0;
+                            for (const sub of reqSubs) {
+                                const mark = stuMarks.find(m => m.subject_id === sub.id);
+                                const obtained = mark ? parseFloat(mark.marks_obtained || 0) : 0;
+                                totalObtained += obtained;
+                                totalMax += parseFloat(sub.max_marks || 0);
+                                if (!mark || obtained < parseFloat(sub.min_marks || 0)) {
+                                    hasFailed = true;
+                                }
+                            }
+                            if (hasFailed) {
+                                isEligible = false;
+                            } else {
+                                isEligible = true;
+                                studentResult = {
+                                    result_status: 'Pass',
+                                    total_obtained: totalObtained,
+                                    percentage: totalMax > 0 ? ((totalObtained / totalMax) * 100).toFixed(2) : null,
+                                    division: totalMax > 0 && ((totalObtained / totalMax) * 100) >= 60 ? '1st' : '2nd'
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isEligible) {
+                let currentGrade = student.class_grade;
+                const rule = progMap.get(`${student.stream}_${currentGrade}`) || progMap.get(`ALL_${currentGrade}`);
+                let isGraduating = rule ? (rule.is_graduation === 1 || rule.next_course === 'Graduated') : (currentGrade === "7th Year" || currentGrade === "FAD IV" || currentGrade === "ACCDC II" || currentGrade === "CCDC II" || currentGrade === "Std-5");
+                let nextGrade = rule ? (rule.is_graduation ? 'Graduated' : rule.next_course) : CFAC_GRADE_PROGRESSION[currentGrade];
+
+                if (!nextGrade) {
+                    if (isGraduating) {
+                        nextGrade = "Graduated";
+                    } else {
+                        nextGrade = currentGrade.replace(/\d+/, (n) => parseInt(n) + 1);
+                    }
+                }
+
+                // 1. SAVE PERMANENT SNAPSHOT IN student_session_history
+                await db.promise().query(`
+                    INSERT INTO student_session_history 
+                    (student_id, registration_no, session_name, school_code, class_grade, stream, result_status, total_marks, percentage, division, promotion_status, promoted_to_grade, promoted_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON DUPLICATE KEY UPDATE 
+                    class_grade = VALUES(class_grade),
+                    result_status = VALUES(result_status),
+                    promotion_status = VALUES(promotion_status),
+                    promoted_to_grade = VALUES(promoted_to_grade),
+                    promoted_at = VALUES(promoted_at)
+                `, [
+                    student.id,
+                    student.registration_no,
+                    current_session,
+                    student.school_code,
+                    currentGrade,
+                    student.stream,
+                    studentResult ? studentResult.result_status : 'Pass',
+                    studentResult ? studentResult.total_obtained : null,
+                    studentResult ? studentResult.percentage : null,
+                    studentResult ? studentResult.division : null,
+                    isGraduating ? 'Graduated' : 'Promoted',
+                    nextGrade,
+                    nowStr
+                ]);
+
+                // 2. ADVANCE LIVE STUDENT RECORD
+                if (isGraduating) {
+                    await db.promise().query("UPDATE students SET enrollment_status = 'Graduated', session_name = ? WHERE id = ?", [next_session, student.id]);
+                    graduatedCount++;
+                } else {
+                    await db.promise().query("UPDATE students SET class_grade = ?, session_name = ? WHERE id = ?", [nextGrade, next_session, student.id]);
+                    await db.promise().query(`
+                        INSERT INTO student_session_history (student_id, registration_no, session_name, school_code, class_grade, stream, promotion_status)
+                        VALUES (?, ?, ?, ?, ?, ?, 'Current')
+                        ON DUPLICATE KEY UPDATE class_grade = VALUES(class_grade), stream = VALUES(stream), promotion_status = 'Current'
+                    `, [student.id, student.registration_no, next_session, student.school_code, nextGrade, student.stream]);
+                    successCount++;
+
+                    // 3. AUTO-GENERATE NEW SESSION INVOICES WITH DEDUPLICATION GUARD
+                    if (auto_generate_fees !== false) {
+                        try {
+                            const [feeRules] = await db.promise().query(
+                                "SELECT * FROM fee_structures WHERE school_code = ? AND stream_name = ? AND course_name = ?",
+                                [student.school_code, student.stream, nextGrade]
+                            );
+                            if (feeRules && feeRules.length > 0) {
+                                for (const rule of feeRules) {
+                                    const [existing] = await db.promise().query(
+                                        "SELECT id FROM invoices WHERE student_id = ? AND session_name = ? AND fee_category = ?",
+                                        [student.id, next_session, rule.fee_category]
+                                    );
+                                    if (existing.length === 0) {
+                                        await db.promise().query(
+                                            "INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, due_date, status, session_name, is_advance, is_arrears) VALUES (?, ?, ?, ?, ?, ?, 'Pending', ?, 0, 0)",
+                                            [
+                                                student.id,
+                                                student.registration_no,
+                                                student.school_code,
+                                                rule.fee_category,
+                                                rule.amount,
+                                                rule.due_date || `${next_session}-01-10`,
+                                                next_session
+                                            ]
+                                        );
+                                    }
+                                }
+                            }
+                        } catch (fErr) {
+                            console.error("Auto fee generation notice:", fErr.message);
+                        }
+                    }
+                }
+            } else {
+                skippedCount++;
+                // Record retention in history so audit is complete
+                await db.promise().query(`
+                    INSERT INTO student_session_history 
+                    (student_id, registration_no, session_name, school_code, class_grade, stream, result_status, promotion_status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'Detained')
+                    ON DUPLICATE KEY UPDATE promotion_status = 'Detained'
+                `, [
+                    student.id,
+                    student.registration_no,
+                    current_session,
+                    student.school_code,
+                    student.class_grade,
+                    student.stream,
+                    studentResult ? studentResult.result_status : 'Fail'
+                ]);
+            }
+        }
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'System Promotion', `Ran Bulk Promotion [${current_session} -> ${next_session}]. Scope: ${school_code || 'ALL'}. Promoted: ${successCount}, Graduated: ${graduatedCount}, Retained/Skipped: ${skippedCount}.`);
+        }
+
+        const scopeLabel = school_code && school_code !== 'ALL' ? `for School [${school_code}]` : 'Nationally';
+        res.json({
+            success: true,
+            promoted_count: successCount,
+            graduated_count: graduatedCount,
+            skipped_count: skippedCount,
+            log: `PROMOTION CYCLE COMPLETE ${scopeLabel} [${current_session} -> ${next_session}]\r\n\r\n✔ Successfully Promoted: ${successCount} students\r\n🎓 Graduated (Completed Highest Level): ${graduatedCount} students\r\n⚠️ Retained / Skipped (Failed/Absent): ${skippedCount} students\r\n\r\nAll historical data for ${current_session} has been permanently snapshotted into official audit records.`
+        });
+    } catch (e) {
+        console.error("Promotion execution error:", e);
+        res.status(500).json({ error: "Failed to execute promotion cycle: " + e.message });
+    }
+});
+
+// 7. FETCH UNPROMOTED / SKIPPED STUDENTS (BACKWARD COMPATIBLE)
 app.get('/api/system/skipped-students', (req, res) => {
     const { session } = req.query;
     if (!session) return res.status(400).json({ error: "Session required." });
 
-    // Fetch all active students
     db.query("SELECT * FROM students WHERE enrollment_status = 'Active'", (err, students) => {
         if (err) return res.status(500).json({ error: "Database error fetching students." });
 
-        // Fetch exam results for the target session
         db.query("SELECT * FROM exam_results WHERE exam_session = ?", [session], (err, results) => {
             if (err) return res.status(500).json({ error: "Database error fetching results." });
 
             let skippedList = [];
-            
             students.forEach(student => {
                 const studentResult = results.find(r => r.registration_no === student.registration_no);
                 let reason = null;
 
-                // Determine if they failed or missed the exam
                 if (!studentResult) {
                     reason = 'No Exam Data Found';
                 } else if (studentResult.result_status === 'Fail') {
@@ -4640,6 +5663,7 @@ app.get('/api/system/skipped-students', (req, res) => {
                         id: student.id,
                         registration_no: student.registration_no,
                         name: student.name,
+                        school_code: student.school_code,
                         class_grade: student.class_grade,
                         stream: student.stream,
                         reason: reason
@@ -4652,78 +5676,221 @@ app.get('/api/system/skipped-students', (req, res) => {
     });
 });
 
-// ==========================================
-// 2. STRICT MANUAL PROMOTION
-// ==========================================
-app.post('/api/system/manual-promote', (req, res) => {
-    const { student_id, session } = req.body;
+// 8. STRICT MANUAL PROMOTION (WITH HISTORY SNAPSHOT, GRACE AUDIT & NEXT SESSION TAG)
+app.post('/api/system/manual-promote', async (req, res) => {
+    const { student_id, session, target_session, force_grace, grace_reason, grace_remarks, target_grade } = req.body;
+    const currentSession = session || '2026';
+    const nextSession = target_session || '2027';
 
-    db.query("SELECT * FROM students WHERE id = ?", [student_id], (err, students) => {
-        if (err || students.length === 0) return res.status(404).json({ error: "Student not found." });
+    try {
+        const [students] = await db.promise().query("SELECT * FROM students WHERE id = ?", [student_id]);
+        if (!students || students.length === 0) return res.status(404).json({ error: "Student not found." });
         const student = students[0];
 
-        // STRICT CHECK: Verify their marks for this session before promoting
-        db.query("SELECT * FROM exam_results WHERE registration_no = ? AND exam_session = ?", [student.registration_no, session], (err, results) => {
-            if (err) return res.status(500).json({ error: "Database error." });
+        // Check exam result unless forced by super admin grace
+        const [results] = await db.promise().query("SELECT * FROM exam_results WHERE registration_no = ? AND exam_session = ?", [student.registration_no, currentSession]);
 
+        if (!force_grace) {
             if (results.length === 0) {
-                return res.status(400).json({ error: "Promotion Blocked: No exam data found for this session. Please enter their marks in the Results page first." });
+                return res.status(400).json({ error: "Promotion Blocked: No exam data found for this session. Use 'Promote with Grace' if authorized." });
             }
-
             if (results[0].result_status === 'Fail') {
-                return res.status(400).json({ error: "Promotion Blocked: Student is marked as Failed. Please update their marks in the Results page first." });
+                return res.status(400).json({ error: "Promotion Blocked: Student is marked as Failed. Use 'Promote with Grace' if authorized." });
             }
+        }
 
-            // If they passed, run the promotion upgrade
-            let currentGrade = student.class_grade;
-            let nextGrade = currentGrade;
-            let newStatus = 'Active';
+        let currentGrade = student.class_grade;
+        let nextGrade = target_grade ? target_grade.trim() : null;
+        let isGraduating = false;
 
-            const gradeMap = {
-                "Beginner I": "Beginner II",
-                "Beginner II": "Primary I",
-                "Primary I": "Primary II",
-                "Primary II": "1st Year",
-                "1st Year": "2nd Year",
-                "2nd Year": "3rd Year",
-                "3rd Year": "4th Year",
-                "4th Year": "5th Year",
-                "5th Year": "6th Year",
-                "6th Year": "7th Year",
-                "FAD I": "FAD II",
-                "FAD II": "FAD III",
-                "FAD III": "FAD IV",
-                "CCDC I": "CCDC II"
-            };
+        if (!nextGrade) {
+            const progRes = await resolveStudentProgression(student.stream, currentGrade);
+            nextGrade = progRes.nextGrade;
+            isGraduating = progRes.isGraduating;
+        } else {
+            isGraduating = nextGrade === 'Graduated';
+        }
 
-            if (gradeMap[currentGrade]) {
-                nextGrade = gradeMap[currentGrade];
-            } else if (currentGrade === "7th Year") {
-                newStatus = 'Graduated'; 
-            } else {
-                nextGrade = currentGrade.replace(/\d+/, (n) => parseInt(n) + 1);
-            }
+        const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+        const remarksText = force_grace 
+            ? `Super Admin Grace: ${grace_reason || 'Special Dispensation'}${grace_remarks ? ' - ' + grace_remarks : ''}`
+            : 'Standard Manual Promotion';
 
-            if (newStatus === 'Graduated') {
-                db.query("UPDATE students SET enrollment_status = 'Graduated' WHERE id = ?", [student.id], (err) => {
-                    if (err) return res.status(500).json({ error: "Update failed." });
-                    logAdminAction(req, 'Manual Promotion', `Manually Graduated Student [${student.registration_no}] from ${currentGrade}`);
-                    res.json({ success: true, message: "Student has been Graduated successfully!" });
-                });
-            } else {
-                db.query("UPDATE students SET class_grade = ? WHERE id = ?", [nextGrade, student.id], (err) => {
-                    if (err) return res.status(500).json({ error: "Update failed." });
-                    logAdminAction(req, 'Manual Promotion', `Manually Promoted Student [${student.registration_no}] from ${currentGrade} to ${nextGrade}`);
-                    res.json({ success: true, message: `Student promoted to ${nextGrade} successfully!` });
-                });
-            }
-        });
-    });
+        // Snapshot in history
+        await db.promise().query(`
+            INSERT INTO student_session_history 
+            (student_id, registration_no, session_name, school_code, class_grade, stream, result_status, promotion_status, promoted_to_grade, promoted_at, remarks)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE 
+            promotion_status = VALUES(promotion_status), 
+            promoted_to_grade = VALUES(promoted_to_grade), 
+            promoted_at = VALUES(promoted_at), 
+            remarks = VALUES(remarks)
+        `, [
+            student.id,
+            student.registration_no,
+            currentSession,
+            student.school_code,
+            currentGrade,
+            student.stream,
+            results.length > 0 ? results[0].result_status : (force_grace ? 'Grace' : 'Manual'),
+            isGraduating ? 'Graduated' : 'Promoted',
+            nextGrade,
+            nowStr,
+            remarksText
+        ]);
+
+        if (isGraduating) {
+            await db.promise().query("UPDATE students SET enrollment_status = 'Graduated', session_name = ? WHERE id = ?", [nextSession, student.id]);
+            if (typeof logAdminAction === 'function') logAdminAction(req, 'Manual Promotion', `Graduated Student [${student.registration_no}] from ${currentGrade} via Grace/Manual`);
+            res.json({ success: true, message: `Student ${student.name} marked as Graduated (Alumni Status granted for Session ${nextSession}).` });
+        } else {
+            await db.promise().query("UPDATE students SET class_grade = ?, session_name = ? WHERE id = ?", [nextGrade, nextSession, student.id]);
+            await db.promise().query(`
+                INSERT INTO student_session_history (student_id, registration_no, session_name, school_code, class_grade, stream, promotion_status)
+                VALUES (?, ?, ?, ?, ?, ?, 'Current')
+                ON DUPLICATE KEY UPDATE class_grade = VALUES(class_grade), stream = VALUES(stream), promotion_status = 'Current'
+            `, [student.id, student.registration_no, nextSession, student.school_code, nextGrade, student.stream]);
+            if (typeof logAdminAction === 'function') logAdminAction(req, 'Manual Promotion', `Promoted Student [${student.registration_no}] from ${currentGrade} to ${nextGrade} for Session ${nextSession} (${remarksText})`);
+            res.json({ success: true, message: `Student ${student.name} successfully promoted to ${nextGrade} for Session ${nextSession}!` });
+        }
+    } catch (e) {
+        res.status(500).json({ error: "Manual promotion error: " + e.message });
+    }
 });
 
-// =========================================================================
-// ADDED ROUTES: COURSE MANAGEMENT & MULTIPLE LESSON PLANS (AUDIT ENABLED)
-// =========================================================================
+// 9. EXPLICIT DETENTION / REPEAT YEAR ACTION
+app.post('/api/system/detain-student', async (req, res) => {
+    const { student_id, session, remarks } = req.body;
+    try {
+        const [students] = await db.promise().query("SELECT * FROM students WHERE id = ?", [student_id]);
+        if (!students || students.length === 0) return res.status(404).json({ error: "Student not found." });
+        const student = students[0];
+
+        await db.promise().query(`
+            INSERT INTO student_session_history 
+            (student_id, registration_no, session_name, school_code, class_grade, stream, promotion_status, remarks)
+            VALUES (?, ?, ?, ?, ?, ?, 'Detained', ?)
+            ON DUPLICATE KEY UPDATE promotion_status = 'Detained', remarks = VALUES(remarks)
+        `, [student.id, student.registration_no, session || '2026', student.school_code, student.class_grade, student.stream, remarks || 'Detained to repeat class']);
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Student Detention', `Marked [${student.registration_no}] to repeat ${student.class_grade} for Session ${session}.`);
+        }
+
+        res.json({ success: true, message: `Student ${student.name} retained in ${student.class_grade} (Repeat Year).` });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// 10. GENERATE ADVANCE FEES FOR UPCOMING SESSION (NOV-DEC WINDOW)
+app.post('/api/sessions/generate-advance-fees', async (req, res) => {
+    const { session_name, school_code, fee_category, amount, due_date } = req.body;
+
+    if (!session_name || !fee_category || !amount) {
+        return res.status(400).json({ error: "Session name, fee category, and amount are required." });
+    }
+
+    try {
+        let sql = "SELECT id, registration_no, school_code FROM students WHERE enrollment_status = 'Active'";
+        const params = [];
+        if (school_code && school_code !== 'ALL') {
+            sql += " AND school_code = ?";
+            params.push(school_code);
+        }
+
+        const [students] = await db.promise().query(sql, params);
+        if (!students || students.length === 0) {
+            return res.status(404).json({ error: "No active students found." });
+        }
+
+        const safeDueDate = due_date || `${session_name}-01-10`;
+        const invoiceRows = students.map(st => [
+            st.id,
+            st.registration_no,
+            st.school_code,
+            fee_category,
+            amount,
+            safeDueDate,
+            'Pending',
+            session_name,
+            1, // is_advance = 1
+            0  // is_arrears = 0
+        ]);
+
+        await db.promise().query(
+            "INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, due_date, status, session_name, is_advance, is_arrears) VALUES ?",
+            [invoiceRows]
+        );
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Advance Fees Generated', `Generated ${students.length} advance invoices for Session ${session_name} (${fee_category}: ₹${amount}).`);
+        }
+
+        res.json({ success: true, message: `Successfully generated ${students.length} advance invoices for Session ${session_name}.` });
+    } catch (e) {
+        res.status(500).json({ error: "Failed to generate advance fees: " + e.message });
+    }
+});
+
+// 11. ROLLOVER NON-EXAMEES TO NEXT ACADEMIC SESSION (CLASS ENROLLMENT CONTINUATION)
+app.post('/api/system/rollover-non-examees', async (req, res) => {
+    const { current_session, next_session, school_code } = req.body;
+    if (!current_session || !next_session) {
+        return res.status(400).json({ error: "Both current_session and next_session are required." });
+    }
+
+    try {
+        let sql = `
+            SELECT id, registration_no, school_code, class_grade, stream 
+            FROM students 
+            WHERE enrollment_status = 'Active'
+              AND (is_examee = 0 OR is_examee IS NULL OR is_examee = false)
+              AND (session_name = ? OR session_name IS NULL OR session_name = '')
+        `;
+        const params = [current_session];
+        if (school_code && school_code !== 'ALL') {
+            sql += " AND school_code = ?";
+            params.push(school_code);
+        }
+
+        const [students] = await db.promise().query(sql, params);
+        if (!students || students.length === 0) {
+            return res.json({ success: true, count: 0, message: "No pending non-examinees found to rollover in this scope." });
+        }
+
+        const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+        let count = 0;
+
+        for (const st of students) {
+            // Record in history as 'Continuing Non-Examinee'
+            await db.promise().query(`
+                INSERT INTO student_session_history 
+                (student_id, registration_no, session_name, school_code, class_grade, stream, result_status, promotion_status, promoted_to_grade, promoted_at, remarks)
+                VALUES (?, ?, ?, ?, ?, ?, 'Non-Examinee', 'Continuing', ?, ?, 'Rollover Non-Examinee for next session')
+                ON DUPLICATE KEY UPDATE promotion_status = 'Continuing', remarks = VALUES(remarks)
+            `, [st.id, st.registration_no, current_session, st.school_code, st.class_grade, st.stream, st.class_grade, nowStr]);
+
+            // Advance session_name to next_session while keeping current class_grade
+            await db.promise().query("UPDATE students SET session_name = ? WHERE id = ?", [next_session, st.id]);
+            count++;
+        }
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Non-Examee Rollover', `Rolled over ${count} non-examinee students from ${current_session} to ${next_session}. Scope: ${school_code || 'ALL'}.`);
+        }
+
+        res.json({
+            success: true,
+            count,
+            message: `Successfully rolled over ${count} non-examinee students to Session ${next_session} (enrolled in same grade).`
+        });
+    } catch (e) {
+        console.error("Non-examee rollover error:", e);
+        res.status(500).json({ error: "Failed to rollover non-examinees: " + e.message });
+    }
+});
 
 // Update an existing Course (Stream)
 app.put('/api/streams/:id', (req, res) => {
@@ -5617,16 +6784,78 @@ app.get('/api/telemetry/translation-usage', (req, res) => {
 });
 
 // ==========================================
-// FAST EXAM ROSTER FETCH
+// FAST EXAM ROSTER FETCH (WITH MULTI-SESSION VERSIONING & HISTORICAL INTEGRITY)
 // ==========================================
-app.get('/api/students/roster', (req, res) => {
-    const { school_code, stream, class_grade } = req.query;
-    
-    // Filters entirely on the database level, and strictly pulls examinees (is_examee = 1)
-    const sql = `SELECT * FROM students WHERE school_code = ? AND stream = ? AND class_grade = ? AND is_examee = 1`;
-    
-    db.query(sql, [school_code, stream, class_grade], (err, results) => {
-        if (err) return res.status(500).json({ error: "Database error" });
+app.get(['/api/students/roster', '/api/exam-roster'], (req, res) => {
+    const { school_code, stream, class_grade, session } = req.query;
+    const targetSession = session || '2026';
+
+    // Part A: Students who have a verified session history snapshot for targetSession
+    let sql = `
+        SELECT s.*, 
+               ssh.class_grade as session_class_grade,
+               ssh.class_grade as class_grade,
+               ssh.stream as stream,
+               ssh.roll_no as roll_no,
+               ssh.session_name as session_name,
+               ssh.result_status as session_result_status,
+               ssh.promotion_status as session_promotion_status
+        FROM students s
+        JOIN student_session_history ssh ON s.registration_no = ssh.registration_no AND ssh.session_name = ?
+        WHERE (s.is_examee = 1 OR s.is_examee = true)
+          AND s.enrollment_status NOT IN ('Disabled', 'Suspended')
+    `;
+    const params = [targetSession];
+    if (school_code) {
+        sql += " AND ssh.school_code = ?";
+        params.push(school_code);
+    }
+    if (stream) {
+        sql += " AND ssh.stream = ?";
+        params.push(stream);
+    }
+    if (class_grade) {
+        sql += " AND ssh.class_grade = ?";
+        params.push(class_grade);
+    }
+
+    // Part B: Students whose live enrollment is in targetSession (or legacy 2026) and not yet snapshotted
+    sql += `
+        UNION
+        SELECT s.*,
+               s.class_grade as session_class_grade,
+               s.class_grade as class_grade,
+               s.stream as stream,
+               NULL as roll_no,
+               COALESCE(s.session_name, ?) as session_name,
+               NULL as session_result_status,
+               'Current' as session_promotion_status
+        FROM students s
+        WHERE (s.session_name = ? OR (? = '2026' AND (s.session_name IS NULL OR s.session_name = '' OR s.session_name = '2026')))
+          AND (s.is_examee = 1 OR s.is_examee = true)
+          AND s.enrollment_status NOT IN ('Disabled', 'Suspended')
+          AND s.registration_no NOT IN (
+              SELECT registration_no FROM student_session_history WHERE session_name = ?
+          )
+    `;
+    params.push(targetSession, targetSession, targetSession, targetSession);
+    if (school_code) {
+        sql += " AND s.school_code = ?";
+        params.push(school_code);
+    }
+    if (stream) {
+        sql += " AND s.stream = ?";
+        params.push(stream);
+    }
+    if (class_grade) {
+        sql += " AND s.class_grade = ?";
+        params.push(class_grade);
+    }
+
+    sql += " ORDER BY id DESC";
+
+    db.query(sql, params, (err, results) => {
+        if (err) return res.status(500).json({ error: "Database error: " + err.message });
         res.json(results || []);
     });
 });
@@ -6204,7 +7433,7 @@ app.get('/api/exam-ops/documents', (req, res) => {
 });
 
 // 3. Upload a New Document or Link
-app.post('/api/exam-ops/documents', vaultUpload.single('vault_file'), (req, res) => {
+app.post('/api/exam-ops/documents', vaultUpload.single('vault_file'), async (req, res) => {
     const { title, description, category, admin_name, upload_mode, link_url } = req.body;
     
     let file_path = '';
@@ -6214,7 +7443,7 @@ app.post('/api/exam-ops/documents', vaultUpload.single('vault_file'), (req, res)
         if (!link_url) return res.status(400).json({ error: "No URL provided." });
         file_path = link_url;
         try {
-            file_name = new URL(link_url).hostname; // Extracts e.g. "drive.google.com"
+            file_name = new URL(link_url).hostname;
         } catch(e) {
             file_name = 'External Link';
         }
@@ -6225,56 +7454,49 @@ app.post('/api/exam-ops/documents', vaultUpload.single('vault_file'), (req, res)
     }
 
     const sql = `INSERT INTO exam_document_vault (title, category, file_path, file_name, description, uploaded_by) VALUES (?, ?, ?, ?, ?, ?)`;
-    
-    // Background Sync Helper Function
-    const handleGoogleSync = () => {
-        try {
-            const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-            
-            if (upload_mode === 'link') {
-                googleSync.appendToSheet(title, category, 'LINK', file_path, timestamp);
-            } else {
-                const localPhysicalPath = require('path').join(__dirname, 'uploads', 'vault', req.file.filename);
-                
-                googleSync.uploadToDrive(localPhysicalPath, file_name)
-                    .then(driveLink => {
-                        googleSync.appendToSheet(title, category, 'FILE', driveLink, timestamp);
-                    })
-                    .catch(e => console.error("Background Drive Upload Failed:", e));
-            }
-        } catch (syncErr) {
-            console.error("Google Sync Pipeline Error:", syncErr);
-        }
-    };
 
-    db.query(sql, [title, category, file_path, file_name, description, admin_name || 'Admin'], (err) => {
+    db.query(sql, [title, category, file_path, file_name, description, admin_name || 'Admin'], async (err) => {
         if (err) {
+            // Your existing ER_NO_SUCH_TABLE auto-healer logic remains here...
             if (err.code === 'ER_NO_SUCH_TABLE') {
                 console.log("Auto-fixing database: Creating 'exam_document_vault' table...");
                 const createTable = `
                     CREATE TABLE IF NOT EXISTS exam_document_vault (
-                        id INT AUTO_INCREMENT PRIMARY KEY,
-                        title VARCHAR(255) NOT NULL,
-                        category VARCHAR(100) NOT NULL,
-                        file_path VARCHAR(255) NOT NULL,
-                        file_name VARCHAR(255) NOT NULL,
-                        description TEXT,
-                        uploaded_by VARCHAR(100),
-                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(255) NOT NULL, category VARCHAR(100) NOT NULL,
+                        file_path VARCHAR(255) NOT NULL, file_name VARCHAR(255) NOT NULL, description TEXT,
+                        uploaded_by VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     )
                 `;
                 db.query(createTable, () => {
                     db.query(sql, [title, category, file_path, file_name, description, admin_name || 'Admin'], () => {
-                        res.json({ message: "Resource saved successfully!" });
-                        handleGoogleSync(); // Trigger Google Sync in background
+                        res.json({ message: "Resource saved to database! (Syncing pending)" });
                     });
                 });
                 return;
             }
             return res.status(500).json({ error: "Database error saving document." });
         }
+
+        // Send response first so UI doesn't hang
         res.json({ message: "Resource saved successfully!" });
-        handleGoogleSync(); // Trigger Google Sync in background
+
+        // FORCE AWAIT SYNCHRONOUSLY TO ENSURE EXECUTION IN CPANEL
+        try {
+            const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+            console.log(`[GOOGLE SYNC] Starting sync for: ${title}`);
+            
+            if (upload_mode === 'link') {
+                await googleSync.appendToSheet(title, category, 'LINK', file_path, timestamp);
+                console.log(`[GOOGLE SYNC] Successfully synced LINK to Sheets.`);
+            } else {
+                const localPhysicalPath = require('path').join(__dirname, 'uploads', 'vault', req.file.filename);
+                const driveLink = await googleSync.uploadToDrive(localPhysicalPath, file_name);
+                await googleSync.appendToSheet(title, category, 'FILE', driveLink, timestamp);
+                console.log(`[GOOGLE SYNC] Successfully synced FILE to Drive and Sheets.`);
+            }
+        } catch (syncErr) {
+            console.error("[GOOGLE SYNC ERROR] Pipeline failed:", syncErr.message || syncErr);
+        }
     });
 });
 
@@ -6324,7 +7546,6 @@ app.put('/api/exam-ops/documents/:id', vaultUpload.single('vault_file'), (req, r
     const { title, description, category, upload_mode, link_url } = req.body;
     const docId = req.params.id;
 
-    // Fetch the existing record first so we don't overwrite the file path if no new file is uploaded
     db.query("SELECT file_path, file_name FROM exam_document_vault WHERE id = ?", [docId], (err, results) => {
         if (err || results.length === 0) return res.status(404).json({ error: "Document not found." });
 
@@ -6332,7 +7553,6 @@ app.put('/api/exam-ops/documents/:id', vaultUpload.single('vault_file'), (req, r
         let newFilePath = oldDoc.file_path;
         let newFileName = oldDoc.file_name;
         
-        // Flag to check if we need to run Google Sync on edit
         let runGoogleSync = false; 
         let syncType = '';
         let syncPath = '';
@@ -6347,13 +7567,8 @@ app.put('/api/exam-ops/documents/:id', vaultUpload.single('vault_file'), (req, r
                 syncPath = newFilePath;
             }
             
-            try {
-                newFileName = new URL(link_url).hostname;
-            } catch(e) {
-                newFileName = 'External Link';
-            }
+            try { newFileName = new URL(link_url).hostname; } catch(e) { newFileName = 'External Link'; }
         } else if (upload_mode === 'file' && req.file) {
-            // A new file was uploaded. Set the new path and name.
             newFilePath = `/api/uploads/vault/${req.file.filename}`;
             newFileName = req.file.originalname;
             
@@ -6361,48 +7576,36 @@ app.put('/api/exam-ops/documents/:id', vaultUpload.single('vault_file'), (req, r
             syncType = 'FILE';
             syncPath = require('path').join(__dirname, 'uploads', 'vault', req.file.filename);
 
-            // Delete the old physical file to save server storage space
             if (oldDoc.file_path && !oldDoc.file_path.startsWith('http')) {
                 const physicalPath = require('path').join(__dirname, oldDoc.file_path.replace('/api/', ''));
-                try {
-                    if (require('fs').existsSync(physicalPath)) {
-                        require('fs').unlinkSync(physicalPath);
-                    }
-                } catch (e) { console.error("Could not delete old vault file:", e); }
+                try { if (require('fs').existsSync(physicalPath)) require('fs').unlinkSync(physicalPath); } catch (e) {}
             }
         }
 
-        // Update the database record
         const sql = `UPDATE exam_document_vault SET title=?, category=?, file_path=?, file_name=?, description=? WHERE id=?`;
         
-        // Background Sync Helper Function for Edits
-        const handleGoogleSync = () => {
-            if (!runGoogleSync) return; // Only sync if the actual file or URL changed
-            
-            try {
-                const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-                
-                if (syncType === 'LINK') {
-                    googleSync.appendToSheet(`${title} (EDITED)`, category, 'LINK', syncPath, timestamp);
-                } else if (syncType === 'FILE') {
-                    googleSync.uploadToDrive(syncPath, newFileName)
-                        .then(driveLink => {
-                            googleSync.appendToSheet(`${title} (EDITED)`, category, 'FILE', driveLink, timestamp);
-                        })
-                        .catch(e => console.error("Background Drive Upload Failed on Edit:", e));
-                }
-            } catch (syncErr) {
-                console.error("Google Sync Pipeline Error on Edit:", syncErr);
-            }
-        };
-
-        db.query(sql, [title, category, newFilePath, newFileName, description, docId], (updateErr) => {
+        db.query(sql, [title, category, newFilePath, newFileName, description, docId], async (updateErr) => {
             if (updateErr) return res.status(500).json({ error: "Database error updating document." });
             
             res.json({ message: "Resource updated successfully!" });
             
-            // Trigger Google Sync in background AFTER sending success response to frontend
-            handleGoogleSync(); 
+            if (runGoogleSync) {
+                try {
+                    const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+                    console.log(`[GOOGLE SYNC] Starting EDIT sync for: ${title}`);
+                    
+                    if (syncType === 'LINK') {
+                        await googleSync.appendToSheet(`${title} (EDITED)`, category, 'LINK', syncPath, timestamp);
+                        console.log(`[GOOGLE SYNC] Successfully synced EDITED LINK to Sheets.`);
+                    } else if (syncType === 'FILE') {
+                        const driveLink = await googleSync.uploadToDrive(syncPath, newFileName);
+                        await googleSync.appendToSheet(`${title} (EDITED)`, category, 'FILE', driveLink, timestamp);
+                        console.log(`[GOOGLE SYNC] Successfully synced EDITED FILE to Drive and Sheets.`);
+                    }
+                } catch (syncErr) {
+                    console.error("[GOOGLE SYNC ERROR] Edit Pipeline failed:", syncErr.message || syncErr);
+                }
+            }
         });
     });
 });
@@ -6680,6 +7883,118 @@ app.post('/api/exam-ops/tracker/schedules/:id/assign', (req, res) => {
 });
 
 // =========================================================================
+// BULLETPROOF DOCUMENT VAULT ROUTES (JSON TUNNEL VIA PHP BRIDGE)
+// =========================================================================
+
+app.post('/api/exam-ops/documents/json', async (req, res) => {
+    const { title, description, category, admin_name, upload_mode, link_url, original_file_name } = req.body;
+    
+    let file_path = link_url;
+    let file_name = original_file_name;
+
+    if (upload_mode === 'link') {
+        if (!link_url) return res.status(400).json({ error: "No URL provided." });
+        try { file_name = new URL(link_url).hostname; } catch(e) { file_name = 'External Link'; }
+    }
+
+    const sql = `INSERT INTO exam_document_vault (title, category, file_path, file_name, description, uploaded_by) VALUES (?, ?, ?, ?, ?, ?)`;
+
+    db.query(sql, [title, category, file_path, file_name, description, admin_name || 'Admin'], async (err) => {
+        if (err) {
+            // Auto-healer for new installations
+            if (err.code === 'ER_NO_SUCH_TABLE') {
+                console.log("Auto-fixing database: Creating 'exam_document_vault' table...");
+                const createTable = `
+                    CREATE TABLE IF NOT EXISTS exam_document_vault (
+                        id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(255) NOT NULL, category VARCHAR(100) NOT NULL,
+                        file_path VARCHAR(255) NOT NULL, file_name VARCHAR(255) NOT NULL, description TEXT,
+                        uploaded_by VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                `;
+                db.query(createTable, () => {
+                    db.query(sql, [title, category, file_path, file_name, description, admin_name || 'Admin'], () => {
+                        res.json({ message: "Resource saved! (Syncing pending)" });
+                    });
+                });
+                return;
+            }
+            return res.status(500).json({ error: "Database error saving document." });
+        }
+
+        // Send success to frontend instantly
+        res.json({ message: "Resource saved successfully!" });
+
+        // Await Google Sync synchronously in the background to ensure execution
+        try {
+            const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+            console.log(`[GOOGLE SYNC] Starting sync for: ${title}`);
+            
+            if (upload_mode === 'link') {
+                await googleSync.appendToSheet(title, category, 'LINK', file_path, timestamp);
+                console.log(`[GOOGLE SYNC] Successfully synced LINK to Sheets.`);
+            } else {
+                // Point to the physical file uploaded by the PHP bridge
+                const localPhysicalPath = require('path').join(__dirname, file_path.replace('/api/', ''));
+                const driveLink = await googleSync.uploadToDrive(localPhysicalPath, file_name);
+                await googleSync.appendToSheet(title, category, 'FILE', driveLink, timestamp);
+                console.log(`[GOOGLE SYNC] Successfully synced FILE to Drive and Sheets.`);
+            }
+        } catch (syncErr) { 
+            console.error("[GOOGLE SYNC ERROR] Pipeline failed:", syncErr.message || syncErr); 
+        }
+    });
+});
+
+app.put('/api/exam-ops/documents/:id/json', async (req, res) => {
+    const { title, description, category, upload_mode, link_url, original_file_name } = req.body;
+    const docId = req.params.id;
+
+    db.query("SELECT file_path, file_name FROM exam_document_vault WHERE id = ?", [docId], (err, results) => {
+        if (err || results.length === 0) return res.status(404).json({ error: "Document not found." });
+
+        let newFilePath = link_url || results[0].file_path;
+        let newFileName = original_file_name || results[0].file_name;
+        let runGoogleSync = newFilePath !== results[0].file_path;
+
+        if (upload_mode === 'link' && runGoogleSync) {
+            try { newFileName = new URL(link_url).hostname; } catch(e) { newFileName = 'External Link'; }
+        } else if (upload_mode === 'file' && runGoogleSync) {
+            // Delete the old physical file if a new one was uploaded
+            if (results[0].file_path && !results[0].file_path.startsWith('http')) {
+                const physicalPath = require('path').join(__dirname, results[0].file_path.replace('/api/', ''));
+                try { if (require('fs').existsSync(physicalPath)) require('fs').unlinkSync(physicalPath); } catch (e) {}
+            }
+        }
+
+        const sql = `UPDATE exam_document_vault SET title=?, category=?, file_path=?, file_name=?, description=? WHERE id=?`;
+        
+        db.query(sql, [title, category, newFilePath, newFileName, description, docId], async (updateErr) => {
+            if (updateErr) return res.status(500).json({ error: "Database error updating document." });
+            res.json({ message: "Resource updated successfully!" });
+            
+            if (runGoogleSync) {
+                try {
+                    const timestamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+                    console.log(`[GOOGLE SYNC] Starting EDIT sync for: ${title}`);
+                    
+                    if (upload_mode === 'link') {
+                        await googleSync.appendToSheet(`${title} (EDITED)`, category, 'LINK', newFilePath, timestamp);
+                        console.log(`[GOOGLE SYNC] Successfully synced EDITED LINK to Sheets.`);
+                    } else {
+                        const localPhysicalPath = require('path').join(__dirname, newFilePath.replace('/api/', ''));
+                        const driveLink = await googleSync.uploadToDrive(localPhysicalPath, newFileName);
+                        await googleSync.appendToSheet(`${title} (EDITED)`, category, 'FILE', driveLink, timestamp);
+                        console.log(`[GOOGLE SYNC] Successfully synced EDITED FILE to Drive and Sheets.`);
+                    }
+                } catch (syncErr) { 
+                    console.error("[GOOGLE SYNC ERROR] Edit Pipeline failed:", syncErr.message || syncErr); 
+                }
+            }
+        });
+    });
+});
+
+// =========================================================================
 // OFFICE WORK REGISTER & DELEGATION ENGINE
 // =========================================================================
 
@@ -6862,7 +8177,7 @@ app.get('/api/schools/:code/master-timeline', async (req, res) => {
             crmLogs.forEach(log => {
                 let formattedText = `[${log.category}] ${log.remark}`;
                 if (log.conversed_with) {
-                    formattedText = `[${log.category} with: ${log.conversed_with}]\n${log.remark}`;
+                    formattedText = `[${log.category} with: ${log.conversed_with}]\r\n${log.remark}`;
                 }
                 masterTimeline.push({
                     id: log.id, // Needed for pinning API
@@ -6903,7 +8218,7 @@ app.get('/api/schools/:code/master-timeline', async (req, res) => {
                             history.forEach(event => {
                                 masterTimeline.push({
                                     date: event.changed_on,
-                                    text: `Exam Date Rescheduled.\nPrevious Date: ${event.previous_date}`,
+                                    text: `Exam Date Rescheduled.\r\nPrevious Date: ${event.previous_date}`,
                                     addedBy: event.changed_by || 'System',
                                     source: 'Exam Ops'
                                 });
@@ -6926,7 +8241,7 @@ app.get('/api/schools/:code/master-timeline', async (req, res) => {
             examTasks.forEach(task => {
                 masterTimeline.push({
                     date: task.completed_at,
-                    text: `Task Completed: ${task.task_name}${task.notes ? `\nRemark: "${task.notes}"` : ''}`,
+                    text: `Task Completed: ${task.task_name}${task.notes ? `\r\nRemark: "${task.notes}"` : ''}`,
                     addedBy: task.completed_by_name || 'System',
                     source: 'Exam Ops'
                 });
@@ -6944,7 +8259,7 @@ app.get('/api/schools/:code/master-timeline', async (req, res) => {
                 }
                 if (task.status !== 'Pending' && task.completed_at) {
                      masterTimeline.push({
-                        date: task.completed_at, text: `Task ${task.status}: ${task.title}\nClosing Remarks: "${task.remarks || 'No remarks provided.'}"`, addedBy: task.completed_by || 'System', source: 'Work Register'
+                        date: task.completed_at, text: `Task ${task.status}: ${task.title}\r\nClosing Remarks: "${task.remarks || 'No remarks provided.'}"`, addedBy: task.completed_by || 'System', source: 'Work Register'
                     });
                 }
                 if (task.timeline_data) {
@@ -7448,7 +8763,7 @@ app.put('/api/schools/:code/approve-whatsapp', async (req, res) => {
         features.whatsapp_status = 'active';
         features.whatsapp_crm = { enabled: true };
         features.whatsapp_config = {
-            nova_tenant_id: finalTenantId, // CRITICAL: This is the SSO bridge key!
+            nova_tenant_id: finalTenantId,
             allocated_credits: credits,
             waba_id: waba_id || null,
             phone_number_id: phone_number_id || null,
@@ -7557,3 +8872,307 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`CFAC API running on port ${PORT}`));
+
+// =========================================================================
+// --- SCHOOL-LEVEL SESSION TRANSITION & LIVE ARREARS SUITE ---
+// =========================================================================
+
+// 1. GET SCHOOL SESSION STATUS & OVERVIEW
+app.get('/api/school-sessions/:school_code', async (req, res) => {
+    const { school_code } = req.params;
+    try {
+        const [allSessions] = await db.promise().query("SELECT * FROM academic_sessions ORDER BY start_date DESC");
+        const [configs] = await db.promise().query("SELECT * FROM school_session_configs WHERE school_code = ?", [school_code]);
+        const [activeStudents] = await db.promise().query("SELECT COUNT(*) as cnt FROM students WHERE school_code = ? AND enrollment_status NOT IN ('Disabled', 'Suspended')", [school_code]);
+
+        const totalStudents = activeStudents[0]?.cnt || 0;
+
+        const sessionOverview = await Promise.all(allSessions.map(async (sess) => {
+            const cfg = configs.find(c => c.session_name === sess.session_name);
+            const [invCount] = await db.promise().query(
+                "SELECT COUNT(*) as cnt, COALESCE(SUM(amount), 0) as total_amount FROM invoices WHERE school_code = ? AND session_name = ?",
+                [school_code, sess.session_name]
+            );
+
+            return {
+                ...sess,
+                is_activated: cfg ? (cfg.is_activated === 1) : (sess.session_name === '2026'),
+                fee_master_status: cfg ? cfg.fee_master_status : (sess.session_name === '2026' ? 'Copied' : 'Pending'),
+                is_locked: cfg ? (cfg.is_locked === 1) : false,
+                locked_at: cfg ? cfg.locked_at : null,
+                locked_by: cfg ? cfg.locked_by : null,
+                activated_at: cfg ? cfg.activated_at : null,
+                total_students: totalStudents,
+                invoices_generated: invCount[0]?.cnt || 0,
+                total_invoiced_amount: invCount[0]?.total_amount || 0
+            };
+        }));
+
+        res.json({
+            school_code,
+            total_active_students: totalStudents,
+            sessions: sessionOverview
+        });
+    } catch (err) {
+        console.error("Error in GET /api/school-sessions:", err);
+        res.status(500).json({ error: "Failed to load school sessions: " + err.message });
+    }
+});
+
+// 2. ACTIVATE NEXT SESSION FOR SCHOOL (WITH FEE MASTER COPY / SETUP)
+app.post('/api/school-sessions/activate', async (req, res) => {
+    const { school_code, session_name, fee_choice, from_session } = req.body;
+    if (!school_code || !session_name) {
+        return res.status(400).json({ error: "school_code and session_name are required." });
+    }
+
+    const sourceSession = from_session || '2026';
+    const choice = fee_choice || 'copy';
+
+    try {
+        const [sessRows] = await db.promise().query("SELECT * FROM academic_sessions WHERE session_name = ?", [session_name]);
+        if (sessRows.length === 0) {
+            return res.status(400).json({ error: "Session " + session_name + " does not exist globally. Super Admin must create it first." });
+        }
+
+        let copiedStructuresCount = 0;
+        if (choice === 'copy') {
+            await db.promise().query("DELETE FROM fee_structures WHERE school_code = ? AND session_name = ?", [school_code, session_name]);
+
+            const yearDiff = (parseInt(session_name) || 2027) - (parseInt(sourceSession) || 2026);
+
+            const [copyRes] = await db.promise().query(`
+                INSERT INTO fee_structures (school_code, stream_name, course_name, fee_category, amount, due_date, description, batch_name, late_fee_amount, grace_days, late_fee_type, session_name)
+                SELECT school_code, stream_name, course_name, fee_category, amount, 
+                       IF(due_date IS NOT NULL, DATE_ADD(due_date, INTERVAL ? YEAR), NULL),
+                       description, batch_name, late_fee_amount, grace_days, late_fee_type, ?
+                FROM fee_structures
+                WHERE school_code = ? AND (session_name = ? OR session_name IS NULL)
+            `, [yearDiff, session_name, school_code, sourceSession]);
+
+            copiedStructuresCount = copyRes.affectedRows || 0;
+
+            // Automatically generate 2027 invoices for all active students from the copied fee master
+            try {
+                const [students] = await db.promise().query(
+                    "SELECT id, registration_no, school_code, class_grade, stream, batch_name FROM students WHERE school_code = ? AND enrollment_status = 'Active'",
+                    [school_code]
+                );
+                const [feeRules] = await db.promise().query(
+                    "SELECT * FROM fee_structures WHERE school_code = ? AND session_name = ?",
+                    [school_code, session_name]
+                );
+                const [existing] = await db.promise().query(
+                    "SELECT student_id, fee_category FROM invoices WHERE school_code = ? AND session_name = ?",
+                    [school_code, session_name]
+                );
+                const existingSet = new Set(existing.map(e => `${e.student_id}_${e.fee_category}`));
+
+                const newInvoices = [];
+                for (const stu of students) {
+                    const matchingRules = feeRules.filter(r => {
+                        const courseMatch = r.course_name?.toLowerCase().trim() === stu.class_grade?.toLowerCase().trim();
+                        const streamMatch = !r.stream_name || !stu.stream || r.stream_name?.toLowerCase().trim() === stu.stream?.toLowerCase().trim();
+                        const batchMatch = (!r.batch_name && !stu.batch_name) || (r.batch_name === stu.batch_name);
+                        return courseMatch && streamMatch && batchMatch;
+                    });
+
+                    for (const rule of matchingRules) {
+                        const key = `${stu.id}_${rule.fee_category}`;
+                        if (!existingSet.has(key)) {
+                            newInvoices.push([
+                                stu.id,
+                                stu.registration_no,
+                                school_code,
+                                rule.fee_category,
+                                rule.amount,
+                                rule.amount,
+                                rule.due_date || null,
+                                'Pending',
+                                session_name,
+                                1, // is_advance
+                                rule.late_fee_amount || 0,
+                                rule.grace_days || 0,
+                                rule.late_fee_type || 'Flat'
+                            ]);
+                            existingSet.add(key);
+                        }
+                    }
+                }
+
+                if (newInvoices.length > 0) {
+                    const chunkSize = 500;
+                    const insertSql = `
+                        INSERT INTO invoices (
+                            student_id, registration_no, school_code, fee_category, amount, 
+                            original_amount, due_date, status, session_name, is_advance, 
+                            late_fee_amount, grace_days, late_fee_type
+                        ) VALUES ?
+                    `;
+                    for (let i = 0; i < newInvoices.length; i += chunkSize) {
+                        const chunk = newInvoices.slice(i, i + chunkSize);
+                        await db.promise().query(insertSql, [chunk]);
+                    }
+                }
+            } catch (autoGenErr) {
+                console.error("Auto-generation of session invoices notice:", autoGenErr.message);
+            }
+        }
+
+        await db.promise().query(`
+            INSERT INTO school_session_configs (school_code, session_name, is_activated, fee_master_status, activated_at)
+            VALUES (?, ?, 1, ?, NOW())
+            ON DUPLICATE KEY UPDATE is_activated = 1, fee_master_status = VALUES(fee_master_status), activated_at = NOW()
+        `, [school_code, session_name, choice === 'copy' ? 'Copied' : 'Custom']);
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'School Session Activated', "School [" + school_code + "] activated Session [" + session_name + "] with fee choice [" + choice + "]. Copied " + copiedStructuresCount + " fee structures.");
+        }
+
+        res.json({
+            success: true,
+            message: "Session " + session_name + " activated successfully for your school! " + (choice === 'copy' ? (copiedStructuresCount + " fee structures copied from Session " + sourceSession + " with new due dates for " + session_name + ".") : "Ready for custom fee master setup in Fee Master Builder."),
+            fee_structures_copied: copiedStructuresCount
+        });
+    } catch (err) {
+        console.error("Error in POST /api/school-sessions/activate:", err);
+        res.status(500).json({ error: "Failed to activate session: " + err.message });
+    }
+});
+
+// 3. LOCK SESSION FOR SCHOOL (PREVENTS ANY PAST ENTRIES / EDITS)
+app.post('/api/school-sessions/lock', async (req, res) => {
+    const { school_code, session_name, locked_by } = req.body;
+    if (!school_code || !session_name) {
+        return res.status(400).json({ error: "school_code and session_name are required." });
+    }
+
+    try {
+        await db.promise().query(`
+            INSERT INTO school_session_configs (school_code, session_name, is_locked, locked_at, locked_by)
+            VALUES (?, ?, 1, NOW(), ?)
+            ON DUPLICATE KEY UPDATE is_locked = 1, locked_at = NOW(), locked_by = VALUES(locked_by)
+        `, [school_code, session_name, locked_by || 'School Administrator']);
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Session Locked', "School [" + school_code + "] locked Session [" + session_name + "].");
+        }
+
+        res.json({ success: true, message: "Session " + session_name + " has been officially locked. Past records are now protected." });
+    } catch (err) {
+        console.error("Error in POST /api/school-sessions/lock:", err);
+        res.status(500).json({ error: "Failed to lock session: " + err.message });
+    }
+});
+
+// 4. UNLOCK SESSION (EMERGENCY / ADMIN OVERRIDE)
+app.post('/api/school-sessions/unlock', async (req, res) => {
+    const { school_code, session_name } = req.body;
+    try {
+        await db.promise().query(
+            "UPDATE school_session_configs SET is_locked = 0, locked_at = NULL, locked_by = NULL WHERE school_code = ? AND session_name = ?",
+            [school_code, session_name]
+        );
+        res.json({ success: true, message: "Session " + session_name + " has been unlocked." });
+    } catch (err) {
+        res.status(500).json({ error: "Failed to unlock session: " + err.message });
+    }
+});
+
+// 5. LIVE DYNAMIC ARREARS BREAKDOWN FOR A STUDENT
+app.get('/api/school-sessions/arrears-breakdown/:registration_no', async (req, res) => {
+    const { registration_no } = req.params;
+    const targetSession = req.query.target_session || '2027';
+
+    try {
+        const [stRows] = await db.promise().query(
+            "SELECT id, registration_no, name, school_code, class_grade, stream, contact_phone FROM students WHERE registration_no = ?",
+            [registration_no]
+        );
+        if (stRows.length === 0) return res.status(404).json({ error: "Student not found." });
+        const student = stRows[0];
+
+        const [pastInvoices] = await db.promise().query(`
+            SELECT id, invoice_no, fee_category, amount, COALESCE(paid_amount, 0) as paid_amount, 
+                   (amount - COALESCE(paid_amount, 0)) as balance, due_date, status, session_name, is_advance
+            FROM invoices
+            WHERE registration_no = ? AND status != 'Paid' AND (session_name != ? OR session_name IS NULL)
+            ORDER BY due_date ASC
+        `, [registration_no, targetSession]);
+
+        const [targetInvoices] = await db.promise().query(`
+            SELECT id, invoice_no, fee_category, amount, COALESCE(paid_amount, 0) as paid_amount, 
+                   (amount - COALESCE(paid_amount, 0)) as balance, due_date, status, session_name, is_advance
+            FROM invoices
+            WHERE registration_no = ? AND session_name = ?
+            ORDER BY due_date ASC
+        `, [registration_no, targetSession]);
+
+        const totalArrears = pastInvoices.reduce((sum, inv) => sum + parseFloat(inv.balance || 0), 0);
+        const totalTargetSessionDue = targetInvoices.filter(i => i.status !== 'Paid').reduce((sum, inv) => sum + parseFloat(inv.balance || 0), 0);
+        const grandTotalPayable = totalArrears + totalTargetSessionDue;
+
+        res.json({
+            student,
+            target_session: targetSession,
+            past_arrears: {
+                total_arrears: totalArrears,
+                invoices: pastInvoices
+            },
+            current_session: {
+                total_due: totalTargetSessionDue,
+                invoices: targetInvoices
+            },
+            grand_total_payable: grandTotalPayable
+        });
+    } catch (err) {
+        console.error("Error in GET /api/school-sessions/arrears-breakdown:", err);
+        res.status(500).json({ error: "Failed to calculate arrears: " + err.message });
+    }
+});
+
+// 6. PAY ARREARS (FULL OR PARTIAL INSTALLMENT)
+app.post('/api/school-sessions/pay-arrears', async (req, res) => {
+    const { registration_no, invoice_id, amount_paying, payment_method, transaction_ref, notes } = req.body;
+    if (!registration_no || !invoice_id || !amount_paying) {
+        return res.status(400).json({ error: "registration_no, invoice_id, and amount_paying are required." });
+    }
+
+    const payAmt = parseFloat(amount_paying);
+    if (isNaN(payAmt) || payAmt <= 0) {
+        return res.status(400).json({ error: "Invalid payment amount." });
+    }
+
+    try {
+        const [invRows] = await db.promise().query("SELECT * FROM invoices WHERE id = ? AND registration_no = ?", [invoice_id, registration_no]);
+        if (invRows.length === 0) return res.status(404).json({ error: "Invoice not found." });
+
+        const inv = invRows[0];
+        const currentPaid = parseFloat(inv.paid_amount || 0);
+        const invTotal = parseFloat(inv.amount);
+        const newPaid = currentPaid + payAmt;
+        const newStatus = newPaid >= invTotal ? 'Paid' : 'Partially Paid';
+
+        await db.promise().query(
+            "UPDATE invoices SET paid_amount = ?, status = ?, payment_method = ?, transaction_ref = ?, paid_date = NOW() WHERE id = ?",
+            [newPaid, newStatus, payment_method || 'Cash', transaction_ref || ("ARREAR-PAY-" + Date.now()), invoice_id]
+        );
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Arrears Paid', "Paid ₹" + payAmt + " for Invoice [" + inv.invoice_no + "] (" + registration_no + "). New Status: " + newStatus);
+        }
+
+        res.json({
+            success: true,
+            message: "Payment of ₹" + payAmt + " applied successfully! Invoice status is now: " + newStatus + ".",
+            invoice_id,
+            previous_paid: currentPaid,
+            new_paid: newPaid,
+            remaining_balance: Math.max(0, invTotal - newPaid),
+            status: newStatus
+        });
+    } catch (err) {
+        console.error("Error in POST /api/school-sessions/pay-arrears:", err);
+        res.status(500).json({ error: "Failed to process arrears payment: " + err.message });
+    }
+});

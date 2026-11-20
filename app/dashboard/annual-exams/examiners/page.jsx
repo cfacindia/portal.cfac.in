@@ -63,7 +63,7 @@ export default function ExaminerRoster() {
   const fetchExaminers = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`https://cfac.in/api/exam-ops/examiners`);
+      const res = await fetch(`http://localhost:5000/api/exam-ops/examiners`);
       if (res.ok) setExaminers(await res.json());
       else throw new Error("API not ready");
     } catch (err) {
@@ -217,7 +217,7 @@ export default function ExaminerRoster() {
           if (uploadedPhotoUrl) formDataToSend.append('photo_url', uploadedPhotoUrl);
           if (uploadedIdDocUrl) formDataToSend.append('id_document_url', uploadedIdDocUrl);
 
-          const res = await fetch(`https://cfac.in/api/exam-ops/examiners`, {
+          const res = await fetch(`http://localhost:5000/api/exam-ops/examiners`, {
               method: 'POST',
               body: formDataToSend
           });
@@ -245,7 +245,7 @@ export default function ExaminerRoster() {
       if (!window.confirm(`Are you sure you want to change ${examiner.full_name}'s status to ${newStatus}?`)) return;
 
       try {
-          const res = await fetch(`https://cfac.in/api/exam-ops/examiners/${examiner.id}/status`, {
+          const res = await fetch(`http://localhost:5000/api/exam-ops/examiners/${examiner.id}/status`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ status: newStatus })
@@ -264,7 +264,7 @@ export default function ExaminerRoster() {
       if (!window.confirm(`WARNING: Are you sure you want to permanently delete ${name}? This will remove all their duty allocations and cannot be undone.`)) return;
       
       try {
-          const res = await fetch(`https://cfac.in/api/exam-ops/examiners/${id}`, { method: 'DELETE' });
+          const res = await fetch(`http://localhost:5000/api/exam-ops/examiners/${id}`, { method: 'DELETE' });
           if (res.ok) {
               alert("Examiner permanently deleted.");
               fetchExaminers();
@@ -283,7 +283,7 @@ export default function ExaminerRoster() {
     const dateToSave = new Date(newNote.date).toISOString();
 
     try {
-        const response = await fetch(`https://cfac.in/api/exam-ops/examiners/${examinerTimelineModal}/conversations`, {
+        const response = await fetch(`http://localhost:5000/api/exam-ops/examiners/${examinerTimelineModal}/conversations`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ text: textToSave, date: dateToSave, adminName })
@@ -408,7 +408,7 @@ export default function ExaminerRoster() {
                                   <div className="flex items-center gap-4">
                                       <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 overflow-hidden border ${examiner.status === 'Inactive' ? 'bg-red-100 border-red-200 text-red-600' : 'bg-indigo-50 border-indigo-100 text-indigo-600'}`}>
                                           {examiner.photo_url ? (
-                                              <img src={examiner.photo_url.startsWith('http') ? examiner.photo_url : `https://cfac.in/api${examiner.photo_url}`} alt="Profile" className={`w-full h-full object-cover ${examiner.status === 'Inactive' ? 'grayscale' : ''}`} />
+                                              <img src={examiner.photo_url.startsWith('http') ? examiner.photo_url : `http://localhost:5000/api${examiner.photo_url}`} alt="Profile" className={`w-full h-full object-cover ${examiner.status === 'Inactive' ? 'grayscale' : ''}`} />
                                           ) : (
                                               <MdOutlineSupervisorAccount className="text-xl" />
                                           )}

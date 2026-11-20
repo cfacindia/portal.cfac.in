@@ -9,6 +9,9 @@ export default function SchoolFeeBuilder() {
   const [batches, setBatches] = useState([]); 
   const [students, setStudents] = useState([]); 
   const [loading, setLoading] = useState(true);
+  const [selectedSession, setSelectedSession] = useState('2026');
+  const [activatedSessions, setActivatedSessions] = useState([]);
+  const [isCurrentSessionLocked, setIsCurrentSessionLocked] = useState(false);
   
   const [showForm, setShowForm] = useState(false);
   const [formLoading, setFormLoading] = useState(false);
@@ -57,7 +60,23 @@ export default function SchoolFeeBuilder() {
     }
     const parsedSchool = JSON.parse(stored);
     setSchool(parsedSchool);
-    fetchData(parsedSchool);
+    
+    const savedSession = localStorage.getItem('cfac_selected_session') || '2026';
+    setSelectedSession(savedSession);
+    fetchData(parsedSchool, savedSession);
+
+    // Dynamic Academic Session Change Listener
+    const handleSessionChange = (e) => {
+        if (e.detail && e.detail.session) {
+            setSelectedSession(e.detail.session);
+            if (typeof e.detail.isLocked !== 'undefined') {
+                setIsCurrentSessionLocked(e.detail.isLocked || e.detail.isArchived || false);
+            }
+            fetchData(parsedSchool, e.detail.session);
+        }
+    };
+    window.addEventListener('cfac_session_changed', handleSessionChange);
+    return () => window.removeEventListener('cfac_session_changed', handleSessionChange);
   }, []);
 
   useEffect(() => {
@@ -69,9 +88,11 @@ export default function SchoolFeeBuilder() {
       return () => { document.body.style.overflow = 'unset'; };
   }, [assignModalData]);
 
-  const fetchData = async (currentSchool) => {
+  const fetchData = async (currentSchool, targetSession) => {
+    const sessionToFetch = targetSession || selectedSession || localStorage.getItem('cfac_selected_session') || '2026';
+    setLoading(true);
     try {
-        const schoolRes = await fetch(`https://cfac.in/api/schools/code/${currentSchool.code}`);
+        const schoolRes = await fetch(`http://localhost:5000/api/schools/code/${currentSchool.code}`);
         if (schoolRes.ok) {
             const liveSchool = await schoolRes.json();
             if (liveSchool && liveSchool.courses_offered) {
@@ -87,19 +108,31 @@ export default function SchoolFeeBuilder() {
         }
 
         try {
-            const batchRes = await fetch(`https://cfac.in/api/batches/${currentSchool.code}`);
+            const batchRes = await fetch(`http://localhost:5000/api/batches/${currentSchool.code}`);
             if (batchRes.ok) setBatches(await batchRes.json());
         } catch(e) { console.error("Batch fetch failed"); }
 
         try {
-            const stuRes = await fetch('https://cfac.in/api/students');
+            const sessRes = await fetch(`http://localhost:5000/api/school-sessions/${currentSchool.code}`);
+            if (sessRes.ok) {
+                const sessData = await sessRes.json();
+                const available = (sessData.sessions || []).filter(s => s.is_activated || s.status === 'Active' || s.session_name === '2026');
+                setActivatedSessions(available);
+                const currSessionObj = (sessData.sessions || []).find(s => s.session_name === sessionToFetch);
+                const isLocked = currSessionObj ? (currSessionObj.is_locked === true || currSessionObj.is_locked === 1 || currSessionObj.status === 'Archived') : false;
+                setIsCurrentSessionLocked(isLocked);
+            }
+        } catch(e) { console.error("School sessions fetch failed"); }
+
+        try {
+            const stuRes = await fetch(`http://localhost:5000/api/students?school_code=${encodeURIComponent(currentSchool.code)}&session=${encodeURIComponent(sessionToFetch)}`);
             if (stuRes.ok) {
-                const allStu = await stuRes.json();
-                setStudents(allStu.filter(s => s.school_code === currentSchool.code && s.enrollment_status === 'Active'));
+                const schoolStu = await stuRes.json();
+                setStudents(schoolStu.filter(s => s.enrollment_status === 'Active'));
             }
         } catch(e) { console.error("Students fetch failed"); }
 
-        const res = await fetch(`https://cfac.in/api/fee-structures?t=${new Date().getTime()}`);
+        const res = await fetch(`http://localhost:5000/api/fee-structures?session=${encodeURIComponent(sessionToFetch)}&t=${new Date().getTime()}`);
         
         if (res.ok) {
             const allFees = await res.json();
@@ -107,8 +140,11 @@ export default function SchoolFeeBuilder() {
 
             const cleanedFeesMap = {};
             myFees.forEach(fee => {
-                const uniqueKey = `${fee.stream_name}_${fee.course_name}_${fee.fee_category}_${fee.batch_name || 'GLOBAL'}`;
-                cleanedFeesMap[uniqueKey] = fee; 
+                const feeSession = fee.session_name || '2026';
+                if (feeSession === sessionToFetch) {
+                    const uniqueKey = `${fee.stream_name}_${fee.course_name}_${fee.fee_category}_${fee.batch_name || 'GLOBAL'}`;
+                    cleanedFeesMap[uniqueKey] = fee; 
+                }
             });
             const deduplicatedFees = Object.values(cleanedFeesMap);
 
@@ -295,16 +331,17 @@ export default function SchoolFeeBuilder() {
   const handleDeleteMaster = async (group) => {
       if(window.confirm(`Are you sure you want to delete this fee structure for ${group.courses.length} course(s)?`)) {
           try {
-              const res = await fetch(`https://cfac.in/api/fee-structures/bulk-delete`, { 
+              const res = await fetch(`http://localhost:5000/api/fee-structures/bulk-delete`, { 
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ 
                       school_code: school.code, 
+                      session_name: selectedSession || '2026',
                       target_courses: group.courses,
                       batch_name: group.batch_name 
                   })
               });
-              if (res.ok) fetchData(school);
+              if (res.ok) fetchData(school, selectedSession);
           } catch(err) { alert("Error deleting record."); }
       }
   };
@@ -318,7 +355,7 @@ export default function SchoolFeeBuilder() {
             if (!newBatchName.trim()) return alert("Please provide a name for the new batch.");
             finalBatchName = newBatchName.trim();
             try {
-                fetch('https://cfac.in/api/batches', {
+                fetch('http://localhost:5000/api/batches', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ school_code: school.code, batch_name: finalBatchName, assigned_courses: formConfig.target_courses })
@@ -361,13 +398,14 @@ export default function SchoolFeeBuilder() {
 
     const payload = {
         school_code: school.code,
+        session_name: selectedSession || '2026',
         target_courses: formConfig.target_courses,
         fees: finalFeesArray,
         batch_name: finalBatchName
     };
 
     try {
-      const response = await fetch('https://cfac.in/api/fee-structures/bulk', {
+      const response = await fetch('http://localhost:5000/api/fee-structures/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -375,7 +413,7 @@ export default function SchoolFeeBuilder() {
 
       if (response.ok) {
         resetForm();
-        fetchData(school); 
+        fetchData(school, selectedSession); 
       } else {
         alert('Failed to save fee structure.');
       }
@@ -421,7 +459,7 @@ export default function SchoolFeeBuilder() {
       
       for (const id of added) {
           const stu = students.find(s => s.id === id);
-          promises.push(fetch(`https://cfac.in/api/students/${id}/assign-batch`, {
+          promises.push(fetch(`http://localhost:5000/api/students/${id}/assign-batch`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ batch_name: assignModalData.batch_name, school_code: school.code, stream: stu.stream, class_grade: stu.class_grade })
@@ -430,7 +468,7 @@ export default function SchoolFeeBuilder() {
       
       for (const id of removed) {
           const stu = students.find(s => s.id === id);
-          promises.push(fetch(`https://cfac.in/api/students/${id}/assign-batch`, {
+          promises.push(fetch(`http://localhost:5000/api/students/${id}/assign-batch`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ batch_name: '', school_code: school.code, stream: stu.stream, class_grade: stu.class_grade })
@@ -439,7 +477,7 @@ export default function SchoolFeeBuilder() {
       
       try {
           await Promise.all(promises);
-          const stuRes = await fetch('https://cfac.in/api/students');
+          const stuRes = await fetch('http://localhost:5000/api/students');
           if (stuRes.ok) {
               const allStu = await stuRes.json();
               setStudents(allStu.filter(s => s.school_code === school.code && s.enrollment_status === 'Active'));
@@ -483,18 +521,78 @@ export default function SchoolFeeBuilder() {
       <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 relative overflow-hidden">
         <div className="absolute top-0 left-0 w-1.5 h-full bg-emerald-500"></div>
         <div>
-          <h2 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
+          <h2 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
               <span className="text-2xl">💳</span> Fee Master Builder
+              <span className="text-xs font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-300">
+                  Academic Session {selectedSession}
+              </span>
           </h2>
           <p className="text-slate-500 text-xs font-medium mt-1">Configure stacked payment schedules directly mapped to courses or cohorts.</p>
         </div>
-        <button 
-          onClick={showForm ? resetForm : () => { resetForm(); setShowForm(true); }}
-          className={`${showForm ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-slate-900 text-white hover:bg-black shadow-md'} px-5 py-2.5 rounded-lg text-sm font-bold transition-all`}
-        >
-          {showForm ? 'Cancel Editor' : '➕ Build New Master'}
-        </button>
+        {isCurrentSessionLocked ? (
+          <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-black shadow-sm">
+            <span>🔒</span>
+            <span>Session Locked (Read-Only)</span>
+          </div>
+        ) : (
+          <button 
+            onClick={showForm ? resetForm : () => { resetForm(); setShowForm(true); }}
+            className={`${showForm ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-slate-900 text-white hover:bg-black shadow-md'} px-5 py-2.5 rounded-lg text-sm font-bold transition-all`}
+          >
+            {showForm ? 'Cancel Editor' : '➕ Build New Master'}
+          </button>
+        )}
       </div>
+
+      {/* ACADEMIC SESSION BAR - Rendered only once the school activates the next session */}
+      {activatedSessions.length > 1 && (
+        <div className="bg-white p-2.5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3 animate-fade-in">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <span className="text-xs font-black text-slate-400 uppercase tracking-widest pl-2 pr-1 hidden sm:inline">
+              Academic Session:
+            </span>
+            {activatedSessions.map(sess => {
+              const isSelected = selectedSession === sess.session_name;
+              return (
+                <button
+                  key={sess.session_name}
+                  onClick={() => {
+                    if (selectedSession !== sess.session_name) {
+                      setSelectedSession(sess.session_name);
+                      localStorage.setItem('cfac_selected_session', sess.session_name);
+                      window.dispatchEvent(new CustomEvent('cfac_session_changed', { 
+                        detail: { 
+                          session: sess.session_name,
+                          sessionObj: sess,
+                          isArchived: sess.status === 'Archived'
+                        } 
+                      }));
+                      fetchData(school, sess.session_name);
+                    }
+                  }}
+                  className={`flex-1 sm:flex-none px-4 py-2 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 ${
+                    isSelected
+                      ? 'bg-slate-900 text-white shadow-md'
+                      : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200'
+                  }`}
+                >
+                  <span>Session {sess.session_name}</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                    sess.status === 'Active' 
+                      ? (isSelected ? 'bg-emerald-400/20 text-emerald-300' : 'bg-emerald-100 text-emerald-700')
+                      : (isSelected ? 'bg-blue-400/20 text-blue-300' : 'bg-blue-100 text-blue-700')
+                  }`}>
+                    {sess.status === 'Active' ? 'Active' : 'Upcoming'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="text-xs text-slate-500 font-bold px-2 hidden md:block">
+            {selectedSession === '2026' ? 'Managing Active Session Tuition Rates' : 'Configuring Next Session Advance Tuition Rates'}
+          </div>
+        </div>
+      )}
 
       {/* BULK EDITOR FORM */}
       {showForm && (
@@ -852,14 +950,20 @@ export default function SchoolFeeBuilder() {
                                         <div className="font-black text-2xl text-slate-900 tracking-tight">₹{group.total_amount.toLocaleString('en-IN')}</div>
                                     </div>
                                     
-                                    <div className="flex items-center gap-2 mt-0 lg:mt-3">
-                                        <button onClick={() => handleEditMaster(group)} className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-1.5 px-4 rounded-md transition-colors text-xs shadow-sm">
-                                            Edit
-                                        </button>
-                                        <button onClick={() => handleDeleteMaster(group)} className="bg-red-50 hover:bg-red-500 text-red-500 hover:text-white font-bold py-1.5 px-3 rounded-md transition-colors text-xs shadow-sm">
-                                            🗑️
-                                        </button>
-                                    </div>
+                                    {!isCurrentSessionLocked ? (
+                                        <div className="flex items-center gap-2 mt-0 lg:mt-3">
+                                            <button onClick={() => handleEditMaster(group)} className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-1.5 px-4 rounded-md transition-colors text-xs shadow-sm">
+                                                Edit
+                                            </button>
+                                            <button onClick={() => handleDeleteMaster(group)} className="bg-red-50 hover:bg-red-500 text-red-500 hover:text-white font-bold py-1.5 px-3 rounded-md transition-colors text-xs shadow-sm">
+                                                🗑️
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <div className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md mt-0 lg:mt-3 flex items-center gap-1">
+                                            <span>🔒</span> Locked Record
+                                        </div>
+                                    )}
                                 </div>
 
                             </div>
@@ -946,7 +1050,7 @@ export default function SchoolFeeBuilder() {
                                                                   <input type="checkbox" checked={isSelected} readOnly className="w-4 h-4 accent-indigo-600 rounded" />
                                                               </div>
                                                               <div className="w-8 h-8 rounded-full bg-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-400 text-[10px] font-black">
-                                                                  {stu.photo_url ? <img src={`https://cfac.in/api${stu.photo_url}`} className="w-full h-full object-cover" /> : stu.name.charAt(0)}
+                                                                  {stu.photo_url ? <img src={`http://localhost:5000/api${stu.photo_url}`} className="w-full h-full object-cover" /> : stu.name.charAt(0)}
                                                               </div>
                                                               <div className="min-w-0 flex-1">
                                                                   <p className="text-xs font-bold text-slate-900 truncate">{stu.name}</p>

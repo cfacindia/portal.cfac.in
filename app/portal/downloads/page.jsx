@@ -21,7 +21,7 @@ export default function StudentDownloadHub() {
 
   const fetchSchoolName = async (code) => {
       try {
-          const res = await fetch(`https://cfac.in/api/schools/code/${code}`);
+          const res = await fetch(`http://localhost:5000/api/schools/code/${code}`);
           if (res.ok) { const data = await res.json(); setSchoolName(data.name); }
       } catch (e) {}
   };
@@ -34,7 +34,7 @@ export default function StudentDownloadHub() {
 
           // If they logged in before the update and have no stream saved, fix it silently!
           if (!myStream || !myCourse) {
-              const studRes = await fetch('https://cfac.in/api/students');
+              const studRes = await fetch('http://localhost:5000/api/students');
               if (studRes.ok) {
                   const allStudents = await studRes.json();
                   const me = allStudents.find(s => s.registration_no === parsed.registration_no);
@@ -53,7 +53,7 @@ export default function StudentDownloadHub() {
           // =========================================================================
           // MECHANISM MATCH 1: We tell the backend we are looking for "Students" audience
           // =========================================================================
-          const url = `https://cfac.in/api/downloads/student?school_code=${parsed.school_code}&stream=${encodeURIComponent(myStream)}&course=${encodeURIComponent(myCourse)}&audience=Students`;
+          const url = `http://localhost:5000/api/downloads/student?school_code=${parsed.school_code}&stream=${encodeURIComponent(myStream)}&course=${encodeURIComponent(myCourse)}&audience=Students`;
           const res = await fetch(url);
           
           if (res.ok) {
@@ -99,7 +99,7 @@ export default function StudentDownloadHub() {
                   <p className="text-gray-500 mt-2">{t('no_documents_uploaded')}</p>
               </div>
           ) : files.map(file => {
-              const downloadUrl = `https://cfac.in/api${file.file_path}`;
+              const downloadUrl = `http://localhost:5000/api${file.file_path}`;
               
               // =========================================================================
               // THE MAGIC TWEAK: Checks for "School" (Ghostwrite) OR the real school name

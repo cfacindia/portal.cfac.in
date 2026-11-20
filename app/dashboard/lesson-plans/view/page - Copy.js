@@ -23,8 +23,8 @@ export default function LessonPlanViewer() {
   const fetchAllData = async () => {
     try {
       const [lessonsRes, streamsRes] = await Promise.all([
-        fetch('https://cfac.in/api/lesson-plans'),
-        fetch('https://cfac.in/api/streams')
+        fetch('http://localhost:5000/api/lesson-plans'),
+        fetch('http://localhost:5000/api/streams')
       ]);
       
       if (lessonsRes.ok) setLessons(await lessonsRes.json());
@@ -199,7 +199,7 @@ export default function LessonPlanViewer() {
     });
 
     try {
-      const res = await fetch(`https://cfac.in/api/lesson-plans/${editData.id}`, {
+      const res = await fetch(`http://localhost:5000/api/lesson-plans/${editData.id}`, {
         method: 'PUT',
         body: submitData
       });
@@ -278,7 +278,7 @@ export default function LessonPlanViewer() {
                       {lesson.file_path && !lesson.video_link && (
                         <div className="h-32 mb-4 rounded-lg overflow-hidden border relative group">
                           {/* Safely grab the first image and trim any spaces */}
-                          <img src={`https://cfac.in/api${lesson.file_path.split(',')[0].trim()}`} alt="Preview" className="w-full h-full object-cover" />
+                          <img src={`http://localhost:5000/api${lesson.file_path.split(',')[0].trim()}`} alt="Preview" className="w-full h-full object-cover" />
                           
                           {lesson.file_path.split(',').length > 1 && (
                               <div className="absolute bottom-2 right-2 bg-black/70 text-white text-[10px] font-bold px-2 py-1 rounded-md">
@@ -425,7 +425,7 @@ export default function LessonPlanViewer() {
                     <div className="w-full max-w-4xl mx-auto mt-6">
                       <div className="flex gap-4 overflow-x-auto pb-4 snap-x">
                         {modalImages.map((img, idx) => (
-                          <img key={idx} src={`https://cfac.in/api${img}`} className="h-64 object-contain rounded-xl shadow-sm border border-gray-200 bg-gray-50 snap-center min-w-[80%] md:min-w-[60%]" alt={`Lesson Content ${idx + 1}`} />
+                          <img key={idx} src={`http://localhost:5000/api${img}`} className="h-64 object-contain rounded-xl shadow-sm border border-gray-200 bg-gray-50 snap-center min-w-[80%] md:min-w-[60%]" alt={`Lesson Content ${idx + 1}`} />
                         ))}
                       </div>
                     </div>

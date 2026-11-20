@@ -81,7 +81,7 @@ export default function StudentDashboardHome() {
                       
                       // 1. Get Native Android Token
                       PushNotifications.addListener('registration', (token) => {
-                          fetch('https://cfac.in/api/student/save-fcm-token', {
+                          fetch('http://localhost:5000/api/student/save-fcm-token', {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
                               body: JSON.stringify({
@@ -110,7 +110,7 @@ export default function StudentDashboardHome() {
                   if (permission === 'granted') {
                       const token = await requestForToken();
                       if (token) {
-                          fetch('https://cfac.in/api/student/save-fcm-token', {
+                          fetch('http://localhost:5000/api/student/save-fcm-token', {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
                               body: JSON.stringify({
@@ -154,7 +154,7 @@ export default function StudentDashboardHome() {
     };
     window.addEventListener('cfac_features_updated', handleFeaturesUpdate);
 
-    fetch('https://cfac.in/api/students')
+    fetch('http://localhost:5000/api/students')
         .then(res => res.json())
         .then(allStudents => {
             const me = allStudents.find(s => s.registration_no === parsed.registration_no);
@@ -163,7 +163,7 @@ export default function StudentDashboardHome() {
         .catch(() => {});
 
     // Fetch School Name & Double Check Features
-    fetch(`https://cfac.in/api/schools/code/${parsed.school_code}`)
+    fetch(`http://localhost:5000/api/schools/code/${parsed.school_code}`)
         .then(res => res.json())
         .then(data => {
             setSchool(data);
@@ -174,17 +174,17 @@ export default function StudentDashboardHome() {
         })
         .catch(() => {});
 
-    fetch(`https://cfac.in/api/invoices/${parsed.registration_no}`)
+    fetch(`http://localhost:5000/api/invoices/${parsed.registration_no}`)
       .then(res => res.json())
       .then(data => setInvoices(data))
       .catch(() => {});
 
-    fetch(`https://cfac.in/api/notices/school/${parsed.school_code}?audience=Students`)
+    fetch(`http://localhost:5000/api/notices/school/${parsed.school_code}?audience=Students`)
       .then(res => res.json())
       .then(data => setNotices(data.slice(0, 3)))
       .catch(() => {});
 
-    fetch('https://cfac.in/api/lesson-plans')
+    fetch('http://localhost:5000/api/lesson-plans')
       .then(res => res.json())
       .then(data => {
           const myLesson = data.find(l => l.course_name === parsed.class_grade && parseInt(l.week_number) === currentWeek);

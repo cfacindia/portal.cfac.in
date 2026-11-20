@@ -17,6 +17,8 @@ export default function SchoolStudentRegistry() {
     const [students, setStudents] = useState([]);
     const [filteredStudents, setFilteredStudents] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [selectedSession, setSelectedSession] = useState('2026');
+    const [isCurrentSessionLocked, setIsCurrentSessionLocked] = useState(false);
     const [mounted, setMounted] = useState(false);
 	const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
     const fileInputRef = useRef(null);
@@ -97,7 +99,10 @@ export default function SchoolStudentRegistry() {
         const parsedSchool = JSON.parse(stored);
         setSchool(parsedSchool);
         
-        fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+        const savedSession = localStorage.getItem('cfac_selected_session') || '2026';
+        setSelectedSession(savedSession);
+
+        fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
             .then(r => r.json())
             .then(liveSchool => {
                 if (liveSchool) {
@@ -117,11 +122,38 @@ export default function SchoolStudentRegistry() {
             mark_fees_cash: regConfig.mark_fees_cash !== false,
             suspend_students: regConfig.suspend_students !== false,
             student_timeline: regConfig.student_timeline !== false,
-			update_photo: regConfig.update_photo !== false,
+            update_photo: regConfig.update_photo !== false,
             mark_examee: regConfig.mark_examee !== false
         });
 
-        fetchMyStudents(parsedSchool.code);
+        fetchMyStudents(parsedSchool.code, savedSession);
+
+        const checkSchoolSessionLock = async (sess) => {
+            try {
+                const sRes = await fetch(`http://localhost:5000/api/school-sessions/${parsedSchool.code}`);
+                if (sRes.ok) {
+                    const sData = await sRes.json();
+                    const match = (sData.sessions || []).find(s => s.session_name === sess);
+                    setIsCurrentSessionLocked(match ? (match.is_locked === true || match.is_locked === 1 || match.status === 'Archived') : false);
+                }
+            } catch(e) {}
+        };
+        checkSchoolSessionLock(savedSession);
+
+        // Dynamic Academic Session Change Listener
+        const handleSessionChange = (e) => {
+            if (e.detail && e.detail.session) {
+                setSelectedSession(e.detail.session);
+                if (typeof e.detail.isLocked !== 'undefined') {
+                    setIsCurrentSessionLocked(e.detail.isLocked || e.detail.isArchived || false);
+                } else {
+                    checkSchoolSessionLock(e.detail.session);
+                }
+                fetchMyStudents(parsedSchool.code, e.detail.session);
+            }
+        };
+        window.addEventListener('cfac_session_changed', handleSessionChange);
+        return () => window.removeEventListener('cfac_session_changed', handleSessionChange);
     }, []);
 
     useEffect(() => {
@@ -145,12 +177,13 @@ export default function SchoolStudentRegistry() {
         };
     }, [filteredStudents]); 
 
-    const fetchMyStudents = async (code) => {
+    const fetchMyStudents = async (code, targetSession) => {
+        const sessionToFetch = targetSession || selectedSession || localStorage.getItem('cfac_selected_session') || '2026';
+        setLoading(true);
         try {
-            const res = await fetch('https://cfac.in/api/students');
+            const res = await fetch(`http://localhost:5000/api/students?school_code=${encodeURIComponent(code)}&session=${encodeURIComponent(sessionToFetch)}&t=${Date.now()}`);
             if (res.ok) {
-                const allStudents = await res.json();
-                const myStudents = allStudents.filter(s => s.school_code === code);
+                const myStudents = await res.json();
                 setStudents(myStudents);
                 setFilteredStudents(myStudents);
             }
@@ -182,11 +215,13 @@ export default function SchoolStudentRegistry() {
     const disabledStudents = filteredStudents.filter(s => s.enrollment_status === 'Disabled');
 	// 1. ADD THIS LINE to filter out examees
     const exameeStudents = filteredStudents.filter(s => s.is_examee === 1 || s.is_examee === true);
+    const graduatedStudents = filteredStudents.filter(s => s.enrollment_status === 'Graduated' || s.promotion_status === 'Graduated' || s.class_grade === 'Graduated');
 
     let displayStudents = activeStudents;
     if (activeTab === 'Disabled') displayStudents = disabledStudents;
 	// 2. ADD THIS LINE to update the display list
     if (activeTab === 'Examee') displayStudents = exameeStudents;
+    if (activeTab === 'Graduated') displayStudents = graduatedStudents;
 
     // --- BULK SELECTION LOGIC ---
     const handleSelectAll = (e) => {
@@ -214,7 +249,7 @@ export default function SchoolStudentRegistry() {
 
         setIsBulkUpdating(true);
         try {
-            const res = await fetch(`https://cfac.in/api/students/bulk-examee`, {
+            const res = await fetch(`http://localhost:5000/api/students/bulk-examee`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ student_ids: ids, is_examee: is_examee })
@@ -237,7 +272,7 @@ export default function SchoolStudentRegistry() {
     const toggleExameeStatus = async (student) => {
         const newStatus = !student.is_examee;
         try {
-            const res = await fetch(`https://cfac.in/api/students/${student.id}/examee`, {
+            const res = await fetch(`http://localhost:5000/api/students/${student.id}/examee`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ is_examee: newStatus })
@@ -257,7 +292,7 @@ export default function SchoolStudentRegistry() {
     const handleDisable = async (id) => {
         if(window.confirm("Are you sure you want to suspend this student? They will be immediately locked out of their portal.")) {
             try {
-                const res = await fetch(`https://cfac.in/api/students/${id}/disable`, { method: 'PUT' });
+                const res = await fetch(`http://localhost:5000/api/students/${id}/disable`, { method: 'PUT' });
                 if(res.ok) { alert("Student ID Suspended Successfully."); fetchMyStudents(school.code); } 
                 else { alert("Failed to suspend student."); }
             } catch(e) { alert("Network error."); }
@@ -267,7 +302,7 @@ export default function SchoolStudentRegistry() {
     const handleEnable = async (id) => {
         if(window.confirm("Reactivate this student account and restore portal access?")) {
             try {
-                const res = await fetch(`https://cfac.in/api/students/${id}/enable`, { method: 'PUT' });
+                const res = await fetch(`http://localhost:5000/api/students/${id}/enable`, { method: 'PUT' });
                 if(res.ok) { alert("Student ID Reactivated Successfully."); fetchMyStudents(school.code); } 
                 else { alert("Failed to reactivate student."); }
             } catch(e) { alert("Network error."); }
@@ -277,7 +312,7 @@ export default function SchoolStudentRegistry() {
     const fetchTimeline = async (registration_no) => {
         setTimelineLoading(true);
         try {
-            const res = await fetch(`https://cfac.in/api/timeline/${registration_no}`);
+            const res = await fetch(`http://localhost:5000/api/timeline/${registration_no}`);
             if (res.ok) setTimeline(await res.json());
         } catch (e) { console.error(e); } finally { setTimelineLoading(false); }
     };
@@ -334,7 +369,7 @@ export default function SchoolStudentRegistry() {
             const formData = new FormData();
             formData.append('photo', compressedFile);
 
-            const response = await fetch(`https://cfac.in/api/students/${viewStudent.id}/photo`, {
+            const response = await fetch(`http://localhost:5000/api/students/${viewStudent.id}/photo`, {
                 method: 'PUT',
                 body: formData
             });
@@ -372,7 +407,7 @@ export default function SchoolStudentRegistry() {
         if (newTimeline.attachment) formData.append('attachment', newTimeline.attachment);
 
         try {
-            const url = editTimelineId ? `https://cfac.in/api/timeline/${editTimelineId}` : 'https://cfac.in/api/timeline';
+            const url = editTimelineId ? `http://localhost:5000/api/timeline/${editTimelineId}` : 'http://localhost:5000/api/timeline';
             const method = editTimelineId ? 'PUT' : 'POST';
 
             const res = await fetch(url, { method, body: formData });
@@ -402,10 +437,10 @@ export default function SchoolStudentRegistry() {
         }
         setManualFeeModal({ isOpen: true, student, availableFees: [], selectedFeeId: '', loading: true });
         try {
-            const res = await fetch('https://cfac.in/api/fee-structures');
+            const res = await fetch(`http://localhost:5000/api/fee-structures?session=${encodeURIComponent(selectedSession)}`);
             const allFees = await res.json();
 
-            const invRes = await fetch(`https://cfac.in/api/invoices/${student.registration_no}`);
+            const invRes = await fetch(`http://localhost:5000/api/invoices/${student.registration_no}?session=${encodeURIComponent(selectedSession)}`);
             const existingInvoices = await invRes.json();
             const existingCategories = existingInvoices.map(inv => inv.fee_category);
 
@@ -436,9 +471,13 @@ export default function SchoolStudentRegistry() {
 
     const handleAssignManualFee = async (e) => {
         e.preventDefault();
+        if (isCurrentSessionLocked) {
+            alert(`Session ${selectedSession} is locked. Fee assignments are disabled.`);
+            return;
+        }
         setIsAssigningFee(true);
         try {
-            const res = await fetch('https://cfac.in/api/invoices/manual-assign', {
+            const res = await fetch('http://localhost:5000/api/invoices/manual-assign', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -474,7 +513,7 @@ export default function SchoolStudentRegistry() {
         setMasterAssignModal({ isOpen: true, student, availableMasters: [], selectedBatch: student.batch_name || 'GLOBAL', loading: true });
         
         try {
-            const res = await fetch(`https://cfac.in/api/fee-structures?t=${Date.now()}`);
+            const res = await fetch(`http://localhost:5000/api/fee-structures?session=${encodeURIComponent(selectedSession)}&t=${Date.now()}`);
             if (res.ok) {
                 const allFees = await res.json();
                 
@@ -527,7 +566,7 @@ export default function SchoolStudentRegistry() {
         const finalBatch = masterAssignModal.selectedBatch === 'GLOBAL' ? '' : masterAssignModal.selectedBatch;
 
         try {
-            const res = await fetch(`https://cfac.in/api/students/${masterAssignModal.student.id}/assign-batch`, {
+            const res = await fetch(`http://localhost:5000/api/students/${masterAssignModal.student.id}/assign-batch`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ 
@@ -553,7 +592,7 @@ export default function SchoolStudentRegistry() {
 
     const toggleTimelineVisibility = async (id, currentStatus) => {
         try {
-            const res = await fetch(`https://cfac.in/api/timeline/${id}/visibility`, { 
+            const res = await fetch(`http://localhost:5000/api/timeline/${id}/visibility`, { 
                 method: 'PUT', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ is_visible_to_student: !currentStatus })
             });
@@ -564,7 +603,7 @@ export default function SchoolStudentRegistry() {
     const deleteTimelineEntry = async (id) => {
         if (!window.confirm("Delete this timeline entry completely?")) return;
         try {
-            const res = await fetch(`https://cfac.in/api/timeline/${id}`, { method: 'DELETE' });
+            const res = await fetch(`http://localhost:5000/api/timeline/${id}`, { method: 'DELETE' });
             if (res.ok) {
                 if (editTimelineId === id) {
                     setEditTimelineId(null);
@@ -725,10 +764,10 @@ export default function SchoolStudentRegistry() {
         setInvoiceLoading(true);
         
         try {
-            const res = await fetch(`https://cfac.in/api/invoices/${student.registration_no}`);
+            const res = await fetch(`http://localhost:5000/api/invoices/${student.registration_no}?session=${encodeURIComponent(selectedSession)}`);
             if (res.ok) setStudentInvoices(await res.json());
 
-            const histRes = await fetch(`https://cfac.in/api/wallet-history/${student.id}`);
+            const histRes = await fetch(`http://localhost:5000/api/wallet-history/${student.id}`);
             if (histRes.ok) {
                 const histData = await histRes.json();
                 
@@ -799,6 +838,10 @@ if (diffDays < 0) {
     };
 
     const markAsCashPaid = async (invoiceId) => {
+        if (isCurrentSessionLocked) {
+            alert(`Session ${selectedSession} is locked. Cash payment entries are disabled for historical records.`);
+            return;
+        }
         const invoiceToPay = studentInvoices.find(i => i.id === invoiceId);
         
         const promptAmount = window.prompt(
@@ -845,7 +888,7 @@ if (diffDays < 0) {
         }
 
         try {
-            const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/approve`, { 
+            const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/approve`, { 
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ exact_time: finalTimestamp, actual_received: actualReceived })
@@ -861,12 +904,16 @@ if (diffDays < 0) {
     };
 
     const handleVoidPayment = async (invoiceId) => {
+        if (isCurrentSessionLocked) {
+            alert(`Session ${selectedSession} is locked. Voiding payments is disabled.`);
+            return;
+        }
         const inv = studentInvoices.find(i => i.id === invoiceId);
         const confirmVoid = window.confirm(`SECURITY WARNING: Are you sure you want to VOID this payment of ₹${inv.amount} for ${inv.fee_category}?\n\nThis will immediately revert the fee to Pending and email the parents an official correction notice.`);
         if (!confirmVoid) return;
 
         try {
-            const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/void`, { method: 'PUT' });
+            const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/void`, { method: 'PUT' });
             if (res.ok) {
                 alert("Payment successfully VOIDED and reverted to Pending.");
                 openCashModal(cashStudent); 
@@ -879,7 +926,7 @@ if (diffDays < 0) {
     const handleEditSubmit = async (e) => {
         e.preventDefault();
         try {
-            const res = await fetch(`https://cfac.in/api/students/${editStudent.id}`, {
+            const res = await fetch(`http://localhost:5000/api/students/${editStudent.id}`, {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(editStudent)
             });
             if (res.ok) {
@@ -895,7 +942,7 @@ if (diffDays < 0) {
         if (remarks === null) return; 
 
         try {
-            const res = await fetch(`https://cfac.in/api/students/${studentId}/waive-pending`, {
+            const res = await fetch(`http://localhost:5000/api/students/${studentId}/waive-pending`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ remarks })
@@ -912,7 +959,7 @@ if (diffDays < 0) {
     const handleApplyConcession = async (e) => {
         e.preventDefault();
         try {
-            const res = await fetch(`https://cfac.in/api/invoices/${concessionModal.invoice.id}/concession`, {
+            const res = await fetch(`http://localhost:5000/api/invoices/${concessionModal.invoice.id}/concession`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ 
@@ -932,7 +979,7 @@ if (diffDays < 0) {
     const handleApplyLifetime = async (e) => {
         e.preventDefault();
         try {
-            const res = await fetch(`https://cfac.in/api/students/${viewStudent.id}/concession-setup`, {
+            const res = await fetch(`http://localhost:5000/api/students/${viewStudent.id}/concession-setup`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ concession_percent: lifetimeModal.percent, remarks: lifetimeModal.reason })
@@ -948,7 +995,7 @@ if (diffDays < 0) {
     const handleManualReject = async (invId) => {
         if(!window.confirm("Reject this payment? It will be marked back as Pending for the student.")) return;
         try {
-            const res = await fetch(`https://cfac.in/api/invoices/${invId}/reject`, { method: 'PUT' });
+            const res = await fetch(`http://localhost:5000/api/invoices/${invId}/reject`, { method: 'PUT' });
             if(res.ok) openCashModal(cashStudent);
         } catch(e){}
     };
@@ -1087,7 +1134,7 @@ if (diffDays < 0) {
             }
 
             // Fresh live fetch to guarantee 100% accuracy
-            const res = await fetch(`https://cfac.in/api/invoices/${student.registration_no || student.reg_no}`);
+            const res = await fetch(`http://localhost:5000/api/invoices/${student.registration_no || student.reg_no}?session=${encodeURIComponent(selectedSession)}`);
             if (res.ok) {
                 invList = await res.json();
             }
@@ -1156,8 +1203,11 @@ if (diffDays < 0) {
             
             <div className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 transition-all duration-300 hover:shadow-md">
                 <div>
-                    <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-3">
+                    <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-3 flex-wrap">
                         <FaGraduationCap className="text-blue-600 text-3xl" /> Student Registry
+                        <span className="text-xs font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-300">
+                            Academic Session {selectedSession}
+                        </span>
                     </h2>
                     <p className="text-slate-500 font-medium mt-1">Manage enrollments, passwords, and fee collections for your school.</p>
                 </div>
@@ -1233,6 +1283,10 @@ if (diffDays < 0) {
             Examee Students
             {exameeStudents.length > 0 && <span className={`${activeTab === 'Examee' ? 'bg-indigo-600 text-white' : 'bg-indigo-100 text-indigo-700'} text-[10px] px-2 py-0.5 rounded-full shadow-sm transition-colors duration-300`}>{exameeStudents.length}</span>}
         </button>
+        <button onClick={() => setActiveTab('Graduated')} className={`whitespace-nowrap py-4 px-6 md:px-8 font-black text-sm transition-all duration-300 flex items-center gap-2 ${activeTab === 'Graduated' ? 'text-purple-600 border-b-4 border-purple-600' : 'text-slate-400 hover:text-slate-700'}`}>
+            🎓 Alumni / Graduated
+            {graduatedStudents.length > 0 && <span className={`${activeTab === 'Graduated' ? 'bg-purple-600 text-white' : 'bg-purple-100 text-purple-700'} text-[10px] px-2 py-0.5 rounded-full shadow-sm transition-colors duration-300`}>{graduatedStudents.length}</span>}
+        </button>
             </div>
 
             <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden transition-all duration-300">
@@ -1286,7 +1340,7 @@ if (diffDays < 0) {
                                         <td className="p-4">
                                             <div className="flex items-center gap-3">
                                                 <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden shrink-0 border border-slate-300 shadow-sm">
-                                                    {student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 font-black text-xs">{student.name.charAt(0)}</span>}
+                                                    {student.photo_url ? <img src={`http://localhost:5000/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 font-black text-xs">{student.name.charAt(0)}</span>}
                                                 </div>
                                                 <div>
                                                     <p className="font-black text-slate-900">{student.name}</p>
@@ -1306,6 +1360,7 @@ if (diffDays < 0) {
                                                 {student.enrollment_status === 'Pending' && <span className="bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider animate-pulse border border-orange-200 shadow-sm">Under Review</span>}
                                                 {student.enrollment_status === 'Active' && <span className="bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-emerald-200 shadow-sm">Active</span>}
                                                 {student.enrollment_status === 'Disabled' && <span className="bg-red-100 text-red-700 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-red-200 shadow-sm">Suspended</span>}
+                                                {(student.enrollment_status === 'Graduated' || student.promotion_status === 'Graduated' || student.class_grade === 'Graduated') && <span className="bg-purple-100 text-purple-700 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-purple-200 shadow-sm">🎓 Graduated</span>}
                                                 
                                                 {/* RESTORED EXAMEE BADGE */}
                                                 {student.is_examee ? (
@@ -1456,7 +1511,7 @@ if (diffDays < 0) {
                                     <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-white/20 border-2 border-white/50 overflow-hidden p-0.5 relative">
                                         {viewStudent.photo_url ? (
                                             <img 
-                                                src={`https://cfac.in/api${viewStudent.photo_url}?t=${new Date().getTime()}`} 
+                                                src={`http://localhost:5000/api${viewStudent.photo_url}?t=${new Date().getTime()}`} 
                                                 className="w-full h-full object-cover rounded-full" 
                                                 alt={viewStudent.name}
                                             />
@@ -1670,7 +1725,7 @@ if (diffDays < 0) {
                                                             <p className="text-slate-700 text-xs sm:text-sm font-medium leading-relaxed bg-white p-3 rounded-xl border border-slate-100 whitespace-pre-wrap">{entry.message}</p>
                                                             {entry.attachment_url && (
                                                                 <div className="mt-3">
-                                                                    <a href={`https://cfac.in/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-600 bg-blue-50 border border-blue-100 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-all duration-300 shadow-sm hover:shadow-md active:scale-95">
+                                                                    <a href={`http://localhost:5000/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-600 bg-blue-50 border border-blue-100 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-all duration-300 shadow-sm hover:shadow-md active:scale-95">
                                                                         <FaPaperclip /> View Attachment
                                                                     </a>
                                                                 </div>

@@ -8,22 +8,35 @@ export default function SchoolOverview() {
         pendingFees: 0
     });
     const [loading, setLoading] = useState(true);
+    const [selectedSession, setSelectedSession] = useState('2026');
 
     useEffect(() => {
         const stored = localStorage.getItem('cfac_school_admin');
         if (stored) {
             const parsed = JSON.parse(stored);
             setSchool(parsed);
-            fetchDashboardStats(parsed.code);
+            const savedSession = localStorage.getItem('cfac_selected_session') || '2026';
+            setSelectedSession(savedSession);
+            fetchDashboardStats(parsed.code, savedSession);
+
+            const handleSessionChange = (e) => {
+                if (e.detail && e.detail.session) {
+                    setSelectedSession(e.detail.session);
+                    fetchDashboardStats(parsed.code, e.detail.session);
+                }
+            };
+            window.addEventListener('cfac_session_changed', handleSessionChange);
+            return () => window.removeEventListener('cfac_session_changed', handleSessionChange);
         } else {
             window.location.href = '/school-portal/login';
         }
     }, []);
 
-    const fetchDashboardStats = async (schoolCode) => {
+    const fetchDashboardStats = async (schoolCode, targetSession) => {
+        const sessionToFetch = targetSession || selectedSession || localStorage.getItem('cfac_selected_session') || '2026';
         try {
-            // Hit the new, highly efficient stats endpoint
-            const res = await fetch(`https://cfac.in/api/school/${schoolCode}/stats`);
+            // Hit the efficient stats endpoint scoped to session
+            const res = await fetch(`http://localhost:5000/api/school/${schoolCode}/stats?session=${encodeURIComponent(sessionToFetch)}&t=${Date.now()}`);
             if (res.ok) {
                 const data = await res.json();
                 setStats({
@@ -56,7 +69,7 @@ export default function SchoolOverview() {
                 <div className="relative z-10 flex items-center gap-6 w-full md:w-auto">
                     <div className="w-20 h-20 bg-slate-50 border-2 border-slate-100 rounded-full flex items-center justify-center p-2 shadow-inner shrink-0 overflow-hidden hidden md:flex">
                         {school.logo_url ? (
-                            <img src={`https://cfac.in/api${school.logo_url}`} className="w-full h-full object-contain" />
+                            <img src={`http://localhost:5000/api${school.logo_url}`} className="w-full h-full object-contain" />
                         ) : (
                             <span className="text-3xl">🏫</span>
                         )}
@@ -67,8 +80,8 @@ export default function SchoolOverview() {
                     </div>
                 </div>
                 <div className="relative z-10 bg-slate-50 px-6 py-3 rounded-2xl border border-slate-200 text-center shadow-inner shrink-0 w-full md:w-auto">
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Active Academic Session</p>
-                    <p className="font-mono font-black text-slate-800 text-lg mt-0.5">2025-26</p>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Selected Session</p>
+                    <p className="font-mono font-black text-slate-800 text-lg mt-0.5">{selectedSession}</p>
                 </div>
             </div>
 

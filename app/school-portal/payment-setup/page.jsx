@@ -22,7 +22,7 @@ export default function PaymentSetupPage() {
     // RAZORPAY CONFIGURATION
     // ==========================================
     const RAZORPAY_CLIENT_ID = "SV3JKtCRizc3gs"; 
-    const REDIRECT_URI = "https://cfac.in/api/razorpay/callback"; 
+    const REDIRECT_URI = "http://localhost:5000/api/razorpay/callback"; 
     const REFERRAL_LINK = "https://razorpay.com/partners/referral-link"; 
 
     useEffect(() => {
@@ -35,7 +35,7 @@ export default function PaymentSetupPage() {
 
     const fetchSchoolData = async (code) => {
         try {
-            const res = await fetch(`https://cfac.in/api/schools/code/${code}`);
+            const res = await fetch(`http://localhost:5000/api/schools/code/${code}`);
             const data = await res.json();
             setSchool(data);
             let parsedFeatures = {};
@@ -53,7 +53,7 @@ export default function PaymentSetupPage() {
         
         try {
             // 1. Send the agreement API call
-            await fetch(`https://cfac.in/api/schools/${school.id}/gateway-agreement`, {
+            await fetch(`http://localhost:5000/api/schools/${school.id}/gateway-agreement`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ 
@@ -81,7 +81,7 @@ export default function PaymentSetupPage() {
         e.preventDefault();
         setProcessing(true);
         try {
-            await fetch(`https://cfac.in/api/schools/${school.id}/custom-gateway-request`, {
+            await fetch(`http://localhost:5000/api/schools/${school.id}/custom-gateway-request`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ provider_name: customProvider, custom_notes: customNotes })

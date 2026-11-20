@@ -38,9 +38,9 @@ export default function StudentsDashboard() {
   const fetchData = async () => {
     try {
         const [studentsRes, schoolsRes, streamsRes] = await Promise.all([
-            fetch('https://cfac.in/api/students'),
-            fetch('https://cfac.in/api/schools'),
-            fetch('https://cfac.in/api/streams')
+            fetch('http://localhost:5000/api/students'),
+            fetch('http://localhost:5000/api/schools'),
+            fetch('http://localhost:5000/api/streams')
         ]);
         if(studentsRes.ok) setStudents(await studentsRes.json());
         if(schoolsRes.ok) setSchools(await schoolsRes.json());
@@ -184,7 +184,7 @@ export default function StudentsDashboard() {
       
       if (formMode === 'add') submitData.append('enrollment_status', 'Active'); 
       
-      const url = formMode === 'add' ? 'https://cfac.in/api/students' : `https://cfac.in/api/students/${editId}`;
+      const url = formMode === 'add' ? 'http://localhost:5000/api/students' : `http://localhost:5000/api/students/${editId}`;
       const method = formMode === 'add' ? 'POST' : 'PUT';
 
       try {
@@ -226,7 +226,7 @@ export default function StudentsDashboard() {
 
   const handleDelete = async (id) => {
       if(window.confirm("WARNING: Delete this student permanently? This destroys historical data. Consider Suspending them instead!")) {
-          const res = await fetch(`https://cfac.in/api/students/${id}`, { method: 'DELETE' });
+          const res = await fetch(`http://localhost:5000/api/students/${id}`, { method: 'DELETE' });
           if(res.ok) fetchData();
       }
   };
@@ -236,7 +236,7 @@ export default function StudentsDashboard() {
       
       setProcessingId(student.id);
       try {
-          const res = await fetch(`https://cfac.in/api/students/${student.id}/approve`, { method: 'PUT' });
+          const res = await fetch(`http://localhost:5000/api/students/${student.id}/approve`, { method: 'PUT' });
           if(res.ok) {
               alert("Student Approved & Fees Generated! Email Sent.");
               fetchData();
@@ -248,7 +248,7 @@ export default function StudentsDashboard() {
   const handleDisable = async (id) => {
       if(window.confirm("Are you sure you want to suspend this student? They will be immediately locked out of their portal.")) {
           try {
-              const res = await fetch(`https://cfac.in/api/students/${id}/disable`, { method: 'PUT' });
+              const res = await fetch(`http://localhost:5000/api/students/${id}/disable`, { method: 'PUT' });
               if(res.ok) { alert("Student ID Suspended Successfully."); fetchData(); } 
               else { alert("Failed to suspend student."); }
           } catch(e) { alert("Network error."); }
@@ -258,7 +258,7 @@ export default function StudentsDashboard() {
   const handleEnable = async (id) => {
       if(window.confirm("Reactivate this student account and restore portal access?")) {
           try {
-              const res = await fetch(`https://cfac.in/api/students/${id}/enable`, { method: 'PUT' });
+              const res = await fetch(`http://localhost:5000/api/students/${id}/enable`, { method: 'PUT' });
               if(res.ok) { alert("Student ID Reactivated Successfully."); fetchData(); } 
               else { alert("Failed to reactivate student."); }
           } catch(e) { alert("Network error."); }

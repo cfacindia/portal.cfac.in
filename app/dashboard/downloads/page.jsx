@@ -30,16 +30,16 @@ export default function AdminDownloadHub() {
 
   const fetchDownloads = async () => {
       setLoading(true);
-      try { const res = await fetch('https://cfac.in/api/downloads'); if (res.ok) setFiles(await res.json()); } 
+      try { const res = await fetch('http://localhost:5000/api/downloads'); if (res.ok) setFiles(await res.json()); } 
       catch (err) {} finally { setLoading(false); }
   };
 
   const fetchSchools = async () => {
-      try { const res = await fetch('https://cfac.in/api/schools'); if (res.ok) setSchools(await res.json()); } catch (err) {}
+      try { const res = await fetch('http://localhost:5000/api/schools'); if (res.ok) setSchools(await res.json()); } catch (err) {}
   };
 
   const fetchStreams = async () => {
-      try { const res = await fetch('https://cfac.in/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (err) {}
+      try { const res = await fetch('http://localhost:5000/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (err) {}
   };
 
   const uniqueStreams = [...new Set(dbStreams.map(s => s.category).filter(Boolean))];
@@ -100,7 +100,7 @@ export default function AdminDownloadHub() {
       data.append('target_courses', JSON.stringify(selectedCourses));
       if (selectedFile) data.append('lesson_file', selectedFile);
 
-      const url = isEditing ? `https://cfac.in/api/downloads/${formData.id}` : 'https://cfac.in/api/downloads';
+      const url = isEditing ? `http://localhost:5000/api/downloads/${formData.id}` : 'http://localhost:5000/api/downloads';
       const method = isEditing ? 'PUT' : 'POST';
 
       try {
@@ -116,7 +116,7 @@ export default function AdminDownloadHub() {
 
   const deleteDownload = async (id) => {
       if(!confirm("Delete this resource?")) return;
-      await fetch(`https://cfac.in/api/downloads/${id}`, { method: 'DELETE' });
+      await fetch(`http://localhost:5000/api/downloads/${id}`, { method: 'DELETE' });
       fetchDownloads();
   };
 

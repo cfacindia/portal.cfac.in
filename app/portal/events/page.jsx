@@ -19,14 +19,14 @@ export default function StudentEventsBoard() {
 
   const fetchSchoolName = async (code) => {
       try {
-          const res = await fetch(`https://cfac.in/api/schools/code/${code}`);
+          const res = await fetch(`http://localhost:5000/api/schools/code/${code}`);
           if (res.ok) { const data = await res.json(); setSchoolName(data.name); }
       } catch (e) {}
   };
 
   const fetchEvents = async (schoolCode) => {
       try {
-          const res = await fetch(`https://cfac.in/api/events/school/${schoolCode}`);
+          const res = await fetch(`http://localhost:5000/api/events/school/${schoolCode}`);
           if (res.ok) setEvents(await res.json());
       } catch (err) {} finally { setLoading(false); }
   };
@@ -38,7 +38,7 @@ export default function StudentEventsBoard() {
   const pastEvents = events.filter(e => new Date(e.end_date) < today || e.status === 'Completed');
 
   const EventCard = ({ event, isArchived }) => {
-      const imgUrl = event.image_url ? `https://cfac.in/api${event.image_url}` : null;
+      const imgUrl = event.image_url ? `http://localhost:5000/api${event.image_url}` : null;
       const sDate = new Date(event.start_date);
       
       // =========================================================================

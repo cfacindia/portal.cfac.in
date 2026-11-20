@@ -1,5 +1,7 @@
 "use client";
 import React, { useEffect, useState } from 'react';
+import SessionSwitcher from '../components/SessionSwitcher';
+import ArchivedBanner from '../components/ArchivedBanner';
 import { 
     LineChart, Users, UserPlus, Briefcase, Image as ImageIcon, BookOpen, 
     Book, Pin, Download, Calendar, Wallet, CheckSquare, BarChart3, Settings, 
@@ -12,6 +14,7 @@ export default function SchoolPortalLayout({ children }) {
     const [loading, setLoading] = useState(true);
     const [currentPath, setCurrentPath] = useState('');
     const [mounted, setMounted] = useState(false);
+    const [hasUpcomingSession, setHasUpcomingSession] = useState(false);
 
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
@@ -36,7 +39,7 @@ export default function SchoolPortalLayout({ children }) {
         const parsedSchool = JSON.parse(stored);
         setSchool(parsedSchool);
 
-        fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+        fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
             .then(res => res.json())
             .then(liveData => {
                 let liveFeatures = {};
@@ -50,11 +53,25 @@ export default function SchoolPortalLayout({ children }) {
                 setFeatures(liveFeatures);
                 localStorage.setItem('cfac_school_admin', JSON.stringify({ ...parsedSchool, features_config: liveFeatures }));
                 setLoading(false);
+
+                // Check if any upcoming academic session exists globally
+                fetch('http://localhost:5000/api/academic-sessions')
+                    .then(res => res.json())
+                    .then(sessions => {
+                        if (Array.isArray(sessions)) {
+                            setHasUpcomingSession(sessions.some(s => s.status === 'Upcoming'));
+                        }
+                    })
+                    .catch(() => {});
                 
-                fetch(`https://cfac.in/api/invoices/school/${parsedSchool.code}`)
-                    .then(r => r.json())
-                    .then(d => sessionStorage.setItem('cfac_inv_cache', JSON.stringify(d)))
-                    .catch(()=>{});
+                const currSession = localStorage.getItem('cfac_selected_session') || '2026';
+                const cacheKey = `cfac_inv_cache_${parsedSchool.code}_${currSession}`;
+                if (!sessionStorage.getItem(cacheKey)) {
+                    fetch(`http://localhost:5000/api/invoices/school/${parsedSchool.code}?session=${encodeURIComponent(currSession)}`)
+                        .then(r => r.json())
+                        .then(d => sessionStorage.setItem(cacheKey, JSON.stringify(d)))
+                        .catch(()=>{});
+                }
             })
             .catch(err => {
                 setFeatures(parsedSchool.features_config || {});
@@ -136,7 +153,7 @@ export default function SchoolPortalLayout({ children }) {
     if (!mounted) return null;
     if (loading) return <div className="min-h-screen flex items-center justify-center bg-[#f1f5f9] font-black text-slate-400 tracking-widest uppercase animate-pulse text-sm">Initializing Executive Portal...</div>;
 
-    const schoolLogo = school?.logo_url ? `https://cfac.in/api${school.logo_url}` : null;
+    const schoolLogo = school?.logo_url ? `http://localhost:5000/api${school.logo_url}` : null;
     const pageTitle = currentPath.split('/').filter(Boolean).pop()?.replace('-', ' ').toUpperCase() || 'DASHBOARD';
 
     // Added bold strokeWidths and specific vibrant colors for dark backgrounds
@@ -162,6 +179,7 @@ export default function SchoolPortalLayout({ children }) {
         { title: "Fees & Finance", showSection: isEnabled('fee_master') || isEnabled('fee_approvals') || isEnabled('payment_gateway') || features?.fee_approvals?.show_reports !== false,
             items: [ 
                 { name: 'Fee Master Builder', iconColor: 'text-emerald-500', icon: <Wallet className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/fee-master', show: isEnabled('fee_master') }, 
+                { name: 'Next Session Setup', iconColor: 'text-amber-400', icon: <Calendar className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/session-transition', show: hasUpcomingSession && isEnabled('session_transition') },
                 { name: 'Fee Approvals', iconColor: 'text-teal-400', icon: <CheckSquare className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/fee-approvals', show: isEnabled('fee_approvals') },
                 { name: 'Fee Analytics', iconColor: 'text-blue-400', icon: <BarChart3 className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/fee-analytics', show: features?.fee_approvals?.show_reports !== false },
                 { name: 'Fee Gateway Setup', iconColor: 'text-slate-300', icon: <Settings className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/payment-setup', show: isEnabled('payment_gateway') },
@@ -286,16 +304,17 @@ export default function SchoolPortalLayout({ children }) {
                 <div className="fixed inset-0 z-[65] bg-slate-900/10 backdrop-blur-sm md:bg-transparent" onClick={() => setIsProfileMenuOpen(false)}></div>
             )}
 
-            <div className="md:hidden bg-white/90 backdrop-blur-2xl shadow-sm border-b border-slate-200 flex items-center justify-between p-4 sticky top-0 z-[60]">
-                <div className="flex items-center gap-3">
-                    <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="text-slate-700 focus:outline-none bg-slate-100 p-2.5 rounded-xl border border-slate-200 active:scale-95 transition-transform">
+            <div className="md:hidden bg-white/95 backdrop-blur-2xl shadow-xs border-b border-slate-200/90 flex items-center justify-between px-3.5 py-3 sticky top-0 z-[60]">
+                <div className="flex items-center gap-2.5">
+                    <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="text-slate-700 focus:outline-none bg-slate-100 hover:bg-slate-200 p-2 rounded-xl border border-slate-200 active:scale-95 transition-transform">
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M4 6h16M4 12h16M4 18h16"></path></svg>
                     </button>
-                    <img src="/logo 2.png" alt="CFAC" className="h-7 object-contain" />
+                    <img src="/logo 2.png" alt="CFAC" className="h-6 object-contain" />
                 </div>
-                <div className="flex items-center relative">
-                    <button onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)} className="w-10 h-10 rounded-xl border border-slate-200 shadow-sm overflow-hidden bg-slate-100 flex items-center justify-center active:scale-95 transition-transform">
-                        {schoolLogo ? <img src={schoolLogo} className="w-full h-full object-cover" /> : <School className="w-5 h-5 text-slate-500" strokeWidth={2.5} />}
+                <div className="flex items-center gap-2 relative">
+                    <SessionSwitcher compact={true} />
+                    <button onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)} className="w-9 h-9 rounded-xl border border-slate-200 shadow-xs overflow-hidden bg-slate-100 flex items-center justify-center active:scale-95 transition-transform">
+                        {schoolLogo ? <img src={schoolLogo} className="w-full h-full object-cover" /> : <School className="w-4 h-4 text-slate-500" strokeWidth={2.5} />}
                     </button>
                 </div>
             </div>
@@ -380,23 +399,30 @@ export default function SchoolPortalLayout({ children }) {
 
             <div className="flex-1 flex flex-col h-full overflow-hidden relative">
                 
-                <div className="hidden md:flex bg-white/70 backdrop-blur-xl border-b border-slate-200 p-5 items-center justify-between sticky top-0 z-[50] shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
-                    <h1 className="text-xl font-black text-slate-800 tracking-tight pl-4 flex items-center gap-2">
-                        <span className="text-slate-400 font-bold uppercase tracking-widest text-xs mt-1">Administration /</span> {pageTitle}
-                    </h1>
-                    <div className="flex items-center pr-4 relative">
-                        <button onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)} className="flex items-center gap-4 bg-white py-2 pl-5 pr-2 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition-all group">
+                <div className="hidden md:flex bg-white/80 backdrop-blur-xl border-b border-slate-200/90 px-6 lg:px-8 py-3.5 items-center justify-between sticky top-0 z-[50] shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
+                    <div className="flex flex-col">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">School Administration</span>
+                        <h1 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2 mt-0.5">{pageTitle}</h1>
+                    </div>
+                    <div className="flex items-center gap-3.5 relative">
+                        {/* SCHOOL PORTAL ACADEMIC SESSION SWITCHER */}
+                        <SessionSwitcher />
+                        
+                        <button onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)} className="flex items-center gap-3.5 bg-white hover:bg-slate-50/90 py-1.5 pl-4 pr-2.5 rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md hover:border-slate-300 transition-all group">
                             <div className="text-right hidden lg:block">
-                                <p className="text-sm font-black text-slate-800 group-hover:text-blue-600 transition-colors">{school?.principal_name || 'Principal'}</p>
-                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{school?.code}</p>
+                                <p className="text-sm font-black text-slate-800 group-hover:text-blue-600 transition-colors leading-tight">{school?.principal_name || 'Principal'}</p>
+                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">{school?.code}</p>
                             </div>
-                            <div className="w-10 h-10 rounded-xl border border-slate-100 shadow-inner overflow-hidden bg-slate-50 flex items-center justify-center">
-                                {schoolLogo ? <img src={schoolLogo} className="w-full h-full object-cover" /> : <School className="w-5 h-5 text-slate-500" strokeWidth={2.5} />}
+                            <div className="w-9 h-9 rounded-xl border border-slate-200 shadow-inner overflow-hidden bg-slate-50 flex items-center justify-center">
+                                {schoolLogo ? <img src={schoolLogo} className="w-full h-full object-cover" /> : <School className="w-4 h-4 text-slate-500" strokeWidth={2.5} />}
                             </div>
-                            <span className="text-[10px] text-slate-400 mr-2 opacity-50">▼</span>
+                            <span className="text-[9px] text-slate-400 opacity-60">▼</span>
                         </button>
                     </div>
                 </div>
+
+                {/* AUDIT MODE BANNER FOR ARCHIVED SESSIONS */}
+                <ArchivedBanner />
 
                 {isProfileMenuOpen && (
                     <div className="absolute right-4 md:right-8 top-20 md:top-24 w-[calc(100vw-2rem)] md:w-72 bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden z-[90] animate-fade-in transform origin-top-right">

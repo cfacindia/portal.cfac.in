@@ -8,7 +8,7 @@ export default function SchoolIDCardGenerator() {
   const [allMyStudents, setAllMyStudents] = useState([]);
   const [selectedStream, setSelectedStream] = useState('');
   const [selectedCourse, setSelectedCourse] = useState('');
-  const [session, setSession] = useState('2025-26'); 
+  const [session, setSession] = useState('2026'); 
   
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -25,23 +25,36 @@ export default function SchoolIDCardGenerator() {
       }
       const parsedSchool = JSON.parse(stored);
       
-      fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+      const savedSession = localStorage.getItem('cfac_selected_session') || '2026';
+      setSession(savedSession);
+
+      fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
         .then(res => res.json())
         .then(data => {
             setSchool(data);
-            fetchStudents(data.code);
+            fetchStudents(data.code, savedSession);
         }).catch(() => {
             setSchool(parsedSchool);
-            fetchStudents(parsedSchool.code);
+            fetchStudents(parsedSchool.code, savedSession);
         });
+
+      const handleSessionChange = (e) => {
+          if (e.detail && e.detail.session) {
+              setSession(e.detail.session);
+              fetchStudents(parsedSchool.code, e.detail.session);
+          }
+      };
+      window.addEventListener('cfac_session_changed', handleSessionChange);
+      return () => window.removeEventListener('cfac_session_changed', handleSessionChange);
   }, []);
 
-  const fetchStudents = async (schoolCode) => {
+  const fetchStudents = async (schoolCode, targetSession) => {
+      const sess = targetSession || session || localStorage.getItem('cfac_selected_session') || '2026';
       try { 
-          const res = await fetch('https://cfac.in/api/students'); 
+          const res = await fetch(`http://localhost:5000/api/students?school_code=${encodeURIComponent(schoolCode)}&session=${encodeURIComponent(sess)}`); 
           if (res.ok) {
               const allStudents = await res.json();
-              const myStudents = allStudents.filter(s => s.school_code === schoolCode && s.enrollment_status === 'Active');
+              const myStudents = allStudents.filter(s => s.enrollment_status === 'Active');
               setAllMyStudents(myStudents);
           } 
       } catch (e) {
@@ -124,7 +137,7 @@ export default function SchoolIDCardGenerator() {
       if (!url) return null;
       if (url.startsWith('http')) return url;
       const cleanPath = url.startsWith('/') ? url : `/${url}`;
-      return `https://cfac.in/api${cleanPath}`;
+      return `http://localhost:5000/api${cleanPath}`;
   };
 
   // =========================================================================

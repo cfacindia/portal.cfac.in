@@ -18,14 +18,14 @@ export default function AdminNoticeBoard() {
   const fetchNotices = async () => {
       setLoading(true);
       try {
-          const res = await fetch('https://cfac.in/api/notices');
+          const res = await fetch('http://localhost:5000/api/notices');
           if (res.ok) setNotices(await res.json());
       } catch (err) { console.error(err); } finally { setLoading(false); }
   };
 
   const fetchSchools = async () => {
       try {
-          const res = await fetch('https://cfac.in/api/schools');
+          const res = await fetch('http://localhost:5000/api/schools');
           if (res.ok) setSchools(await res.json());
       } catch (err) { console.error(err); }
   };
@@ -50,7 +50,7 @@ export default function AdminNoticeBoard() {
       e.preventDefault();
       try {
           const payload = { ...formData, target_schools: JSON.stringify(selectedSchools) };
-          const res = await fetch('https://cfac.in/api/notices', {
+          const res = await fetch('http://localhost:5000/api/notices', {
               method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
           });
           if (res.ok) { fetchNotices(); setShowForm(false); } 
@@ -60,7 +60,7 @@ export default function AdminNoticeBoard() {
 
   const deleteNotice = async (id) => {
       if(!confirm("Delete this notice?")) return;
-      await fetch(`https://cfac.in/api/notices/${id}`, { method: 'DELETE' });
+      await fetch(`http://localhost:5000/api/notices/${id}`, { method: 'DELETE' });
       fetchNotices();
   };
 

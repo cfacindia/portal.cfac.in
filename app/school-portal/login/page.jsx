@@ -12,7 +12,7 @@ export default function SchoolLogin() {
         setLoading(true); setError('');
         
         try {
-            const res = await fetch('https://cfac.in/api/school/login', {
+            const res = await fetch('http://localhost:5000/api/school/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ code, password })

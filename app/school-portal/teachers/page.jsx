@@ -37,7 +37,7 @@ export default function TeacherRegistry() {
         setSchool(parsedSchool);
         
         // Fetch the absolute latest profile directly from DB
-        fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+        fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
             .then(res => res.json())
             .then(schoolData => {
                 
@@ -89,7 +89,7 @@ export default function TeacherRegistry() {
 
     const fetchTeachers = async (code) => {
         try {
-            const res = await fetch(`https://cfac.in/api/teachers/${code}`);
+            const res = await fetch(`http://localhost:5000/api/teachers/${code}`);
             if (res.ok) setTeachers(await res.json());
         } catch (e) {} finally { setLoading(false); }
     };
@@ -113,7 +113,7 @@ export default function TeacherRegistry() {
         });
         submitData.append('school_code', school.code);
 
-        const url = formMode === 'add' ? 'https://cfac.in/api/teachers' : `https://cfac.in/api/teachers/${editId}`;
+        const url = formMode === 'add' ? 'http://localhost:5000/api/teachers' : `http://localhost:5000/api/teachers/${editId}`;
         const method = formMode === 'add' ? 'POST' : 'PUT';
 
         try {
@@ -149,7 +149,7 @@ export default function TeacherRegistry() {
         submitData.append('status', newStatus);
 
         try {
-            const res = await fetch(`https://cfac.in/api/teachers/${teacher.id}`, { method: 'PUT', body: submitData });
+            const res = await fetch(`http://localhost:5000/api/teachers/${teacher.id}`, { method: 'PUT', body: submitData });
             if (res.ok) fetchTeachers(school.code);
         } catch(e) {}
     };
@@ -157,7 +157,7 @@ export default function TeacherRegistry() {
     const deleteTeacher = async (id) => {
         if (!confirm("Permanently delete this teacher?")) return;
         try {
-            const res = await fetch(`https://cfac.in/api/teachers/${id}`, { method: 'DELETE' });
+            const res = await fetch(`http://localhost:5000/api/teachers/${id}`, { method: 'DELETE' });
             if (res.ok) fetchTeachers(school.code);
         } catch(e) {}
     };

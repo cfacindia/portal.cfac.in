@@ -84,7 +84,7 @@ export default function InteractiveSyllabus() {
             const parsed = JSON.parse(storedStudent);
 
             try {
-                const res = await fetch(`https://cfac.in/api/student/syllabus/${parsed.registration_no}`);
+                const res = await fetch(`http://localhost:5000/api/student/syllabus/${parsed.registration_no}`);
                 const data = await res.json();
                 
                 if (res.ok) {

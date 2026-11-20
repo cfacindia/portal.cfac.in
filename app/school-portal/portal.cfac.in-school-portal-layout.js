@@ -31,7 +31,7 @@ export default function SchoolPortalLayout({ children }) {
         const parsedSchool = JSON.parse(stored);
         setSchool(parsedSchool);
 
-        fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+        fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
             .then(res => res.json())
             .then(liveData => {
                 let liveFeatures = {};
@@ -47,7 +47,7 @@ export default function SchoolPortalLayout({ children }) {
                 setLoading(false);
                 
                 // --- ADDED: SILENT BACKGROUND PRE-FETCH FOR INSTANT ANALYTICS ---
-                fetch(`https://cfac.in/api/invoices/school/${parsedSchool.code}`)
+                fetch(`http://localhost:5000/api/invoices/school/${parsedSchool.code}`)
                     .then(r => r.json())
                     .then(d => sessionStorage.setItem('cfac_inv_cache', JSON.stringify(d)))
                     .catch(()=>{});
@@ -55,7 +55,7 @@ export default function SchoolPortalLayout({ children }) {
             .catch(err => {
                 setFeatures(parsedSchool.features_config || {});
                 setLoading(false);
-            });fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+            });fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
             .then(res => res.json())
             .then(liveData => {
                 let liveFeatures = {};
@@ -71,7 +71,7 @@ export default function SchoolPortalLayout({ children }) {
                 setLoading(false);
                 
                 // --- ADDED: SILENT BACKGROUND PRE-FETCH FOR INSTANT ANALYTICS ---
-                fetch(`https://cfac.in/api/invoices/school/${parsedSchool.code}`)
+                fetch(`http://localhost:5000/api/invoices/school/${parsedSchool.code}`)
                     .then(r => r.json())
                     .then(d => sessionStorage.setItem('cfac_inv_cache', JSON.stringify(d)))
                     .catch(()=>{});
@@ -146,7 +146,7 @@ export default function SchoolPortalLayout({ children }) {
     if (!mounted) return null;
     if (loading) return <div className="min-h-screen flex items-center justify-center bg-[#f1f5f9] font-black text-slate-400 tracking-widest uppercase animate-pulse text-sm">Initializing Executive Portal...</div>;
 
-    const schoolLogo = school?.logo_url ? `https://cfac.in/api${school.logo_url}` : null;
+    const schoolLogo = school?.logo_url ? `http://localhost:5000/api${school.logo_url}` : null;
     const pageTitle = currentPath.split('/').filter(Boolean).pop()?.replace('-', ' ').toUpperCase() || 'DASHBOARD';
 
     const menuSections = [

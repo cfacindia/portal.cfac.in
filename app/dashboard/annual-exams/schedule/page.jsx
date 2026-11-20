@@ -37,7 +37,7 @@ export default function CenterSchedules() {
   const fetchSchedules = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`https://cfac.in/api/exam-ops/schedules?session=${session}`);
+      const res = await fetch(`http://localhost:5000/api/exam-ops/schedules?session=${session}`);
       if (res.ok) setSchedules(await res.json());
     } catch (err) {
       console.error("Failed to load schedules", err);
@@ -64,7 +64,7 @@ export default function CenterSchedules() {
       const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
 
       try {
-          const res = await fetch('https://cfac.in/api/exam-ops/schedules', {
+          const res = await fetch('http://localhost:5000/api/exam-ops/schedules', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -98,7 +98,7 @@ export default function CenterSchedules() {
       
       setSaving(true);
       try {
-          const res = await fetch(`https://cfac.in/api/exam-ops/schedules/${activeSchool.schedule_id}`, {
+          const res = await fetch(`http://localhost:5000/api/exam-ops/schedules/${activeSchool.schedule_id}`, {
               method: 'DELETE'
           });
           if (res.ok) {

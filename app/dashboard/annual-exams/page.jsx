@@ -31,7 +31,7 @@ export default function AnnualExamsDashboard() {
   const fetchDashboardStats = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`https://cfac.in/api/exam-ops/stats?session=${session}`);
+      const res = await fetch(`http://localhost:5000/api/exam-ops/stats?session=${session}`);
       if (res.ok) {
           const data = await res.json();
           setStats(data);

@@ -94,7 +94,7 @@ export default function SchoolInteractiveSyllabus() {
                 const localSchoolData = JSON.parse(storedSchool);
 
                 // Fetch the absolute latest profile directly from DB
-                const schoolRes = await fetch(`https://cfac.in/api/schools/code/${localSchoolData.code}`);
+                const schoolRes = await fetch(`http://localhost:5000/api/schools/code/${localSchoolData.code}`);
                 const schoolData = await schoolRes.json();
                 
                 // ====================================================
@@ -122,7 +122,7 @@ export default function SchoolInteractiveSyllabus() {
                     return;
                 }
 
-                const res = await fetch(`https://cfac.in/api/syllabus/all`);
+                const res = await fetch(`http://localhost:5000/api/syllabus/all`);
                 const allData = await res.json();
                 
                 if (res.ok) {

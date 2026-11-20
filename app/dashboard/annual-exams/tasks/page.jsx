@@ -42,7 +42,7 @@ export default function WorkflowTasks() {
   const fetchTasks = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`https://cfac.in/api/exam-ops/tasks`);
+      const res = await fetch(`http://localhost:5000/api/exam-ops/tasks`);
       if (res.ok) setTasks(await res.json());
     } catch (err) {
       console.error("Failed to load tasks", err);
@@ -53,7 +53,7 @@ export default function WorkflowTasks() {
 
   const fetchSchools = async () => {
       try {
-          const res = await fetch('https://cfac.in/api/schools');
+          const res = await fetch('http://localhost:5000/api/schools');
           if (res.ok) setSchools(await res.json());
       } catch (err) { console.error(err); }
   };
@@ -83,7 +83,7 @@ export default function WorkflowTasks() {
       setSaving(true);
       const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
 
-      const url = activeTask ? `https://cfac.in/api/exam-ops/tasks/${activeTask.id}` : 'https://cfac.in/api/exam-ops/tasks';
+      const url = activeTask ? `http://localhost:5000/api/exam-ops/tasks/${activeTask.id}` : 'http://localhost:5000/api/exam-ops/tasks';
       const method = activeTask ? 'PUT' : 'POST';
 
       try {
@@ -117,7 +117,7 @@ export default function WorkflowTasks() {
   const handleDeleteTask = async (id) => {
       if (!confirm("Are you sure you want to permanently delete this task requirement?")) return;
       try {
-          const res = await fetch(`https://cfac.in/api/exam-ops/tasks/${id}`, { method: 'DELETE' });
+          const res = await fetch(`http://localhost:5000/api/exam-ops/tasks/${id}`, { method: 'DELETE' });
           if (res.ok) fetchTasks();
       } catch (err) {
           alert("Network error.");

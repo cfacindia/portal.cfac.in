@@ -39,7 +39,7 @@ export default function PendingWhatsAppRequests() {
     const [copiedTenant, setCopiedTenant] = useState(null);
     const [toastMessage, setToastMessage] = useState(null);
 
-    const CFAC_API = process.env.NEXT_PUBLIC_CFAC_API || 'https://cfac.in/api';
+    const CFAC_API = process.env.NEXT_PUBLIC_CFAC_API || 'http://localhost:5000/api';
     const NOVAMSG_WEB_URL = process.env.NEXT_PUBLIC_NOVAMSG_URL || 'https://localhost:3000';
     const NOVAMSG_API = process.env.NEXT_PUBLIC_NOVAMSG_BACKEND || 'http://localhost:5000';
 

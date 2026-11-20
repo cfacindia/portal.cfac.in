@@ -49,7 +49,7 @@ export default function TeacherDownloads() {
     // =======================================================================
     const fetchDownloads = async (teacherData) => {
         try {
-            const res = await fetch('https://cfac.in/api/downloads');
+            const res = await fetch('http://localhost:5000/api/downloads');
             if (res.ok) {
                 const allDocs = await res.json();
                 
@@ -128,7 +128,7 @@ export default function TeacherDownloads() {
                             <h3 className="font-black text-slate-900 mb-1">{doc.title}</h3>
                             <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-6 flex-1">{doc.category}</p>
                             
-                            <a href={`https://cfac.in/api${doc.file_path}`} download className="w-full bg-slate-50 hover:bg-indigo-50 text-indigo-700 font-black py-3 rounded-xl border border-slate-200 hover:border-indigo-200 transition-colors text-center text-sm flex items-center justify-center gap-2">
+                            <a href={`http://localhost:5000/api${doc.file_path}`} download className="w-full bg-slate-50 hover:bg-indigo-50 text-indigo-700 font-black py-3 rounded-xl border border-slate-200 hover:border-indigo-200 transition-colors text-center text-sm flex items-center justify-center gap-2">
                                 <span>⬇️</span> Download File
                             </a>
                         </div>

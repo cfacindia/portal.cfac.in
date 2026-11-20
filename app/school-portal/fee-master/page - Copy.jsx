@@ -41,7 +41,7 @@ export default function SchoolFeeBuilder() {
 
   const fetchData = async (currentSchool) => {
     try {
-        const schoolRes = await fetch(`https://cfac.in/api/schools/code/${currentSchool.code}`);
+        const schoolRes = await fetch(`http://localhost:5000/api/schools/code/${currentSchool.code}`);
         if (schoolRes.ok) {
             const liveSchool = await schoolRes.json();
             if (liveSchool && liveSchool.courses_offered) {
@@ -57,7 +57,7 @@ export default function SchoolFeeBuilder() {
         }
 
         // ✅ Replace with this:
-         const res = await fetch(`https://cfac.in/api/fee-structures?t=${new Date().getTime()}`);
+         const res = await fetch(`http://localhost:5000/api/fee-structures?t=${new Date().getTime()}`);
         
         if (res.ok) {
             const allFees = await res.json();
@@ -201,7 +201,7 @@ export default function SchoolFeeBuilder() {
   const handleDeleteMaster = async (group) => {
       if(window.confirm(`Are you sure you want to delete this fee structure for ${group.courses.length} course(s)? Students will no longer see fees for these courses.`)) {
           try {
-              const res = await fetch(`https://cfac.in/api/fee-structures/bulk-delete`, { 
+              const res = await fetch(`http://localhost:5000/api/fee-structures/bulk-delete`, { 
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ school_code: school.code, target_courses: group.courses })
@@ -245,7 +245,7 @@ export default function SchoolFeeBuilder() {
 
     try {
       // The API naturally handles the deletion and insertion for us automatically.
-      const response = await fetch('https://cfac.in/api/fee-structures/bulk', {
+      const response = await fetch('http://localhost:5000/api/fee-structures/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)

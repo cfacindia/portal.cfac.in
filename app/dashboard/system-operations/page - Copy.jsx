@@ -160,11 +160,11 @@ export default function SystemOperations() {
 
                     Object.entries(payload).forEach(([key, value]) => { if (value !== undefined && value !== null && value !== '') formData.append(key, value); });
 
-                    const res = await fetch('https://cfac.in/api/students', { method: 'POST', body: formData });
+                    const res = await fetch('http://localhost:5000/api/students', { method: 'POST', body: formData });
                     if (!res.ok) throw new Error('Failed to save student');
 
                     if (sendWelcomeEmails && payload.email && payload.email !== '') {
-                        await fetch('https://cfac.in/api/email/welcome-student', {
+                        await fetch('http://localhost:5000/api/email/welcome-student', {
                             method: 'POST', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ email: payload.email, name: payload.name, registration_no: payload.registration_no, password: payload.password, school_code: payload.school_code })
                         }).catch(err => console.error('Email failed'));
@@ -172,7 +172,7 @@ export default function SystemOperations() {
                     successCount++;
                 } else if (uploadType === 'schools') {
                     Object.entries(item).forEach(([key, value]) => { if(value) formData.append(key, value); });
-                    const res = await fetch('https://cfac.in/api/schools', { method: 'POST', body: formData });
+                    const res = await fetch('http://localhost:5000/api/schools', { method: 'POST', body: formData });
                     if (!res.ok) throw new Error('Failed to save school');
                     successCount++;
                 }
@@ -191,7 +191,7 @@ export default function SystemOperations() {
         setPromotionLog(`Initializing database connection...\nAnalyzing student academic records and exam results for ${currentSession}...`);
         
         try {
-            const res = await fetch('https://cfac.in/api/system/promote-session', {
+            const res = await fetch('http://localhost:5000/api/system/promote-session', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ current_session: currentSession, next_session: nextSession, promote_only_passed: promoteOnlyPassed })
             });
@@ -209,7 +209,7 @@ export default function SystemOperations() {
     const fetchSkippedStudents = async () => {
         setIsLoadingSkipped(true);
         try {
-            const res = await fetch(`https://cfac.in/api/system/skipped-students?session=${currentSession}`);
+            const res = await fetch(`http://localhost:5000/api/system/skipped-students?session=${currentSession}`);
             if (res.ok) setSkippedStudents(await res.json());
         } catch (e) { alert("Failed to fetch unpromoted students."); } finally { setIsLoadingSkipped(false); }
     };
@@ -217,7 +217,7 @@ export default function SystemOperations() {
     const handleManualPromote = async (student) => {
         if (!window.confirm(`Attempt to manually promote ${student.name} to the next class?`)) return;
         try {
-            const res = await fetch('https://cfac.in/api/system/manual-promote', {
+            const res = await fetch('http://localhost:5000/api/system/manual-promote', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ student_id: student.id, session: currentSession })
             });

@@ -34,8 +34,8 @@ export default function SchoolAssessmentsViewer() {
       
       try {
         const [schoolRes, assRes] = await Promise.all([
-           fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`),
-           fetch(`https://cfac.in/api/assessments/school/${parsedSchool.code}`)
+           fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`),
+           fetch(`http://localhost:5000/api/assessments/school/${parsedSchool.code}`)
         ]);
 
         if (schoolRes.ok) {

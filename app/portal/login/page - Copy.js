@@ -147,7 +147,7 @@ export default function StudentLogin() {
   const executeLogin = async (regId, pass) => {
       setLoading(true);
       try {
-          const response = await fetch('https://cfac.in/api/student/login', {
+          const response = await fetch('http://localhost:5000/api/student/login', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ registration_no: regId, password: pass })
@@ -281,7 +281,7 @@ export default function StudentLogin() {
     <div className="w-12 h-12 rounded-xl bg-indigo-100 text-indigo-600 font-black text-lg flex items-center justify-center overflow-hidden border-2 border-white shadow-sm shrink-0">
         {acc.photo_url ? (
             <img 
-                src={`https://cfac.in/api${acc.photo_url}`} 
+                src={`http://localhost:5000/api${acc.photo_url}`} 
                 alt={acc.name} 
                 className="w-full h-full object-cover" 
                 onError={(e) => { e.target.style.display='none'; e.target.nextSibling.style.display='flex'; }}

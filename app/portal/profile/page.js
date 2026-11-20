@@ -26,7 +26,7 @@ export default function MyProfile() {
         const { registration_no } = parsedStored;
 
         // Fetch Profile
-        const res = await fetch('https://cfac.in/api/students');
+        const res = await fetch('http://localhost:5000/api/students');
         const allStudents = await res.json();
         const me = allStudents.find(s => s.registration_no === registration_no);
         
@@ -34,7 +34,7 @@ export default function MyProfile() {
         if (me) {
             try {
                 // Fetch live school data to bypass stale localStorage
-                const schoolRes = await fetch('https://cfac.in/api/schools');
+                const schoolRes = await fetch('http://localhost:5000/api/schools');
                 const allSchools = await schoolRes.json();
                 const mySchool = allSchools.find(sch => sch.code === me.school_code || sch.name === me.school_name);
                 
@@ -57,7 +57,7 @@ export default function MyProfile() {
 
             // Fetch Timeline if enabled
             if (me.features_config?.student_registry?.student_timeline !== false) {
-                const timeRes = await fetch(`https://cfac.in/api/student/timeline/${registration_no}`);
+                const timeRes = await fetch(`http://localhost:5000/api/student/timeline/${registration_no}`);
                 if (timeRes.ok) setTimelineData(await timeRes.json());
             }
         }
@@ -138,7 +138,7 @@ export default function MyProfile() {
           formData.append('photo', compressedFile);
 
           // NOTE: If testing on 192.168.x.x, your LIVE cfac.in server MUST have the updated app.js installed!
-          const response = await fetch(`https://cfac.in/api/students/${studentData.id}/photo`, {
+          const response = await fetch(`http://localhost:5000/api/students/${studentData.id}/photo`, {
               method: 'PUT',
               body: formData
           });
@@ -174,7 +174,7 @@ export default function MyProfile() {
   if (!studentData) return <div className="text-center text-red-500 font-bold p-8 bg-red-50 rounded-xl">{t('profile_not_found')}</div>;
 
   const photoUrl = studentData.photo_url 
-    ? `https://cfac.in/api${studentData.photo_url}?t=${new Date().getTime()}` // The ?t= prevents browser caching of the old image
+    ? `http://localhost:5000/api${studentData.photo_url}?t=${new Date().getTime()}` // The ?t= prevents browser caching of the old image
     : 'https://via.placeholder.com/150?text=No+Photo';
 
   const isTimelineEnabled = studentData.features_config?.student_registry?.student_timeline !== false;
@@ -324,9 +324,15 @@ export default function MyProfile() {
                         <h3 className="text-xl font-black text-slate-900 mt-2">{studentData.name}</h3>
                         <p className="text-sm font-bold text-blue-600 font-mono mb-4">{studentData.registration_no}</p>
                         
-                        <span className="inline-block bg-emerald-100 text-emerald-700 text-[10px] font-black px-4 py-1.5 rounded-full uppercase tracking-widest border border-emerald-200 mb-6 shadow-sm">
-                            {t('active_student_badge')}
-                        </span>
+                        { (studentData.enrollment_status === 'Graduated' || studentData.class_grade === 'Graduated') ? (
+                            <span className="inline-flex items-center gap-1.5 bg-gradient-to-r from-amber-500 to-amber-600 text-white text-[10px] font-black px-4 py-1.5 rounded-full uppercase tracking-widest shadow-md border border-amber-400 mb-6">
+                                🎓 CFAC Certified Graduate
+                            </span>
+                        ) : (
+                            <span className="inline-block bg-emerald-100 text-emerald-700 text-[10px] font-black px-4 py-1.5 rounded-full uppercase tracking-widest border border-emerald-200 mb-6 shadow-sm">
+                                {t('active_student_badge')}
+                            </span>
+                        )}
 
                         <div className="bg-slate-50 rounded-2xl p-5 text-left space-y-4 border border-slate-100 shadow-inner">
                             <div>
@@ -434,7 +440,7 @@ export default function MyProfile() {
                                         
                                         {entry.attachment_url && (
                                             <div className="mt-4">
-                                                <a href={`https://cfac.in/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-blue-600 bg-blue-50 border border-blue-100 px-4 py-2 rounded-xl hover:bg-blue-600 hover:text-white transition-colors shadow-sm active:scale-95">
+                                                <a href={`http://localhost:5000/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-blue-600 bg-blue-50 border border-blue-100 px-4 py-2 rounded-xl hover:bg-blue-600 hover:text-white transition-colors shadow-sm active:scale-95">
                                                     <span className="text-sm">📎</span> {t('download_attachment_btn')}
                                                 </a>
                                             </div>

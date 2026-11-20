@@ -22,14 +22,14 @@ export default function AdminEventsManager() {
   const fetchEvents = async () => {
     setLoading(true);
     try {
-      const res = await fetch('https://cfac.in/api/events');
+      const res = await fetch('http://localhost:5000/api/events');
       if (res.ok) setEvents(await res.json());
     } catch (err) {} finally { setLoading(false); }
   };
 
   const fetchSchools = async () => {
     try {
-      const res = await fetch('https://cfac.in/api/schools');
+      const res = await fetch('http://localhost:5000/api/schools');
       if (res.ok) setSchools(await res.json());
     } catch (err) {}
   };
@@ -66,7 +66,7 @@ export default function AdminEventsManager() {
     data.append('target_schools', JSON.stringify(selectedSchools)); 
     if (selectedFile) data.append('lesson_file', selectedFile);
 
-    const url = isEditing ? `https://cfac.in/api/events/${formData.id}` : 'https://cfac.in/api/events';
+    const url = isEditing ? `http://localhost:5000/api/events/${formData.id}` : 'http://localhost:5000/api/events';
     const method = isEditing ? 'PUT' : 'POST';
 
     try {
@@ -77,13 +77,13 @@ export default function AdminEventsManager() {
 
   const updateStatus = async (id, currentStatus) => {
       const newStatus = currentStatus === 'Active' ? 'Completed' : 'Active';
-      await fetch(`https://cfac.in/api/events/${id}/status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: newStatus }) });
+      await fetch(`http://localhost:5000/api/events/${id}/status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: newStatus }) });
       fetchEvents();
   };
 
   const deleteEvent = async (id) => {
     if(!confirm("Delete this event entirely?")) return;
-    await fetch(`https://cfac.in/api/events/${id}`, { method: 'DELETE' });
+    await fetch(`http://localhost:5000/api/events/${id}`, { method: 'DELETE' });
     fetchEvents();
   };
 
@@ -165,7 +165,7 @@ export default function AdminEventsManager() {
           {events.map(event => {
               const isAutoCompleted = new Date(event.end_date) < new Date(new Date().setHours(0,0,0,0));
               const isTrulyCompleted = event.status === 'Completed' || isAutoCompleted;
-              const imgUrl = event.image_url ? `https://cfac.in/api${event.image_url}` : null;
+              const imgUrl = event.image_url ? `http://localhost:5000/api${event.image_url}` : null;
 
               return (
                   <div key={event.id} className={`bg-white rounded-2xl shadow-sm border ${isTrulyCompleted ? 'border-gray-200 opacity-80' : 'border-slate-100'} flex flex-col lg:flex-row overflow-hidden hover:shadow-md transition-shadow`}>

@@ -18,7 +18,7 @@ export default function AdminStudentProfile() {
 
   const fetchStudentData = async () => {
       try {
-          const res = await fetch('https://cfac.in/api/students');
+          const res = await fetch('http://localhost:5000/api/students');
           if (res.ok) {
               const data = await res.json();
               const foundStudent = data.find(s => s.id.toString() === studentId);
@@ -26,7 +26,7 @@ export default function AdminStudentProfile() {
               
               if (foundStudent) {
                   // Fetch their invoices too!
-                  const invRes = await fetch(`https://cfac.in/api/invoices/${foundStudent.registration_no}`);
+                  const invRes = await fetch(`http://localhost:5000/api/invoices/${foundStudent.registration_no}`);
                   if (invRes.ok) setInvoices(await invRes.json());
               }
           }
@@ -43,7 +43,7 @@ export default function AdminStudentProfile() {
       setProcessingId(invoiceId);
       
       try {
-          const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/pay`, { 
+          const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/pay`, { 
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ method: 'Cash (School Office)' }) // Tells backend it was offline
@@ -81,7 +81,7 @@ export default function AdminStudentProfile() {
       );
   }
 
-  const getImageUrl = (path) => path ? `https://cfac.in/api${path}` : null;
+  const getImageUrl = (path) => path ? `http://localhost:5000/api${path}` : null;
   const isPdf = (path) => path && path.toLowerCase().endsWith('.pdf');
   const formattedDob = student.dob ? new Date(student.dob).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Not Provided';
 

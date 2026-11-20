@@ -22,6 +22,8 @@ export default function StudentsDashboard() {
   const [filterSchool, setFilterSchool] = useState('');
   const [filterStream, setFilterStream] = useState('');
   const [filterCourse, setFilterCourse] = useState('');
+  const [filterSession, setFilterSession] = useState('2026');
+  const [sessionsList, setSessionsList] = useState([]);
 
   // --- NEW: BULK SELECTION STATE ---
   const [selectedStudents, setSelectedStudents] = useState(new Set());
@@ -41,7 +43,7 @@ export default function StudentsDashboard() {
   const [formData, setFormData] = useState(initialFormState);
 
   useEffect(() => { 
-      fetchData(); 
+      fetchData('2026'); 
   }, []);
 
   // --- SEARCH DEBOUNCER ---
@@ -55,23 +57,35 @@ export default function StudentsDashboard() {
   // --- RESET VISIBLE COUNT WHEN FILTERS CHANGE ---
   useEffect(() => {
       setVisibleCount(50);
-  }, [searchTerm, filterSchool, filterStream, filterCourse, activeTab]);
+  }, [searchTerm, filterSchool, filterStream, filterCourse, filterSession, activeTab]);
 
-  const fetchData = async () => {
+  const fetchData = async (targetSession) => {
     try {
-        const [studentsRes, schoolsRes, streamsRes] = await Promise.all([
-            fetch('https://cfac.in/api/students'),
-            fetch('https://cfac.in/api/schools'),
-            fetch('https://cfac.in/api/streams')
+        const sess = targetSession !== undefined ? targetSession : filterSession;
+        const studentsUrl = sess ? `http://localhost:5000/api/students?session=${encodeURIComponent(sess)}` : 'http://localhost:5000/api/students';
+        const [studentsRes, schoolsRes, streamsRes, sessionsRes] = await Promise.all([
+            fetch(studentsUrl),
+            fetch('http://localhost:5000/api/schools'),
+            fetch('http://localhost:5000/api/streams'),
+            fetch('http://localhost:5000/api/academic-sessions')
         ]);
         if(studentsRes.ok) setStudents(await studentsRes.json());
         if(schoolsRes.ok) setSchools(await schoolsRes.json());
         if(streamsRes.ok) setStreamsData(await streamsRes.json());
+        if(sessionsRes && sessionsRes.ok) {
+            const sessData = await sessionsRes.json();
+            if (Array.isArray(sessData)) setSessionsList(sessData);
+        }
     } catch(err) {
         console.error("Failed to fetch data:", err);
     } finally { 
         setLoading(false); 
     }
+  };
+
+  const handleSessionFilterChange = (newSess) => {
+      setFilterSession(newSess);
+      fetchData(newSess);
   };
 
   const handleTextChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -292,7 +306,7 @@ export default function StudentsDashboard() {
           if (formMode === 'add') payload.enrollment_status = 'Active';
 
           // 3. Point to the JSON Tunnel endpoints
-          const url = formMode === 'add' ? 'https://cfac.in/api/students/json' : `https://cfac.in/api/students/${editId}/json`;
+          const url = formMode === 'add' ? 'http://localhost:5000/api/students/json' : `http://localhost:5000/api/students/${editId}/json`;
           const method = formMode === 'add' ? 'POST' : 'PUT';
 
           // 4. Submit lightweight text data to the Node API
@@ -348,7 +362,7 @@ export default function StudentsDashboard() {
 
   const handleDelete = async (id) => {
       if(window.confirm("WARNING: Delete this student permanently? This destroys historical data. Consider Suspending them instead!")) {
-          const res = await fetch(`https://cfac.in/api/students/${id}`, { method: 'DELETE' });
+          const res = await fetch(`http://localhost:5000/api/students/${id}`, { method: 'DELETE' });
           if(res.ok) fetchData();
       }
   };
@@ -358,7 +372,7 @@ export default function StudentsDashboard() {
       
       setProcessingId(student.id);
       try {
-          const res = await fetch(`https://cfac.in/api/students/${student.id}/approve`, { method: 'PUT' });
+          const res = await fetch(`http://localhost:5000/api/students/${student.id}/approve`, { method: 'PUT' });
           if(res.ok) {
               alert("Student Approved & Fees Generated! Email Sent.");
               fetchData();
@@ -370,7 +384,7 @@ export default function StudentsDashboard() {
   const handleDisable = async (id) => {
       if(window.confirm("Are you sure you want to suspend this student? They will be immediately locked out of their portal.")) {
           try {
-              const res = await fetch(`https://cfac.in/api/students/${id}/disable`, { method: 'PUT' });
+              const res = await fetch(`http://localhost:5000/api/students/${id}/disable`, { method: 'PUT' });
               if(res.ok) { alert("Student ID Suspended Successfully."); fetchData(); } 
               else { alert("Failed to suspend student."); }
           } catch(e) { alert("Network error."); }
@@ -380,7 +394,7 @@ export default function StudentsDashboard() {
   const handleEnable = async (id) => {
       if(window.confirm("Reactivate this student account and restore portal access?")) {
           try {
-              const res = await fetch(`https://cfac.in/api/students/${id}/enable`, { method: 'PUT' });
+              const res = await fetch(`http://localhost:5000/api/students/${id}/enable`, { method: 'PUT' });
               if(res.ok) { alert("Student ID Reactivated Successfully."); fetchData(); } 
               else { alert("Failed to reactivate student."); }
           } catch(e) { alert("Network error."); }
@@ -391,7 +405,7 @@ export default function StudentsDashboard() {
   const toggleExameeStatus = async (student) => {
       const newStatus = !student.is_examee;
       try {
-          const res = await fetch(`https://cfac.in/api/students/${student.id}/examee`, {
+          const res = await fetch(`http://localhost:5000/api/students/${student.id}/examee`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ is_examee: newStatus })
@@ -433,7 +447,7 @@ export default function StudentsDashboard() {
 
       setIsBulkUpdating(true);
       try {
-          const res = await fetch(`https://cfac.in/api/students/bulk-examee`, {
+          const res = await fetch(`http://localhost:5000/api/students/bulk-examee`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ student_ids: ids, is_examee: is_examee })
@@ -472,16 +486,16 @@ export default function StudentsDashboard() {
           activeStudents: filtered.filter(s => s.enrollment_status === 'Active'),
           pendingStudents: filtered.filter(s => s.enrollment_status === 'Pending'),
           disabledStudents: filtered.filter(s => s.enrollment_status === 'Disabled'),
-          // 1. ADD THIS LINE
-          exameeStudents: filtered.filter(s => s.is_examee === 1 || s.is_examee === true)
+          exameeStudents: filtered.filter(s => s.is_examee === 1 || s.is_examee === true),
+          graduatedStudents: filtered.filter(s => s.enrollment_status === 'Graduated' || s.promotion_status === 'Graduated' || s.class_grade === 'Graduated')
       };
   }, [students, searchTerm, filterSchool, filterStream, filterCourse]);
 
   let displayStudents = activeStudents;
   if (activeTab === 'Pending') displayStudents = pendingStudents;
   if (activeTab === 'Disabled') displayStudents = disabledStudents;
-  // 2. ADD THIS LINE
   if (activeTab === 'Examee') displayStudents = exameeStudents;
+  if (activeTab === 'Graduated') displayStudents = graduatedStudents;
 
   // --- INFINITE SCROLL OBSERVER ---
   const observer = useRef();
@@ -737,6 +751,19 @@ export default function StudentsDashboard() {
           </div>
           <div className="w-full md:w-2/3 flex flex-col sm:flex-row gap-4">
               <select 
+                  value={filterSession} 
+                  onChange={(e) => handleSessionFilterChange(e.target.value)}
+                  className="w-full sm:w-44 p-3 rounded-xl border border-gray-200 outline-none text-sm font-bold text-gray-700 bg-white"
+                  title="Filter Academic Session"
+              >
+                  <option value="">All Sessions</option>
+                  {sessionsList.map(s => (
+                      <option key={s.session_name} value={s.session_name}>
+                          Session {s.session_name} {s.is_current ? '(Active)' : ''}
+                      </option>
+                  ))}
+              </select>
+              <select 
                   value={filterSchool} 
                   onChange={(e) => { setFilterSchool(e.target.value); setFilterStream(''); setFilterCourse(''); }}
                   className="w-full p-3 rounded-xl border border-gray-200 outline-none text-sm font-bold text-gray-700"
@@ -809,6 +836,11 @@ export default function StudentsDashboard() {
               Suspended IDs
               {disabledStudents.length > 0 && <span className="bg-red-500 text-white text-[10px] px-2 py-0.5 rounded-full">{disabledStudents.length}</span>}
           </button>
+
+          <button onClick={() => setActiveTab('Graduated')} className={`whitespace-nowrap py-4 px-6 md:px-8 font-extrabold text-sm transition-colors flex items-center gap-2 ${activeTab === 'Graduated' ? 'text-purple-600 border-b-4 border-purple-600' : 'text-gray-400 hover:text-gray-700'}`}>
+              🎓 Alumni / Graduated
+              {graduatedStudents.length > 0 && <span className={`${activeTab === 'Graduated' ? 'bg-purple-600 text-white' : 'bg-purple-100 text-purple-700'} text-[10px] px-2 py-0.5 rounded-full`}>{graduatedStudents.length}</span>}
+          </button>
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -870,6 +902,7 @@ export default function StudentsDashboard() {
                                 {student.enrollment_status === 'Pending' && <span className="bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-xs font-bold animate-pulse">Under Review</span>}
                                 {student.enrollment_status === 'Active' && <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold">Active</span>}
                                 {student.enrollment_status === 'Disabled' && <span className="bg-red-100 text-red-700 px-3 py-1 rounded-full text-xs font-bold border border-red-200">Suspended</span>}
+                                {(student.enrollment_status === 'Graduated' || student.promotion_status === 'Graduated' || student.class_grade === 'Graduated') && <span className="bg-purple-100 text-purple-700 px-3 py-1 rounded-full text-xs font-black border border-purple-200 shadow-sm">🎓 Graduated</span>}
                                 
                                 {student.is_examee ? (
                                     <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border border-blue-200 shadow-sm flex items-center justify-center gap-1">

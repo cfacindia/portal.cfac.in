@@ -85,7 +85,7 @@ export default function TeacherSyllabusModule() {
 
     const loadSyllabusData = async (myCourses) => {
         try {
-            const lpRes = await fetch('https://cfac.in/api/lesson-plans');
+            const lpRes = await fetch('http://localhost:5000/api/lesson-plans');
             if (lpRes.ok) {
                 const allSyllabus = await lpRes.json();
                 // ONLY ALLOW THEIR ASSIGNED COURSES
@@ -196,7 +196,7 @@ export default function TeacherSyllabusModule() {
                     if (!path) return null; 
                     if (path.startsWith('http')) return path;
                     let cleanPath = path.replace(/^\/+/, ''); 
-                    if (cleanPath.startsWith('uploads/')) return `https://cfac.in/api/${cleanPath}`; 
+                    if (cleanPath.startsWith('uploads/')) return `http://localhost:5000/api/${cleanPath}`; 
                     return `https://cfac.in/${cleanPath}`;
                 }).filter(Boolean);
             } catch(e) { console.error("Image parsing error", e); }

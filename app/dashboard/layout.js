@@ -1,6 +1,8 @@
 "use client";
 import React, { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import SessionSwitcher from '../components/SessionSwitcher';
+import ArchivedBanner from '../components/ArchivedBanner';
 
 export default function DashboardLayout({ children }) {
   const pathname = usePathname();
@@ -47,7 +49,7 @@ export default function DashboardLayout({ children }) {
               payload.append('action_type', 'Module Telemetry');
               payload.append('details', `Monitored Activity: Spent ${timeString} actively viewing the [${moduleName.toUpperCase()}] module.`);
 
-              fetch('https://cfac.in/api/admin-logs', {
+              fetch('http://localhost:5000/api/admin-logs', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                   keepalive: true, // Guarantees execution during unload
@@ -83,7 +85,7 @@ export default function DashboardLayout({ children }) {
             logoutPayload.append('action_type', 'System Logout');
             logoutPayload.append('details', 'Securely logged out of the admin portal and terminated session.');
 
-            await fetch('https://cfac.in/api/admin-logs', {
+            await fetch('http://localhost:5000/api/admin-logs', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: logoutPayload
@@ -113,7 +115,7 @@ export default function DashboardLayout({ children }) {
     }
 
     // Check live pending WhatsApp activation requests
-    fetch('https://cfac.in/api/admin/pending-whatsapp-apps')
+    fetch('http://localhost:5000/api/admin/pending-whatsapp-apps')
       .then(res => res.json())
       .then(data => {
         if (Array.isArray(data)) setPendingWhatsAppCount(data.length);
@@ -159,7 +161,7 @@ export default function DashboardLayout({ children }) {
       setPwdMessage({ type: 'info', text: 'Preparing secure transmission...' });
 
       try {
-          const res = await fetch('https://cfac.in/api/admin/send-password-otp', {
+          const res = await fetch('http://localhost:5000/api/admin/send-password-otp', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ admin_id: user.id })
@@ -188,7 +190,7 @@ export default function DashboardLayout({ children }) {
       setPwdMessage({ type: 'info', text: 'Verifying Authorization Code...' });
 
       try {
-          const res = await fetch('https://cfac.in/api/admin/change-password', {
+          const res = await fetch('http://localhost:5000/api/admin/change-password', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -617,11 +619,18 @@ export default function DashboardLayout({ children }) {
       </div>
 
       <div className="flex-1 flex flex-col overflow-hidden relative">
-        <header className="bg-white/60 backdrop-blur-xl border-b border-slate-200/60 h-[80px] flex items-center justify-between px-8 md:px-10 z-10 sticky top-0 shadow-[0_4px_30px_rgba(0,0,0,0.01)]">
-          <div className="flex items-center gap-5">
+        <header className="bg-white/60 backdrop-blur-xl border-b border-slate-200/60 h-[80px] flex items-center justify-between px-8 md:px-10 z-40 sticky top-0 shadow-[0_4px_30px_rgba(0,0,0,0.01)]">
+          <div className="flex items-center gap-4">
               <h2 className="text-xl font-black text-slate-900 tracking-tight capitalize">
                   {pathname === '/dashboard' ? 'Executive Overview' : pathname.split('/').pop().replace('-', ' ')}
               </h2>
+              {/* GLOBAL ACADEMIC SESSION SWITCHER */}
+              <div className="hidden sm:block">
+                  <SessionSwitcher />
+              </div>
+              <div className="sm:hidden">
+                  <SessionSwitcher compact={true} />
+              </div>
               <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black uppercase tracking-widest rounded-lg shadow-sm">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                   Live System
@@ -670,6 +679,9 @@ export default function DashboardLayout({ children }) {
             </div>
           </div>
         </header>
+
+        {/* AUDIT MODE BANNER FOR ARCHIVED SESSIONS */}
+        <ArchivedBanner />
 
         <main className="flex-1 overflow-y-auto p-6 md:p-8 lg:p-10 scroll-smooth main-scrollbar">
           <div className="max-w-[1600px] mx-auto pb-10">

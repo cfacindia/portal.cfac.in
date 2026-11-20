@@ -25,6 +25,7 @@ export default function SchoolFeatures() {
       certificates: { enabled: true },
       payment_gateway: { enabled: true },
       academic_syllabus: { enabled: false },
+      session_transition: { enabled: true },
       financial_statement: { enabled: false }, // ADDED: Disabled by default for all schools
       whatsapp_crm: { enabled: false }, // WhatsApp API & Fee Reminders: Disabled by default for all schools
       national_art_olympiad: { 
@@ -43,7 +44,7 @@ export default function SchoolFeatures() {
   const fetchSchools = async () => {
     setLoading(true);
     try {
-      const res = await fetch('https://cfac.in/api/schools');
+      const res = await fetch('http://localhost:5000/api/schools');
       const data = await res.json();
       setSchools(data);
     } catch (err) {
@@ -129,7 +130,7 @@ export default function SchoolFeatures() {
               delete payload.password;
           }
 
-          const res = await fetch(`https://cfac.in/api/schools/${formData.id}`, {
+          const res = await fetch(`http://localhost:5000/api/schools/${formData.id}`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload) // Send the modified payload instead of formData
@@ -385,6 +386,7 @@ export default function SchoolFeatures() {
                               </div>
 
                               {[
+                                  { key: 'session_transition', label: 'Next Academic Session Setup', desc: 'Allows school to activate & configure next year academic session', icon: '🚀' },
                                   { key: 'whatsapp_crm', label: 'WhatsApp API & Fee Reminders', desc: 'Direct WhatsApp notices, fee reminders, and CRM', icon: '💬' },
                                   { key: 'financial_statement', label: 'CFAC Ledger Statement', desc: 'Official Head Office Accounts', icon: '📜' }, // ADDED WITH CLEAR DESCRIPTION
                                   { key: 'payment_gateway', label: 'Fee Gateway Setup', icon: '⚙️' },

@@ -39,9 +39,9 @@ export default function AdminAssessmentsManager() {
       setLoading(true);
       try {
           const [assRes, schRes, streamRes] = await Promise.all([
-              fetch('https://cfac.in/api/assessments'),
-              fetch('https://cfac.in/api/schools'),
-              fetch('https://cfac.in/api/streams')
+              fetch('http://localhost:5000/api/assessments'),
+              fetch('http://localhost:5000/api/schools'),
+              fetch('http://localhost:5000/api/streams')
           ]);
 
           if (assRes.ok) setAssessments(await assRes.json());
@@ -318,7 +318,7 @@ export default function AdminAssessmentsManager() {
           admin_name: adminName
       };
 
-      const url = formData.id ? `https://cfac.in/api/assessments/${formData.id}` : 'https://cfac.in/api/assessments';
+      const url = formData.id ? `http://localhost:5000/api/assessments/${formData.id}` : 'http://localhost:5000/api/assessments';
       const method = formData.id ? 'PUT' : 'POST';
 
       try {
@@ -346,7 +346,7 @@ export default function AdminAssessmentsManager() {
       const newStatus = !item.is_enabled;
       try {
           setAssessments(prev => prev.map(a => a.id === item.id ? { ...a, is_enabled: newStatus } : a));
-          await fetch(`https://cfac.in/api/assessments/${item.id}`, {
+          await fetch(`http://localhost:5000/api/assessments/${item.id}`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ ...item, is_enabled: newStatus })
@@ -357,7 +357,7 @@ export default function AdminAssessmentsManager() {
   const deleteAssessment = async (id) => {
       if(!confirm("Permanently delete this Assessment structure?")) return;
       try {
-          const res = await fetch(`https://cfac.in/api/assessments/${id}`, { method: 'DELETE' });
+          const res = await fetch(`http://localhost:5000/api/assessments/${id}`, { method: 'DELETE' });
           if (res.ok) fetchMasterData();
       } catch (e) {
           alert("Network error.");

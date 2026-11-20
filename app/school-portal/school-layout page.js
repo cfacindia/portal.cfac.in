@@ -31,7 +31,7 @@ export default function SchoolPortalLayout({ children }) {
         const parsedSchool = JSON.parse(stored);
         setSchool(parsedSchool);
 
-        fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+        fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
             .then(res => res.json())
             .then(liveData => {
                 let liveFeatures = {};
@@ -116,7 +116,7 @@ export default function SchoolPortalLayout({ children }) {
     if (!mounted) return null;
     if (loading) return <div className="min-h-screen flex items-center justify-center bg-[#f1f5f9] font-black text-slate-400 tracking-widest uppercase animate-pulse text-sm">Initializing Executive Portal...</div>;
 
-    const schoolLogo = school?.logo_url ? `https://cfac.in/api${school.logo_url}` : null;
+    const schoolLogo = school?.logo_url ? `http://localhost:5000/api${school.logo_url}` : null;
     const pageTitle = currentPath.split('/').filter(Boolean).pop()?.replace('-', ' ').toUpperCase() || 'DASHBOARD';
 
     const menuSections = [

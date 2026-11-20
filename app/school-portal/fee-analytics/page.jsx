@@ -13,6 +13,7 @@ export default function SchoolFeeAnalytics() {
   const [school, setSchool] = useState(null);
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [selectedSession, setSelectedSession] = useState('2026');
 
   // Analytics State
   const [reportViewMode, setReportViewMode] = useState('Transactions');
@@ -39,7 +40,7 @@ export default function SchoolFeeAnalytics() {
       if (!window.confirm("Send an automated payment reminder email to this student?")) return;
       setSendingReminder(reg_no);
       try {
-          const res = await fetch(`https://cfac.in/api/students/send-fee-reminder`, {
+          const res = await fetch(`http://localhost:5000/api/students/send-fee-reminder`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ registration_no: reg_no })
@@ -204,7 +205,7 @@ export default function SchoolFeeAnalytics() {
       // If no invoices were cached for this student, do a quick live fetch
       if (stuInvoices.length === 0 && regNo) {
           try {
-              const res = await fetch(`https://cfac.in/api/invoices/${regNo}`);
+              const res = await fetch(`http://localhost:5000/api/invoices/${regNo}`);
               if (res.ok) {
                   const fetchedInvs = await res.json();
                   const freshFeeData = calculateFeeDetails(fetchedInvs);
@@ -299,7 +300,7 @@ export default function SchoolFeeAnalytics() {
       if (!url) return null;
       if (url.startsWith('http')) return url;
       const cleanPath = url.startsWith('/') ? url : `/${url}`;
-      return `https://cfac.in/api${cleanPath}`;
+      return `http://localhost:5000/api${cleanPath}`;
   };
 
   useEffect(() => {
@@ -315,7 +316,10 @@ export default function SchoolFeeAnalytics() {
     }
     
     setSchool(parsedSchool);
-    fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+    const savedSession = localStorage.getItem('cfac_selected_session') || '2026';
+    setSelectedSession(savedSession);
+
+    fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
         .then(r => r.json())
         .then(liveSchool => {
             if (liveSchool) {
@@ -328,7 +332,17 @@ export default function SchoolFeeAnalytics() {
         })
         .catch(() => {});
 
-    fetchInvoices(parsedSchool);
+    fetchInvoices(parsedSchool, savedSession);
+
+    // Dynamic Academic Session Change Listener
+    const handleSessionChange = (e) => {
+        if (e.detail && e.detail.session) {
+            setSelectedSession(e.detail.session);
+            fetchInvoices(parsedSchool, e.detail.session);
+        }
+    };
+    window.addEventListener('cfac_session_changed', handleSessionChange);
+    return () => window.removeEventListener('cfac_session_changed', handleSessionChange);
   }, []);
 
   const isWhatsAppEnabled = Boolean(
@@ -337,8 +351,10 @@ export default function SchoolFeeAnalytics() {
       school?.features_config?.whatsapp_crm?.enabled === true
   );
 
-  const fetchInvoices = async (currentSchool) => {
-    const cached = sessionStorage.getItem('cfac_inv_cache');
+  const fetchInvoices = async (currentSchool, targetSession) => {
+    const sessionToFetch = targetSession || selectedSession || localStorage.getItem('cfac_selected_session') || '2026';
+    const cacheKey = `cfac_inv_cache_${currentSchool.code}_${sessionToFetch}`;
+    const cached = sessionStorage.getItem(cacheKey);
     if (cached) {
         try {
             const parsed = JSON.parse(cached);
@@ -350,7 +366,7 @@ export default function SchoolFeeAnalytics() {
     }
 
     try {
-      const res = await fetch(`https://cfac.in/api/invoices/school/${currentSchool.code}`);
+      const res = await fetch(`http://localhost:5000/api/invoices/school/${currentSchool.code}?session=${encodeURIComponent(sessionToFetch)}&t=${Date.now()}`);
       if (res.ok) {
           const rawInvoices = await res.json();
           const cleanInvoices = rawInvoices.map(inv => ({
@@ -359,10 +375,9 @@ export default function SchoolFeeAnalytics() {
           setInvoices(cleanInvoices);
           
           try {
-              sessionStorage.setItem('cfac_inv_cache', JSON.stringify(rawInvoices));
+              sessionStorage.setItem(cacheKey, JSON.stringify(rawInvoices));
           } catch (cacheErr) {
               console.warn("Storage quota exceeded. Bypassing cache for this session.");
-              sessionStorage.removeItem('cfac_inv_cache'); 
           }
       }
     } catch (err) {
@@ -405,7 +420,7 @@ export default function SchoolFeeAnalytics() {
   const fetchTimeline = async (registration_no) => {
       setTimelineLoading(true);
       try {
-          const res = await fetch(`https://cfac.in/api/timeline/${registration_no}`);
+          const res = await fetch(`http://localhost:5000/api/timeline/${registration_no}`);
           if (res.ok) setTimeline(await res.json());
       } catch (e) { console.error(e); } finally { setTimelineLoading(false); }
   };
@@ -425,7 +440,7 @@ export default function SchoolFeeAnalytics() {
       if (newTimeline.attachment) formData.append('attachment', newTimeline.attachment);
 
       try {
-          const url = editTimelineId ? `https://cfac.in/api/timeline/${editTimelineId}` : 'https://cfac.in/api/timeline';
+          const url = editTimelineId ? `http://localhost:5000/api/timeline/${editTimelineId}` : 'http://localhost:5000/api/timeline';
           const method = editTimelineId ? 'PUT' : 'POST';
 
           const res = await fetch(url, { method, body: formData });
@@ -450,7 +465,7 @@ export default function SchoolFeeAnalytics() {
 
   const toggleTimelineVisibility = async (id, currentStatus) => {
       try {
-          const res = await fetch(`https://cfac.in/api/timeline/${id}/visibility`, { 
+          const res = await fetch(`http://localhost:5000/api/timeline/${id}/visibility`, { 
               method: 'PUT', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ is_visible_to_student: !currentStatus })
           });
@@ -461,7 +476,7 @@ export default function SchoolFeeAnalytics() {
   const deleteTimelineEntry = async (id) => {
       if (!window.confirm("Delete this timeline entry completely?")) return;
       try {
-          const res = await fetch(`https://cfac.in/api/timeline/${id}`, { method: 'DELETE' });
+          const res = await fetch(`http://localhost:5000/api/timeline/${id}`, { method: 'DELETE' });
           if (res.ok) {
               if (editTimelineId === id) {
                   setEditTimelineId(null);
@@ -731,7 +746,7 @@ export default function SchoolFeeAnalytics() {
           localStorage.setItem('cfac_school_admin', JSON.stringify(updatedSchool));
 
           if (school?.id) {
-              await fetch(`https://cfac.in/api/schools/${school.id}`, {
+              await fetch(`http://localhost:5000/api/schools/${school.id}`, {
                   method: 'PUT',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ ...school, features_config: JSON.stringify(updatedFeatures) })
@@ -984,7 +999,7 @@ export default function SchoolFeeAnalytics() {
               }
           } else if (channel === 'email') {
               try {
-                  const res = await fetch(`https://cfac.in/api/students/send-fee-reminder`, {
+                  const res = await fetch(`http://localhost:5000/api/students/send-fee-reminder`, {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({ registration_no: st.reg_no })
@@ -1297,8 +1312,11 @@ export default function SchoolFeeAnalytics() {
                <FaChartBar className="text-xl md:text-2xl" />
             </div>
             <div>
-              <h2 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
+              <h2 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
                   Fee Analytics
+                  <span className="text-xs font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-300">
+                      Academic Session {selectedSession}
+                  </span>
               </h2>
               <p className="text-slate-500 text-sm font-medium mt-0.5">Comprehensive financial reporting and statements.</p>
             </div>
@@ -2506,7 +2524,7 @@ export default function SchoolFeeAnalytics() {
                                                         <p className="text-slate-700 text-sm font-medium leading-relaxed bg-white p-3 rounded-xl border border-slate-100 whitespace-pre-wrap">{entry.message}</p>
                                                         {entry.attachment_url && (
                                                             <div className="mt-4">
-                                                                <a href={`https://cfac.in/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-lg hover:bg-indigo-100 transition-colors">
+                                                                <a href={`http://localhost:5000/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-lg hover:bg-indigo-100 transition-colors">
                                                                     <FaPaperclip /> View Attachment
                                                                 </a>
                                                             </div>

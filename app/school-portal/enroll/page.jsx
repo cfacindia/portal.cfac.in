@@ -30,7 +30,7 @@ export default function SchoolStudentEnrollment() {
         const parsedSchool = JSON.parse(stored);
         setSchool(parsedSchool);
         
-        fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+        fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
             .then(res => res.json())
             .then(liveSchool => {
                 let courses = [];
@@ -204,7 +204,7 @@ const compressImage = (file) => {
             const timeoutId = setTimeout(() => controller.abort(), 20000);
 
             // 4. Submit the lightweight text data to the Node API
-            const res = await fetch('https://cfac.in/api/students/json', {
+            const res = await fetch('http://localhost:5000/api/students/json', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),

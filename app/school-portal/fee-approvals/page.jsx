@@ -8,6 +8,7 @@ export default function SchoolFeeApprovals() {
   const [approvingId, setApprovingId] = useState(null);
   const [rejectingId, setRejectingId] = useState(null);
   const [filter, setFilter] = useState('Processing');
+  const [selectedSession, setSelectedSession] = useState('2026');
 
   useEffect(() => {
     const stored = localStorage.getItem('cfac_school_admin');
@@ -16,23 +17,34 @@ export default function SchoolFeeApprovals() {
         return;
     }
     const parsedSchool = JSON.parse(stored);
+    const savedSession = localStorage.getItem('cfac_selected_session') || '2026';
+    setSelectedSession(savedSession);
     
-    fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
+    fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
       .then(res => res.json())
       .then(data => {
           setSchool(data);
-          fetchInvoices(data);
+          fetchInvoices(data, savedSession);
       }).catch(() => {
           setSchool(parsedSchool);
-          fetchInvoices(parsedSchool);
+          fetchInvoices(parsedSchool, savedSession);
       });
+
+    const handleSessionChange = (e) => {
+        if (e.detail && e.detail.session) {
+            setSelectedSession(e.detail.session);
+            fetchInvoices(parsedSchool, e.detail.session);
+        }
+    };
+    window.addEventListener('cfac_session_changed', handleSessionChange);
+    return () => window.removeEventListener('cfac_session_changed', handleSessionChange);
   }, []);
 
-  // 🔥 THE PERFORMANCE FIX: 1 API Call instead of hundreds!
-  const fetchInvoices = async (currentSchool) => {
+  const fetchInvoices = async (currentSchool, targetSession) => {
+    const sessionToFetch = targetSession || selectedSession || localStorage.getItem('cfac_selected_session') || '2026';
     setLoading(true);
     try {
-      const res = await fetch(`https://cfac.in/api/invoices/school/${currentSchool.code}`);
+      const res = await fetch(`http://localhost:5000/api/invoices/school/${currentSchool.code}?session=${encodeURIComponent(sessionToFetch)}&t=${Date.now()}`);
       if (res.ok) {
           const rawInvoices = await res.json();
           const cleanInvoices = rawInvoices.map(inv => ({
@@ -53,7 +65,7 @@ export default function SchoolFeeApprovals() {
       
       setApprovingId(invoiceId);
       try {
-          const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/approve`, { 
+          const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/approve`, { 
               method: 'PUT', 
               headers: { 'Content-Type': 'application/json' }, 
               body: JSON.stringify({ exact_time: new Date().toISOString(), actual_received: invoices.find(i => i.id === invoiceId)?.amount }) 
@@ -72,7 +84,7 @@ export default function SchoolFeeApprovals() {
       
       setRejectingId(invoiceId);
       try {
-          const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/reject`, { method: 'PUT' });
+          const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/reject`, { method: 'PUT' });
           if (res.ok) fetchInvoices(school);
           else alert("Failed to reject payment. Please check server logs.");
       } catch (err) {

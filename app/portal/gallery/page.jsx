@@ -18,7 +18,7 @@ export default function StudentHallOfFame() {
             setStudent(parsed);
             
             try {
-                const schRes = await fetch(`https://cfac.in/api/schools/code/${parsed.school_code}`);
+                const schRes = await fetch(`http://localhost:5000/api/schools/code/${parsed.school_code}`);
                 const schData = await schRes.json();
                 setSchoolName(schData.name || parsed.school_code);
                 
@@ -26,7 +26,7 @@ export default function StudentHallOfFame() {
                 try { features = typeof schData.features_config === 'string' ? JSON.parse(schData.features_config) : (schData.features_config || {}); } catch(e){}
                 setCustomConfig(features.gallery_custom || null);
                 
-                const galRes = await fetch(`https://cfac.in/api/gallery/${parsed.school_code}`);
+                const galRes = await fetch(`http://localhost:5000/api/gallery/${parsed.school_code}`);
                 if (galRes.ok) setArtworks(await galRes.json());
             } catch (e) {} finally { setLoading(false); }
         };
@@ -90,7 +90,7 @@ function SmartArtworkCard({ art }) {
     
     useEffect(() => {
         const img = new Image();
-        img.src = `https://cfac.in/api${art.image_url}`;
+        img.src = `http://localhost:5000/api${art.image_url}`;
         
         img.onload = () => {
             const nativeRatio = img.naturalWidth / img.naturalHeight;
@@ -137,11 +137,11 @@ function SmartArtworkCard({ art }) {
                 <div className={`relative w-full ${aspectClass} max-h-[40vh] md:max-h-[300px] bg-slate-100 flex items-center justify-center p-2 overflow-hidden shadow-inner`}>
                     
                     <div className="absolute inset-0 opacity-40 blur-xl scale-110 pointer-events-none">
-                        <img src={`https://cfac.in/api${art.image_url}`} className="w-full h-full object-cover" />
+                        <img src={`http://localhost:5000/api${art.image_url}`} className="w-full h-full object-cover" />
                     </div>
                     
                     <img 
-                        src={`https://cfac.in/api${art.image_url}`} 
+                        src={`http://localhost:5000/api${art.image_url}`} 
                         alt={art.title} 
                         className="relative z-10 w-full h-full object-contain drop-shadow-md rounded-lg" 
                         loading="lazy" 
@@ -155,7 +155,7 @@ function SmartArtworkCard({ art }) {
                     
                     <div className="inline-flex items-center justify-center gap-2.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200 mx-auto w-max shadow-sm">
                         <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full overflow-hidden bg-white border border-slate-300 shadow-sm shrink-0">
-                            {art.student_photo ? <img src={`https://cfac.in/api${art.student_photo}`} className="w-full h-full object-cover" /> : <span className="flex items-center justify-center h-full text-[10px] font-bold text-slate-500">{art.student_name?.charAt(0)}</span>}
+                            {art.student_photo ? <img src={`http://localhost:5000/api${art.student_photo}`} className="w-full h-full object-cover" /> : <span className="flex items-center justify-center h-full text-[10px] font-bold text-slate-500">{art.student_name?.charAt(0)}</span>}
                         </div>
                         <div className="text-left flex flex-col justify-center">
                             <p className="font-black text-[10px] sm:text-xs text-slate-800 leading-none">{art.student_name}</p>
