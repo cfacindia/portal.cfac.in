@@ -30,7 +30,7 @@ export default function SchoolResultsTerminal() {
       if (!url) return null;
       if (url.startsWith('http')) return url;
       const cleanPath = url.startsWith('/') ? url : `/${url}`;
-      return `http://localhost:5000/api${cleanPath}`;
+      return `https://cfac.in/api${cleanPath}`;
   };
 
   useEffect(() => {
@@ -40,7 +40,7 @@ export default function SchoolResultsTerminal() {
           return;
       }
       const parsedSchool = JSON.parse(stored);
-      fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
+      fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
         .then(res => res.json())
         .then(data => setSchool(data))
         .catch(() => setSchool(parsedSchool));
@@ -50,7 +50,7 @@ export default function SchoolResultsTerminal() {
 
       const checkLock = async (sess) => {
           try {
-              const res = await fetch(`http://localhost:5000/api/school-sessions/${parsedSchool.code}`);
+              const res = await fetch(`https://cfac.in/api/school-sessions/${parsedSchool.code}`);
               if (res.ok) {
                   const data = await res.json();
                   const match = (data.sessions || []).find(s => s.session_name === sess);
@@ -81,12 +81,12 @@ export default function SchoolResultsTerminal() {
   useEffect(() => { setHasLoaded(false); }, [selectedStream, selectedCourse, session]);
 
   const fetchStreams = async () => {
-      try { const res = await fetch('http://localhost:5000/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (e) {}
+      try { const res = await fetch('https://cfac.in/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (e) {}
   };
 
   const fetchRules = async () => {
       try { 
-          const res = await fetch('http://localhost:5000/api/grading-rules'); 
+          const res = await fetch('https://cfac.in/api/grading-rules'); 
           if (res.ok) {
               const rules = await res.json();
               setGradingRules({ grades: rules.filter(r => r.rule_type === 'Grade'), divisions: rules.filter(r => r.rule_type === 'Division') });
@@ -99,7 +99,7 @@ export default function SchoolResultsTerminal() {
       
       setLoading(true); setHasLoaded(false); 
       try {
-          const stuRes = await fetch(`http://localhost:5000/api/students/roster?school_code=${encodeURIComponent(school.code)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}&session=${encodeURIComponent(session)}`);
+          const stuRes = await fetch(`https://cfac.in/api/students/roster?school_code=${encodeURIComponent(school.code)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}&session=${encodeURIComponent(session)}`);
           if (stuRes.ok) {
               const roster = await stuRes.json();
               setStudents(roster || []);
@@ -107,10 +107,10 @@ export default function SchoolResultsTerminal() {
               setStudents([]);
           }
 
-          const subRes = await fetch(`http://localhost:5000/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
+          const subRes = await fetch(`https://cfac.in/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
           if (subRes.ok) setSubjects(await subRes.json());
 
-          const marksRes = await fetch(`http://localhost:5000/api/exam-marks?session=${encodeURIComponent(session)}`);
+          const marksRes = await fetch(`https://cfac.in/api/exam-marks?session=${encodeURIComponent(session)}`);
           if (marksRes.ok) {
               const existingMarks = await marksRes.json();
               const marksMap = {};
@@ -170,7 +170,7 @@ export default function SchoolResultsTerminal() {
       };
 
       try {
-          const res = await fetch('http://localhost:5000/api/exam-marks/save', {
+          const res = await fetch('https://cfac.in/api/exam-marks/save', {
               method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
           });
           if (res.ok) {
@@ -200,13 +200,13 @@ export default function SchoolResultsTerminal() {
       try {
           // Fetch Fresh Master Data with exact school and session
           const stuUrl = mode === 'course'
-              ? `http://localhost:5000/api/students/roster?school_code=${encodeURIComponent(school.code)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}&session=${encodeURIComponent(session)}`
-              : `http://localhost:5000/api/students/roster?school_code=${encodeURIComponent(school.code)}&session=${encodeURIComponent(session)}`;
+              ? `https://cfac.in/api/students/roster?school_code=${encodeURIComponent(school.code)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}&session=${encodeURIComponent(session)}`
+              : `https://cfac.in/api/students/roster?school_code=${encodeURIComponent(school.code)}&session=${encodeURIComponent(session)}`;
 
           const [stuRes, subRes, marksRes] = await Promise.all([
               fetch(stuUrl),
-              fetch('http://localhost:5000/api/exam-subjects'),
-              fetch(`http://localhost:5000/api/exam-marks?session=${encodeURIComponent(session)}`)
+              fetch('https://cfac.in/api/exam-subjects'),
+              fetch(`https://cfac.in/api/exam-marks?session=${encodeURIComponent(session)}`)
           ]);
 
           const myStudents = stuRes.ok ? await stuRes.json() : [];
@@ -467,7 +467,7 @@ export default function SchoolResultsTerminal() {
                                       <tr key={student.id} className={`transition-colors ${hasPendingMarks ? 'bg-amber-50/80' : 'hover:bg-slate-50/50'}`}>
                                           <td className="p-3 sticky left-0 z-10 border-r border-slate-200 bg-white group-hover:bg-slate-50">
                                               <div className="flex items-center gap-3">
-                                                  <div className="w-9 h-9 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`http://localhost:5000/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-[10px] font-black">{student.name.charAt(0)}</span>}</div>
+                                                  <div className="w-9 h-9 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-[10px] font-black">{student.name.charAt(0)}</span>}</div>
                                                   <div className="min-w-[130px] pr-2">
                                                       <p className="font-bold text-sm text-slate-900 leading-tight truncate max-w-[160px]" title={student.name}>{student.name}</p>
                                                       <p className="text-[10px] font-semibold text-slate-500 font-mono mt-0.5">{student.registration_no}</p>
@@ -483,7 +483,7 @@ export default function SchoolResultsTerminal() {
                                               
                                               const isEditable = sub.subject_name.includes('(Internal)');
                                               const isLockedByCFAC = isApproved; 
-                                              const isInputDisabled = !isEditable || isLockedByCFAC;
+                                              const isInputDisabled = !isEditable || isLockedByCFAC || isLocked;
 
                                               return (
                                                   <td key={sub.id} className={`p-2 border-r border-slate-100 align-middle text-center ${isPending ? 'bg-amber-50/30' : ''}`}>
@@ -507,11 +507,11 @@ export default function SchoolResultsTerminal() {
                                               );
                                           })}
                                           <td className="p-3 text-center align-middle">
-                                              <button onClick={() => saveStudentMarks(student)} disabled={isSaving} className={`w-full py-1.5 rounded-lg font-bold text-xs transition-all shadow-sm max-w-[90px] mx-auto block
+                                              <button onClick={() => saveStudentMarks(student)} disabled={isSaving || isLocked} className={`w-full py-1.5 rounded-lg font-bold text-xs transition-all shadow-sm max-w-[90px] mx-auto block
                                                   ${isSuccess ? 'bg-emerald-500 text-white' : 
                                                     isSaving ? 'bg-slate-200 text-slate-500' : 
                                                     hasPendingMarks ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'bg-slate-800 hover:bg-slate-900 text-white hover:-translate-y-0.5'}`}>
-                                                  {isSuccess ? '✅ Submitted' : isSaving ? 'Wait...' : hasPendingMarks ? 'Update' : 'Submit'}
+                                                  {isLocked ? '🔒 Locked' : isSuccess ? '✅ Submitted' : isSaving ? 'Wait...' : hasPendingMarks ? 'Update' : 'Submit'}
                                               </button>
                                           </td>
                                       </tr>

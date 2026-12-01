@@ -151,7 +151,7 @@ export default function PortalLayout({ children }) {
 
   const fetchLiveFeatures = async (schoolCode) => {
       try {
-          const res = await fetch(`http://localhost:5000/api/schools/code/${schoolCode}`);
+          const res = await fetch(`https://cfac.in/api/schools/code/${schoolCode}`);
           if (res.ok) {
               const liveSchool = await res.json();
               let liveConfig = {};
@@ -165,7 +165,7 @@ export default function PortalLayout({ children }) {
 
   const fetchFullProfile = async (regNo) => {
     try {
-        const res = await fetch('http://localhost:5000/api/students');
+        const res = await fetch('https://cfac.in/api/students');
         const allStudents = await res.json();
         const me = allStudents.find(s => s.registration_no === regNo);
         if (me) {
@@ -177,7 +177,7 @@ export default function PortalLayout({ children }) {
 
   const fetchNotifications = async (regNo) => {
       try {
-          const res = await fetch(`http://localhost:5000/api/invoices/${regNo}`);
+          const res = await fetch(`https://cfac.in/api/invoices/${regNo}`);
           const invoices = await res.json();
           
           const now = new Date();
@@ -268,7 +268,7 @@ export default function PortalLayout({ children }) {
       submitData.set('password', passForm.newPassword);
 
       try {
-          const res = await fetch(`http://localhost:5000/api/students/${studentData.id}`, { method: 'PUT', body: submitData });
+          const res = await fetch(`https://cfac.in/api/students/${studentData.id}`, { method: 'PUT', body: submitData });
           if (res.ok) {
               try { Haptics.impact({ style: ImpactStyle.Medium }); } catch(e){} // Success vibe
               setPassStatus({ loading: false, error: '', success: t('password_updated_success') });
@@ -302,7 +302,7 @@ export default function PortalLayout({ children }) {
     { id: 'tour-menu-olympiad', name: t('menu_national_art_olympiad'), icon: <FiStar />, path: '/portal/olympiad', show: true, iconBg: 'bg-orange-100', iconColor: 'text-orange-600', activeText: 'text-orange-700' },
   ].filter(item => item.show);
 
-  const photoUrl = studentData?.photo_url ? `http://localhost:5000/api${studentData.photo_url}` : null;
+  const photoUrl = studentData?.photo_url ? `https://cfac.in/api${studentData.photo_url}` : null;
   const hasAlerts = notifications.some(n => n.type === 'alert');
   const combinedNotifications = [...notifications, ...pushHistory];
 

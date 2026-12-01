@@ -19,14 +19,14 @@ export default function StudentNoticeBoard() {
 
   const fetchSchoolName = async (code) => {
       try {
-          const res = await fetch(`http://localhost:5000/api/schools/code/${code}`);
+          const res = await fetch(`https://cfac.in/api/schools/code/${code}`);
           if (res.ok) { const data = await res.json(); setSchoolName(data.name); }
       } catch (e) {}
   };
 
   const fetchNotices = async (schoolCode) => {
       try {
-          const res = await fetch(`http://localhost:5000/api/notices/school/${schoolCode}?audience=Students`);
+          const res = await fetch(`https://cfac.in/api/notices/school/${schoolCode}?audience=Students`);
           if (res.ok) setNotices(await res.json());
       } catch (err) {} finally { setLoading(false); }
   };

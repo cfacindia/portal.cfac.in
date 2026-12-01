@@ -14,7 +14,7 @@ export default function StudentLogin() {
 
   // Fetch Live Notices for the Premium Ticker
   useEffect(() => {
-    fetch('http://localhost:5000/api/notices')
+    fetch('https://cfac.in/api/notices')
       .then(res => res.json())
       .then(data => setLiveNotices(data.slice(0, 3)))
       .catch(() => {});
@@ -35,7 +35,7 @@ export default function StudentLogin() {
     e.preventDefault();
     setLoading(true);
     try {
-      const response = await fetch('http://localhost:5000/api/student/login', {
+      const response = await fetch('https://cfac.in/api/student/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ registration_no: regNumber, password })

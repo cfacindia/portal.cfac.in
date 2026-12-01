@@ -16,7 +16,7 @@ export default function TeacherEvents() {
 
     const fetchEvents = async (schoolCode) => {
         try {
-            const res = await fetch(`http://localhost:5000/api/events/school/${schoolCode}`);
+            const res = await fetch(`https://cfac.in/api/events/school/${schoolCode}`);
             if (res.ok) {
                 // Filter to only show Active events to teachers
                 const allEvents = await res.json();
@@ -55,7 +55,7 @@ export default function TeacherEvents() {
                             
                             <div className="h-48 bg-slate-100 relative overflow-hidden shrink-0">
                                 {event.image_url ? (
-                                    <img src={`http://localhost:5000/api${event.image_url}`} alt={event.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                                    <img src={`https://cfac.in/api${event.image_url}`} alt={event.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                                 ) : (
                                     <div className="w-full h-full flex items-center justify-center text-6xl opacity-20">🎨</div>
                                 )}

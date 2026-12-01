@@ -116,15 +116,15 @@ export default function FeeDetailsPage() {
 
   const fetchData = async (studentData) => {
       try {
-          const invRes = await fetch(`http://localhost:5000/api/invoices/${studentData.registration_no}`);
+          const invRes = await fetch(`https://cfac.in/api/invoices/${studentData.registration_no}`);
           const invData = await invRes.json();
           setInvoices(invData);
 
-          const schRes = await fetch(`http://localhost:5000/api/schools/code/${studentData.school_code}`);
+          const schRes = await fetch(`https://cfac.in/api/schools/code/${studentData.school_code}`);
           const schData = await schRes.json();
           setSchool(schData);
 
-          const histRes = await fetch(`http://localhost:5000/api/wallet-history/${studentData.id}`);
+          const histRes = await fetch(`https://cfac.in/api/wallet-history/${studentData.id}`);
           if (histRes.ok) {
               const histData = await histRes.json();
               const sortedHistory = [...histData].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
@@ -149,7 +149,7 @@ export default function FeeDetailsPage() {
       if (selectedInvoices.length === 0) return; 
       setPaymentProcessing(true);
       
-      const endpoint = isBulkPayment ? 'http://localhost:5000/api/razorpay/create-order-bulk' : 'http://localhost:5000/api/razorpay/create-order';
+      const endpoint = isBulkPayment ? 'https://cfac.in/api/razorpay/create-order-bulk' : 'https://cfac.in/api/razorpay/create-order';
       const bodyObj = isBulkPayment ? { invoice_ids: selectedInvoices.map(i => i.id) } : { invoice_id: selectedInvoices[0].id };
 
       try {
@@ -166,7 +166,7 @@ export default function FeeDetailsPage() {
           if (school?.logo_url) {
               absoluteLogoUrl = school.logo_url.startsWith('http') 
                   ? school.logo_url 
-                  : `http://localhost:5000/api${school.logo_url}`; 
+                  : `https://cfac.in/api${school.logo_url}`; 
           }
 
           const options = {
@@ -181,7 +181,7 @@ export default function FeeDetailsPage() {
               handler: async function (response) {
                   setPaymentProcessing(true);
                   try {
-                      const verifyEndpoint = isBulkPayment ? 'http://localhost:5000/api/razorpay/verify-payment-bulk' : 'http://localhost:5000/api/razorpay/verify-payment';
+                      const verifyEndpoint = isBulkPayment ? 'https://cfac.in/api/razorpay/verify-payment-bulk' : 'https://cfac.in/api/razorpay/verify-payment';
                       const verifyBodyObj = isBulkPayment 
                           ? { razorpay_payment_id: response.razorpay_payment_id, invoice_ids: selectedInvoices.map(i => i.id) }
                           : { razorpay_payment_id: response.razorpay_payment_id, invoice_id: selectedInvoices[0].id };
@@ -242,7 +242,7 @@ export default function FeeDetailsPage() {
       let verificationClue = "Online Gateway";
       if (school?.payment_mode === 'UPI') verificationClue = `Via Premium QR. Note: ${magicNote}`;
 
-      const manualEndpoint = isBulkPayment ? 'http://localhost:5000/api/invoices/bulk-pay' : `http://localhost:5000/api/invoices/${selectedInvoices[0].id}/pay`;
+      const manualEndpoint = isBulkPayment ? 'https://cfac.in/api/invoices/bulk-pay' : `https://cfac.in/api/invoices/${selectedInvoices[0].id}/pay`;
       const manualBodyObj = isBulkPayment 
           ? { method: school?.payment_mode || 'UPI', transaction_id: verificationClue, invoice_ids: selectedInvoices.map(i => i.id) }
           : { method: school?.payment_mode || 'UPI', transaction_id: verificationClue };

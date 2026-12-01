@@ -23,8 +23,8 @@ export default function LessonPlanViewer() {
   const fetchAllData = async () => {
     try {
       const [lessonsRes, streamsRes] = await Promise.all([
-        fetch('http://localhost:5000/api/lesson-plans'),
-        fetch('http://localhost:5000/api/streams')
+        fetch('https://cfac.in/api/lesson-plans'),
+        fetch('https://cfac.in/api/streams')
       ]);
       
       if (lessonsRes.ok) {
@@ -219,7 +219,7 @@ export default function LessonPlanViewer() {
     });
 
     try {
-      const res = await fetch(`http://localhost:5000/api/lesson-plans/${editData.id}`, {
+      const res = await fetch(`https://cfac.in/api/lesson-plans/${editData.id}`, {
         method: 'PUT',
         body: submitData
       });
@@ -311,7 +311,7 @@ export default function LessonPlanViewer() {
                       ) : lesson.file_path ? (
                         <div className="h-32 mb-4 rounded-lg overflow-hidden border relative group bg-gray-100">
                           <img 
-                            src={`http://localhost:5000/api${lesson.file_path.split(',')[0].trim()}`} 
+                            src={`https://cfac.in/api${lesson.file_path.split(',')[0].trim()}`} 
                             alt="Preview" 
                             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" 
                             loading="lazy"
@@ -460,7 +460,7 @@ export default function LessonPlanViewer() {
                         {modalImages.map((img, idx) => (
                           <div key={idx} className="relative h-64 min-w-[80%] md:min-w-[60%] rounded-xl shadow-sm border border-gray-200 bg-gray-50 snap-center overflow-hidden flex-shrink-0">
                             <img 
-                              src={`http://localhost:5000/api${img}`} 
+                              src={`https://cfac.in/api${img}`} 
                               alt={`Lesson Content ${idx + 1}`} 
                               className="w-full h-full object-contain" 
                               loading="lazy"

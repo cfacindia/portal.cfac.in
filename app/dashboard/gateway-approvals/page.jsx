@@ -13,7 +13,7 @@ export default function GatewayManagement() {
     const fetchSchools = async () => {
         setLoading(true);
         try {
-            const res = await fetch('http://localhost:5000/api/schools');
+            const res = await fetch('https://cfac.in/api/schools');
             const data = await res.json();
             
             // Process the raw features_config string into objects for easier filtering
@@ -42,7 +42,7 @@ export default function GatewayManagement() {
         };
 
         try {
-            await fetch(`http://localhost:5000/api/schools/${school.id}`, {
+            await fetch(`https://cfac.in/api/schools/${school.id}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ ...school, features_config: JSON.stringify(updatedFeatures) })
@@ -60,7 +60,7 @@ export default function GatewayManagement() {
         
         setProcessingId(school.id);
         try {
-            await fetch(`http://localhost:5000/api/schools/${school.id}`, {
+            await fetch(`https://cfac.in/api/schools/${school.id}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ ...school, razorpay_key: null }) // Clears the key

@@ -27,8 +27,8 @@ export default function LessonPlanViewer() {
   const fetchAllData = async () => {
     try {
       const [lessonsRes, streamsRes] = await Promise.all([
-        fetch('http://localhost:5000/api/lesson-plans'),
-        fetch('http://localhost:5000/api/streams')
+        fetch('https://cfac.in/api/lesson-plans'),
+        fetch('https://cfac.in/api/streams')
       ]);
       
       if (lessonsRes.ok) setLessons(await lessonsRes.json());
@@ -83,7 +83,7 @@ export default function LessonPlanViewer() {
     if (editFile) submitData.append('lesson_file', editFile);
 
     try {
-      const res = await fetch(`http://localhost:5000/api/lesson-plans/${editData.id}`, {
+      const res = await fetch(`https://cfac.in/api/lesson-plans/${editData.id}`, {
         method: 'PUT',
         body: submitData
       });
@@ -161,7 +161,7 @@ export default function LessonPlanViewer() {
                       <h3 className={`text-lg font-bold mb-3 ${isLocked ? 'text-gray-500' : 'text-gray-900'}`}>{lesson.topic}</h3>
                       {!isLocked && lesson.file_path && !lesson.video_link && (
                         <div className="h-32 mb-4 rounded-lg overflow-hidden border">
-                          <img src={`http://localhost:5000/api${lesson.file_path}`} alt="Preview" className="w-full h-full object-cover" />
+                          <img src={`https://cfac.in/api${lesson.file_path}`} alt="Preview" className="w-full h-full object-cover" />
                         </div>
                       )}
                       <div className="mt-auto pt-4">
@@ -250,7 +250,7 @@ export default function LessonPlanViewer() {
                       {activeModal.video_link ? (
                         <iframe src={getEmbedUrl(activeModal.video_link)} className="w-full h-full" allowFullScreen></iframe>
                       ) : (
-                        <img src={`http://localhost:5000/api${activeModal.file_path}`} className="w-full h-full object-contain" alt="Lesson" />
+                        <img src={`https://cfac.in/api${activeModal.file_path}`} className="w-full h-full object-contain" alt="Lesson" />
                       )}
                     </div>
                   )}

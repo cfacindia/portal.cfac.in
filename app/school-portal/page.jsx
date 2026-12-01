@@ -36,7 +36,7 @@ export default function SchoolOverview() {
         const sessionToFetch = targetSession || selectedSession || localStorage.getItem('cfac_selected_session') || '2026';
         try {
             // Hit the efficient stats endpoint scoped to session
-            const res = await fetch(`http://localhost:5000/api/school/${schoolCode}/stats?session=${encodeURIComponent(sessionToFetch)}&t=${Date.now()}`);
+            const res = await fetch(`https://cfac.in/api/school/${schoolCode}/stats?session=${encodeURIComponent(sessionToFetch)}&t=${Date.now()}`);
             if (res.ok) {
                 const data = await res.json();
                 setStats({
@@ -69,7 +69,7 @@ export default function SchoolOverview() {
                 <div className="relative z-10 flex items-center gap-6 w-full md:w-auto">
                     <div className="w-20 h-20 bg-slate-50 border-2 border-slate-100 rounded-full flex items-center justify-center p-2 shadow-inner shrink-0 overflow-hidden hidden md:flex">
                         {school.logo_url ? (
-                            <img src={`http://localhost:5000/api${school.logo_url}`} className="w-full h-full object-contain" />
+                            <img src={`https://cfac.in/api${school.logo_url}`} className="w-full h-full object-contain" />
                         ) : (
                             <span className="text-3xl">🏫</span>
                         )}

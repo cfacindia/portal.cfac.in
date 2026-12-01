@@ -48,7 +48,7 @@ export default function SchoolEventsManager() {
         setLoading(true);
         try {
             // CACHE BUSTER
-            const res = await fetch(`http://localhost:5000/api/events?t=${new Date().getTime()}`, {
+            const res = await fetch(`https://cfac.in/api/events?t=${new Date().getTime()}`, {
                 headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
             });
             
@@ -101,7 +101,7 @@ export default function SchoolEventsManager() {
         if (selectedFile) data.append('lesson_file', selectedFile);
 
         try {
-            const res = await fetch('http://localhost:5000/api/events', {
+            const res = await fetch('https://cfac.in/api/events', {
                 method: 'POST',
                 body: data
             });
@@ -127,7 +127,7 @@ export default function SchoolEventsManager() {
     const updateStatus = async (id, currentStatus) => {
         const newStatus = currentStatus === 'Active' ? 'Completed' : 'Active';
         try {
-            await fetch(`http://localhost:5000/api/events/${id}/status`, { 
+            await fetch(`https://cfac.in/api/events/${id}/status`, { 
                 method: 'PUT', 
                 headers: { 'Content-Type': 'application/json' }, 
                 body: JSON.stringify({ status: newStatus }) 
@@ -139,7 +139,7 @@ export default function SchoolEventsManager() {
     const deleteEvent = async (id) => {
         if(!window.confirm("Delete this event entirely? It will be removed from your students' portal.")) return;
         try {
-            await fetch(`http://localhost:5000/api/events/${id}`, { method: 'DELETE' });
+            await fetch(`https://cfac.in/api/events/${id}`, { method: 'DELETE' });
             fetchEvents(school);
         } catch(e) { alert("Failed to delete event."); }
     };
@@ -262,7 +262,7 @@ export default function SchoolEventsManager() {
                         const today = new Date(new Date().setHours(0,0,0,0));
                         const isAutoCompleted = new Date(event.end_date) < today;
                         const isTrulyCompleted = event.status === 'Completed' || isAutoCompleted;
-                        const imgUrl = event.image_url ? `http://localhost:5000/api${event.image_url}` : null;
+                        const imgUrl = event.image_url ? `https://cfac.in/api${event.image_url}` : null;
                         const sDate = new Date(event.start_date);
 
                         return (

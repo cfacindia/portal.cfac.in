@@ -18,7 +18,7 @@ export default function GradingMaster() {
   const fetchRules = async () => {
       setLoading(true);
       try {
-          const res = await fetch('http://localhost:5000/api/grading-rules');
+          const res = await fetch('https://cfac.in/api/grading-rules');
           if (res.ok) setRules(await res.json());
       } catch (err) { console.error(err); } finally { setLoading(false); }
   };
@@ -28,7 +28,7 @@ export default function GradingMaster() {
       setSaving(true);
 
       try {
-          const res = await fetch('http://localhost:5000/api/grading-rules', {
+          const res = await fetch('https://cfac.in/api/grading-rules', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(formData)
@@ -43,7 +43,7 @@ export default function GradingMaster() {
   const deleteRule = async (id) => {
       if(!confirm("Remove this grading rule? The system will no longer assign this grade automatically.")) return;
       try {
-          await fetch(`http://localhost:5000/api/grading-rules/${id}`, { method: 'DELETE' });
+          await fetch(`https://cfac.in/api/grading-rules/${id}`, { method: 'DELETE' });
           fetchRules();
       } catch (err) { console.error(err); }
   };

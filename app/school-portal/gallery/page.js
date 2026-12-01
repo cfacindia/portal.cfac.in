@@ -32,7 +32,7 @@ export default function SchoolGalleryAdmin() {
 
     const fetchGallery = async (code) => {
         try {
-            const res = await fetch(`http://localhost:5000/api/gallery/${code}`);
+            const res = await fetch(`https://cfac.in/api/gallery/${code}`);
             if (res.ok) setArtworks(await res.json());
         } catch (e) {} finally { setLoading(false); }
     };
@@ -40,7 +40,7 @@ export default function SchoolGalleryAdmin() {
     const saveCustomCategory = async () => {
         if (!customConfig.name) return alert("Please enter a category name.");
         try {
-            const res = await fetch(`http://localhost:5000/api/school/${school.code}/gallery-config`, {
+            const res = await fetch(`https://cfac.in/api/school/${school.code}/gallery-config`, {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(customConfig)
             });
             if (res.ok) {
@@ -118,7 +118,7 @@ export default function SchoolGalleryAdmin() {
             };
 
             // 🚀 FIX: Hardcoded the absolute URL to replace API_BASE
-            const res = await fetch('http://localhost:5000/api/gallery/json', { 
+            const res = await fetch('https://cfac.in/api/gallery/json', { 
                 method: 'POST', 
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload) 
@@ -144,7 +144,7 @@ export default function SchoolGalleryAdmin() {
     const handleDelete = async (id) => {
         if (!window.confirm("Remove this artwork from the gallery?")) return;
         try {
-            const res = await fetch(`http://localhost:5000/api/gallery/${id}`, { method: 'DELETE' });
+            const res = await fetch(`https://cfac.in/api/gallery/${id}`, { method: 'DELETE' });
             if (res.ok) fetchGallery(school.code);
         } catch (e) { alert("Failed to delete."); }
     };
@@ -232,7 +232,7 @@ export default function SchoolGalleryAdmin() {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             {artworks.map(art => (
                                 <div key={art.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden p-3 flex gap-4 items-center">
-                                    <div className="w-20 h-20 shrink-0 bg-slate-100 rounded-xl overflow-hidden border border-slate-200"><img src={`http://localhost:5000/api${art.image_url}`} className="w-full h-full object-cover" /></div>
+                                    <div className="w-20 h-20 shrink-0 bg-slate-100 rounded-xl overflow-hidden border border-slate-200"><img src={`https://cfac.in/api${art.image_url}`} className="w-full h-full object-cover" /></div>
                                     <div className="flex-1 min-w-0">
                                         <p className="text-[9px] font-black text-blue-600 uppercase tracking-widest">{art.category}</p>
                                         <h4 className="font-bold text-sm text-slate-900 truncate">{art.title}</h4>

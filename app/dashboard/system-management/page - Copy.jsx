@@ -40,8 +40,8 @@ export default function SystemManagement() {
         setLoading(true);
         try {
             const [adminRes, logRes] = await Promise.all([
-                fetch('http://localhost:5000/api/admins'),
-                fetch('http://localhost:5000/api/admin-logs')
+                fetch('https://cfac.in/api/admins'),
+                fetch('https://cfac.in/api/admin-logs')
             ]);
             if (adminRes.ok) setAdmins(await adminRes.json());
             if (logRes.ok) setLogs(await logRes.json());
@@ -55,7 +55,7 @@ export default function SystemManagement() {
     const recordAction = async (actionType, details) => {
         if (!user) return;
         try {
-            await fetch('http://localhost:5000/api/admin-logs', {
+            await fetch('https://cfac.in/api/admin-logs', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -72,7 +72,7 @@ export default function SystemManagement() {
     const handleAddAdmin = async (e) => {
         e.preventDefault();
         try {
-            const res = await fetch('http://localhost:5000/api/admins', {
+            const res = await fetch('https://cfac.in/api/admins', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(newAdmin)
@@ -92,7 +92,7 @@ export default function SystemManagement() {
     const handleDeleteAdmin = async (id, name) => {
         if (!confirm(`Are you sure you want to revoke system access for ${name}?`)) return;
         try {
-            const res = await fetch(`http://localhost:5000/api/admins/${id}`, { method: 'DELETE' });
+            const res = await fetch(`https://cfac.in/api/admins/${id}`, { method: 'DELETE' });
             if (res.ok) {
                 recordAction("System Security", `Revoked access for administrator: ${name}`);
                 fetchData();

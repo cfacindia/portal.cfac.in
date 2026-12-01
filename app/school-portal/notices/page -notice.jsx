@@ -45,7 +45,7 @@ export default function SchoolNoticeBoard() {
     const fetchNotices = async (currentSchool) => {
         try {
             // CACHE BUSTER: Forces the browser to grab the freshest data from the DB so new notices never "vanish"
-            const res = await fetch(`http://localhost:5000/api/notices?t=${new Date().getTime()}`, {
+            const res = await fetch(`https://cfac.in/api/notices?t=${new Date().getTime()}`, {
                 headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
             });
             
@@ -97,7 +97,7 @@ export default function SchoolNoticeBoard() {
         };
 
         try {
-            const res = await fetch('http://localhost:5000/api/notices', {
+            const res = await fetch('https://cfac.in/api/notices', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -122,7 +122,7 @@ export default function SchoolNoticeBoard() {
         if (!window.confirm("Are you sure you want to delete this notice permanently? It will be removed from your students' portals.")) return;
         
         try {
-            const res = await fetch(`http://localhost:5000/api/notices/${id}`, { method: 'DELETE' });
+            const res = await fetch(`https://cfac.in/api/notices/${id}`, { method: 'DELETE' });
             if (res.ok) fetchNotices(school);
         } catch (error) {
             alert("Network error.");

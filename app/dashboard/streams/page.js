@@ -18,7 +18,7 @@ export default function StreamsDashboard() {
 
   const fetchStreams = async () => {
     try {
-      const response = await fetch('http://localhost:5000/api/streams');
+      const response = await fetch('https://cfac.in/api/streams');
       if (response.ok) setStreams(await response.json());
     } catch (error) {
       console.error("API Error fetching streams:", error);
@@ -41,7 +41,7 @@ export default function StreamsDashboard() {
     e.preventDefault();
     const { admin_name, admin_email } = getAdminDetails();
 
-    const url = editId ? `http://localhost:5000/api/streams/${editId}` : 'http://localhost:5000/api/streams';
+    const url = editId ? `https://cfac.in/api/streams/${editId}` : 'https://cfac.in/api/streams';
     const method = editId ? 'PUT' : 'POST';
 
     try {
@@ -77,7 +77,7 @@ export default function StreamsDashboard() {
       if (!confirm(`Are you sure you want to permanently delete: ${name}?`)) return;
       const { admin_name, admin_email } = getAdminDetails();
       try {
-          const response = await fetch(`http://localhost:5000/api/streams/${id}?admin_name=${encodeURIComponent(admin_name)}&admin_email=${encodeURIComponent(admin_email)}`, {
+          const response = await fetch(`https://cfac.in/api/streams/${id}?admin_name=${encodeURIComponent(admin_name)}&admin_email=${encodeURIComponent(admin_email)}`, {
               method: 'DELETE'
           });
           if (response.ok) {

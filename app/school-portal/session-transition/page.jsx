@@ -1,12 +1,13 @@
 "use client";
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
     Calendar, CheckCircle2, Lock, Unlock, ArrowRight,
     Copy, PlusCircle, AlertTriangle, Search, CreditCard,
     RefreshCw, Layers, Users, Sparkles, X, FolderOpen
 } from 'lucide-react';
 
-const API_BASE = process.env.NEXT_PUBLIC_CFAC_API || 'http://localhost:5000/api';
+const API_BASE = process.env.NEXT_PUBLIC_CFAC_API || 'https://cfac.in/api';
 
 /**
  * Academic Session Transition & Arrears Desk
@@ -14,9 +15,12 @@ const API_BASE = process.env.NEXT_PUBLIC_CFAC_API || 'http://localhost:5000/api'
  * locking historical cycles, and inspecting live carried-forward student balances.
  */
 export default function SessionTransitionPage() {
+    const [mounted, setMounted] = useState(false);
     const [school, setSchool] = useState(null);
     const [overview, setOverview] = useState({ sessions: [], total_active_students: 0 });
     const [loading, setLoading] = useState(true);
+    const [isFeatureEnabled, setIsFeatureEnabled] = useState(false);
+    const [checkingFeature, setCheckingFeature] = useState(true);
 
     // Modal state for activating session
     const [showActivateModal, setShowActivateModal] = useState(false);
@@ -40,6 +44,7 @@ export default function SessionTransitionPage() {
     const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
     useEffect(() => {
+        setMounted(true);
         const stored = localStorage.getItem('cfac_school_admin');
         if (!stored) {
             window.location.href = '/school-portal/login';
@@ -47,6 +52,28 @@ export default function SessionTransitionPage() {
         }
         const parsed = JSON.parse(stored);
         setSchool(parsed);
+
+        // Verify live school features config
+        fetch(`${API_BASE}/schools/code/${parsed.code}`)
+            .then(res => res.json())
+            .then(liveSchool => {
+                let liveFeatures = liveSchool.features_config || {};
+                if (typeof liveFeatures === 'string') {
+                    try { liveFeatures = JSON.parse(liveFeatures); } catch (e) {}
+                }
+                const isEnabled = liveFeatures?.session_transition?.enabled === true;
+                setIsFeatureEnabled(isEnabled);
+                setCheckingFeature(false);
+            })
+            .catch(() => {
+                let storedFeatures = parsed.features_config || {};
+                if (typeof storedFeatures === 'string') {
+                    try { storedFeatures = JSON.parse(storedFeatures); } catch (e) {}
+                }
+                setIsFeatureEnabled(storedFeatures?.session_transition?.enabled === true);
+                setCheckingFeature(false);
+            });
+
         loadSessionOverview(parsed.code);
 
         const handleEsc = (e) => {
@@ -58,6 +85,17 @@ export default function SessionTransitionPage() {
         document.addEventListener('keydown', handleEsc);
         return () => document.removeEventListener('keydown', handleEsc);
     }, []);
+
+    useEffect(() => {
+        if (showActivateModal || showPayModal) {
+            document.body.style.overflow = 'hidden';
+        } else {
+            document.body.style.overflow = '';
+        }
+        return () => {
+            document.body.style.overflow = '';
+        };
+    }, [showActivateModal, showPayModal]);
 
     const loadSessionOverview = async (schoolCode) => {
         setLoading(true);
@@ -186,6 +224,57 @@ export default function SessionTransitionPage() {
         setShowPayModal(true);
     };
 
+    const handleToggleBulkArrearsLateFee = async (sessionName, freeze) => {
+        const confirmAction = window.confirm(`Are you sure you want to ${freeze ? "FREEZE and STOP" : "RESUME and COUNT"} recurring late fee penalties on Session ${sessionName} arrears for ALL students of your school?`);
+        if (!confirmAction) return;
+
+        try {
+            const res = await fetch(`${API_BASE}/school-sessions/toggle-arrears-late-fee`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    school_code: school.code,
+                    session_name: sessionName,
+                    freeze
+                })
+            });
+            const d = await res.json();
+            if (res.ok) {
+                alert(d.message);
+                loadSessionOverview(school.code);
+            } else {
+                alert(d.error || "Failed to update bulk late fee policy");
+            }
+        } catch (e) {
+            alert("Network error updating late fee policy.");
+        }
+    };
+
+    const handleToggleStudentArrearsLateFee = async (registrationNo, freeze) => {
+        try {
+            const res = await fetch(`${API_BASE}/school-sessions/toggle-arrears-late-fee`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    school_code: school.code,
+                    session_name: '2026',
+                    freeze,
+                    registration_no: registrationNo
+                })
+            });
+            const d = await res.json();
+            if (res.ok) {
+                alert(d.message);
+                const refreshRes = await fetch(`${API_BASE}/school-sessions/arrears-breakdown/${encodeURIComponent(registrationNo)}?target_session=2027`);
+                if (refreshRes.ok) setArrearsData(await refreshRes.json());
+            } else {
+                alert(d.error || "Failed to update student late fee policy");
+            }
+        } catch (e) {
+            alert("Network error updating late fee policy.");
+        }
+    };
+
     const handlePayArrears = async (e) => {
         e.preventDefault();
         if (!selectedArrearInvoice || !arrearsData) return;
@@ -200,7 +289,9 @@ export default function SessionTransitionPage() {
                     invoice_id: selectedArrearInvoice.id,
                     amount_paying: payForm.amount_paying,
                     payment_method: payForm.payment_method,
-                    notes: payForm.notes
+                    transaction_ref: payForm.notes ? `ARR-PAY-${Date.now()}` : undefined,
+                    notes: payForm.notes,
+                    target_session: '2027'
                 })
             });
             const data = await res.json();
@@ -228,6 +319,34 @@ export default function SessionTransitionPage() {
     };
 
     const upcoming2027 = overview.sessions.find((s) => s.session_name === '2027');
+
+    if (checkingFeature) {
+        return (
+            <div className="min-h-[50vh] flex items-center justify-center">
+                <div className="w-7 h-7 border-2 border-slate-200 border-t-indigo-600 rounded-full animate-spin" />
+            </div>
+        );
+    }
+
+    if (!isFeatureEnabled) {
+        return (
+            <div className="max-w-xl mx-auto py-16 px-6 text-center bg-white rounded-3xl border border-slate-200/90 shadow-sm mt-8 animate-in fade-in duration-200">
+                <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-4 border border-amber-200/80 shadow-2xs">
+                    <Lock className="w-8 h-8" />
+                </div>
+                <h2 className="text-xl font-extrabold text-slate-900 mb-2">Module Disabled by Super Admin</h2>
+                <p className="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-md mx-auto mb-6">
+                    Next Academic Session Setup is currently turned off for your school. Please ask your Super Administrator to turn on this toggle in <b>School Features</b>.
+                </p>
+                <a
+                    href="/school-portal"
+                    className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all shadow-xs"
+                >
+                    Return to Dashboard
+                </a>
+            </div>
+        );
+    }
 
     return (
         <div className="w-full p-0 m-0 space-y-4 sm:space-y-5 animate-in fade-in duration-150">
@@ -452,6 +571,39 @@ export default function SessionTransitionPage() {
                                         </div>
                                     </div>
 
+                                    {/* Bulk Arrears Late Fee Strip */}
+                                        {(isLocked || isCurrent2026) && (
+                                            <div className="mt-3 p-3 bg-amber-50/70 rounded-xl border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                                                <div className="min-w-0">
+                                                    <span className="text-[10px] uppercase font-bold tracking-wider text-amber-800 block">
+                                                        Arrears Late Fee Policy (All Students)
+                                                    </span>
+                                                    <p className="text-xs text-amber-950 mt-0.5">
+                                                        {sess.freeze_arrears_late_fees ? (
+                                                            <span className="font-extrabold text-red-700 flex items-center gap-1">
+                                                                🛑 Late Fees Stopped: Daily sweeper skips arrears for all students of this school.
+                                                            </span>
+                                                        ) : (
+                                                            <span className="font-extrabold text-emerald-800 flex items-center gap-1">
+                                                                ⏱️ Late Fees Active: Daily sweeper accrues penalties on unpaid past dues per schedule.
+                                                            </span>
+                                                        )}
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleToggleBulkArrearsLateFee(sess.session_name, !sess.freeze_arrears_late_fees)}
+                                                    className={`w-full sm:w-auto px-3.5 py-1.5 rounded-xl text-xs font-bold border shadow-xs transition-all active:scale-95 shrink-0 ${
+                                                        sess.freeze_arrears_late_fees
+                                                            ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600"
+                                                            : "bg-red-600 hover:bg-red-700 text-white border-red-600"
+                                                    }`}
+                                                >
+                                                    {sess.freeze_arrears_late_fees ? "Resume Late Fees on Arrears" : "Stop / Freeze Late Fees on Arrears"}
+                                                </button>
+                                            </div>
+                                        )}
+
                                     {/* Action Bar */}
                                     <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                         {isLocked ? (
@@ -622,13 +774,26 @@ export default function SessionTransitionPage() {
                                                             of ₹{Number(inv.amount).toLocaleString('en-IN')}
                                                         </span>
                                                     </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openPayModal(inv)}
-                                                        className="px-3 py-1.5 rounded-lg font-bold text-[11px] bg-amber-600 hover:bg-amber-700 text-white transition-all shadow-xs"
-                                                    >
-                                                        Pay
-                                                    </button>
+                                                    <div className="flex items-center gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleToggleStudentArrearsLateFee(arrearsData.student.registration_no, inv.freeze_late_fee !== 1)}
+                                                            className={`px-2 py-1 rounded text-[10px] font-bold border transition-all ${
+                                                                inv.freeze_late_fee === 1
+                                                                    ? "bg-slate-100 text-slate-700 border-slate-300"
+                                                                    : "bg-red-50 text-red-700 border-red-200 hover:bg-red-100"
+                                                            }`}
+                                                        >
+                                                            {inv.freeze_late_fee === 1 ? "🛑 Fine Frozen" : "⏱️ Fine Active"}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openPayModal(inv)}
+                                                            className="px-3 py-1.5 rounded-lg font-bold text-[11px] bg-amber-600 hover:bg-amber-700 text-white transition-all shadow-xs"
+                                                        >
+                                                            Pay
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             </div>
                                         ))}
@@ -685,39 +850,44 @@ export default function SessionTransitionPage() {
                 )}
             </div>
 
-            {/* 5. MODAL: ACTIVATE UPCOMING SESSION */}
-            {showActivateModal && targetSessionObj && (
+            {/* 5. MODAL: ACTIVATE UPCOMING SESSION (REGISTRY PATTERN) */}
+            {mounted && typeof document !== 'undefined' && showActivateModal && targetSessionObj && createPortal(
                 <div
-                    className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs animate-in fade-in duration-150"
+                    className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-3 sm:p-4 transition-all duration-300"
                     onClick={() => setShowActivateModal(false)}
                 >
                     <div
-                        className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200/80 space-y-5"
+                        className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden transform scale-95 sm:scale-100 transition-transform duration-300 ease-out animate-fade-in flex flex-col max-h-[90vh] sm:max-h-[85vh]"
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="flex items-start justify-between gap-3">
-                            <div className="space-y-1">
-                                <div className="flex items-center gap-1.5 text-[11px] font-bold text-blue-600 uppercase tracking-wider">
-                                    <Sparkles className="w-3.5 h-3.5" />
-                                    <span>Session Activation Wizard</span>
+                        {/* Header */}
+                        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-indigo-100 px-5 sm:px-6 py-4 sm:py-5 flex justify-between items-center shrink-0">
+                            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-white rounded-full shadow-sm flex items-center justify-center text-blue-600 shrink-0 border border-blue-100">
+                                    <Sparkles className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" />
                                 </div>
-                                <h3 className="text-lg font-extrabold text-slate-900 leading-snug">
-                                    Activate Session {targetSessionObj.session_name} for Your School
-                                </h3>
-                                <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                                    Choose how you want to configure your school&apos;s Fee Master for Session {targetSessionObj.session_name}.
-                                </p>
+                                <div className="min-w-0">
+                                    <p className="text-[10px] font-black text-blue-500 uppercase tracking-widest truncate">Academic Session Wizard</p>
+                                    <h3 className="text-base sm:text-lg font-black text-slate-800 leading-tight truncate">
+                                        Activate Session {targetSessionObj.session_name}
+                                    </h3>
+                                </div>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setShowActivateModal(false)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors shrink-0"
+                                className="w-8 h-8 bg-white hover:bg-slate-100 text-slate-400 hover:text-slate-800 rounded-full font-bold transition-all duration-300 hover:scale-110 active:scale-95 flex items-center justify-center text-base shrink-0 shadow-xs border border-slate-200/60 ml-2"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
 
-                        <form onSubmit={handleActivateSession} className="space-y-4">
+                        {/* Scrollable Body */}
+                        <div className="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1 custom-scrollbar">
+                            <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                                Choose how you want to configure your school&apos;s Fee Master for Session <b>{targetSessionObj.session_name}</b>.
+                            </p>
+
                             <div>
                                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2">
                                     Fee Master Configuration Strategy
@@ -726,9 +896,9 @@ export default function SessionTransitionPage() {
                                     <button
                                         type="button"
                                         onClick={() => setActivateForm({ ...activateForm, fee_choice: 'copy' })}
-                                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                                        className={`p-3.5 rounded-2xl border text-left transition-all ${
                                             activateForm.fee_choice === 'copy'
-                                                ? 'bg-blue-50/80 border-blue-500 text-blue-900 ring-2 ring-blue-100 shadow-xs'
+                                                ? 'bg-blue-50/80 border-blue-500 text-blue-900 ring-2 ring-blue-100 shadow-sm'
                                                 : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                                         }`}
                                     >
@@ -744,9 +914,9 @@ export default function SessionTransitionPage() {
                                     <button
                                         type="button"
                                         onClick={() => setActivateForm({ ...activateForm, fee_choice: 'custom' })}
-                                        className={`p-3.5 rounded-xl border text-left transition-all ${
+                                        className={`p-3.5 rounded-2xl border text-left transition-all ${
                                             activateForm.fee_choice === 'custom'
-                                                ? 'bg-blue-50/80 border-blue-500 text-blue-900 ring-2 ring-blue-100 shadow-xs'
+                                                ? 'bg-blue-50/80 border-blue-500 text-blue-900 ring-2 ring-blue-100 shadow-sm'
                                                 : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                                         }`}
                                     >
@@ -761,7 +931,7 @@ export default function SessionTransitionPage() {
                                 </div>
                             </div>
 
-                            <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900 flex items-start gap-2.5">
+                            <div className="p-3.5 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs text-emerald-900 flex items-start gap-2.5">
                                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                                 <div>
                                     <p className="font-bold text-emerald-950">Clean &amp; Safe Setup</p>
@@ -770,140 +940,150 @@ export default function SessionTransitionPage() {
                                     </p>
                                 </div>
                             </div>
+                        </div>
 
-                            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowActivateModal(false)}
-                                    className="px-4 py-2.5 rounded-xl font-semibold text-slate-600 hover:bg-slate-100 text-xs transition-colors"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={isActivating}
-                                    className="px-5 py-2.5 rounded-xl font-bold bg-blue-600 hover:bg-blue-700 text-white text-xs shadow-xs transition-colors disabled:opacity-50"
-                                >
-                                    {isActivating ? 'Activating & Copying...' : `Confirm & Activate ${targetSessionObj.session_name}`}
-                                </button>
-                            </div>
-                        </form>
+                        {/* Footer */}
+                        <div className="p-4 sm:p-5 border-t border-slate-100 bg-slate-50/60 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setShowActivateModal(false)}
+                                className="px-4 py-2.5 rounded-xl font-bold text-slate-600 hover:bg-slate-200/60 text-xs transition-colors text-center"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isActivating}
+                                onClick={handleActivateSession}
+                                className="px-5 py-2.5 rounded-xl font-bold bg-blue-600 hover:bg-blue-700 text-white text-xs shadow-md shadow-blue-500/20 transition-all disabled:opacity-50 text-center"
+                            >
+                                {isActivating ? 'Activating & Copying...' : `Confirm & Activate ${targetSessionObj.session_name}`}
+                            </button>
+                        </div>
                     </div>
                 </div>
-            )}
+            , document.body)}
 
-            {/* 6. MODAL: PAY ARREARS */}
-            {showPayModal && selectedArrearInvoice && (
+            {/* 6. MODAL: PAY ARREARS (REGISTRY PATTERN) */}
+            {mounted && typeof document !== 'undefined' && showPayModal && selectedArrearInvoice && createPortal(
                 <div
-                    className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs animate-in fade-in duration-150"
+                    className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-3 sm:p-4 transition-all duration-300"
                     onClick={() => setShowPayModal(false)}
                 >
                     <div
-                        className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200/80 space-y-4"
+                        className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden transform scale-95 sm:scale-100 transition-transform duration-300 ease-out animate-fade-in flex flex-col max-h-[90vh] sm:max-h-[85vh]"
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="flex items-start justify-between gap-3">
-                            <div className="space-y-0.5 min-w-0">
-                                <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-600 uppercase tracking-wider">
-                                    <CreditCard className="w-3.5 h-3.5" />
-                                    <span>Arrears Payment Collection</span>
+                        {/* Header */}
+                        <div className="bg-gradient-to-r from-amber-50 to-orange-50 border-b border-amber-100 px-5 sm:px-6 py-4 sm:py-5 flex justify-between items-center shrink-0">
+                            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-white rounded-full shadow-sm flex items-center justify-center text-amber-600 shrink-0 border border-amber-100">
+                                    <CreditCard className="w-5 h-5 sm:w-6 sm:h-6 text-amber-600" />
                                 </div>
-                                <h3 className="text-lg font-extrabold text-slate-900">
-                                    Collect Arrears Payment
-                                </h3>
-                                <p className="text-xs text-slate-500 font-medium truncate">
-                                    Invoice: <strong className="text-slate-800 font-mono">{selectedArrearInvoice.invoice_no}</strong> ({selectedArrearInvoice.fee_category})
-                                </p>
+                                <div className="min-w-0">
+                                    <p className="text-[10px] font-black text-amber-500 uppercase tracking-widest truncate">Arrears Recovery</p>
+                                    <h3 className="text-base sm:text-lg font-black text-slate-800 leading-tight truncate">
+                                        Collect Payment
+                                    </h3>
+                                </div>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setShowPayModal(false)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors shrink-0"
+                                className="w-8 h-8 bg-white hover:bg-slate-100 text-slate-400 hover:text-slate-800 rounded-full font-bold transition-all duration-300 hover:scale-110 active:scale-95 flex items-center justify-center text-base shrink-0 shadow-xs border border-slate-200/60 ml-2"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
 
-                        <div className="p-3.5 bg-amber-50/70 rounded-xl text-xs space-y-1.5 text-amber-900 border border-amber-200 tabular-nums">
-                            <div className="flex justify-between">
-                                <span>Original Amount:</span>
-                                <strong className="font-bold">₹{Number(selectedArrearInvoice.amount).toLocaleString('en-IN')}</strong>
+                        {/* Scrollable Body */}
+                        <div className="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1 custom-scrollbar">
+                            <div className="p-2.5 bg-blue-50/80 rounded-2xl border border-blue-200 text-blue-900 text-[11px] font-medium leading-relaxed">
+                                ℹ️ <b>Accounting Rule:</b> As historical sessions are locked, this payment entry is accounted under <b>Session 2027</b> fee revenue and settles the student&apos;s past arrears.
                             </div>
-                            <div className="flex justify-between">
-                                <span>Previously Paid:</span>
-                                <strong className="font-bold">₹{Number(selectedArrearInvoice.paid_amount || 0).toLocaleString('en-IN')}</strong>
+                            <div className="p-3.5 bg-amber-50/70 rounded-2xl text-xs space-y-1.5 text-amber-900 border border-amber-200 tabular-nums">
+                                <div className="flex justify-between">
+                                    <span>Original Amount:</span>
+                                    <strong className="font-bold">₹{Number(selectedArrearInvoice.amount).toLocaleString('en-IN')}</strong>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span>Previously Paid:</span>
+                                    <strong className="font-bold">₹{Number(selectedArrearInvoice.paid_amount || 0).toLocaleString('en-IN')}</strong>
+                                </div>
+                                <div className="flex justify-between pt-1.5 border-t border-amber-200 text-amber-950 font-extrabold">
+                                    <span>Balance Due:</span>
+                                    <span>₹{Number(selectedArrearInvoice.balance).toLocaleString('en-IN')}</span>
+                                </div>
                             </div>
-                            <div className="flex justify-between pt-1.5 border-t border-amber-200 text-amber-950 font-extrabold">
-                                <span>Balance Due:</span>
-                                <span>₹{Number(selectedArrearInvoice.balance).toLocaleString('en-IN')}</span>
-                            </div>
+
+                            <form onSubmit={handlePayArrears} id="arrears-pay-form" className="space-y-3.5">
+                                <div>
+                                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                                        Amount Paying Now (₹) — Accepts Partial or Full
+                                    </label>
+                                    <input
+                                        type="number"
+                                        required
+                                        min="1"
+                                        max={selectedArrearInvoice.balance}
+                                        value={payForm.amount_paying}
+                                        onChange={(e) => setPayForm({ ...payForm, amount_paying: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs sm:text-sm outline-none focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-100 transition-all"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                                        Payment Method
+                                    </label>
+                                    <select
+                                        value={payForm.payment_method}
+                                        onChange={(e) => setPayForm({ ...payForm, payment_method: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs sm:text-sm outline-none focus:border-amber-500 focus:bg-white transition-all"
+                                    >
+                                        <option value="Cash">Cash at School Counter</option>
+                                        <option value="UPI">UPI / QR Code</option>
+                                        <option value="Bank Transfer">Bank Transfer / NEFT</option>
+                                        <option value="Cheque">Cheque</option>
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                                        Notes / Remarks
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={payForm.notes}
+                                        onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })}
+                                        placeholder="Optional receipt notes"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-xs sm:text-sm outline-none focus:border-amber-500 focus:bg-white transition-all"
+                                    />
+                                </div>
+                            </form>
                         </div>
 
-                        <form onSubmit={handlePayArrears} className="space-y-3.5">
-                            <div>
-                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                                    Amount Paying Now (₹) — Accepts Partial or Full
-                                </label>
-                                <input
-                                    type="number"
-                                    required
-                                    min="1"
-                                    max={selectedArrearInvoice.balance}
-                                    value={payForm.amount_paying}
-                                    onChange={(e) => setPayForm({ ...payForm, amount_paying: e.target.value })}
-                                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs sm:text-sm outline-none focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-100 transition-all"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                                    Payment Method
-                                </label>
-                                <select
-                                    value={payForm.payment_method}
-                                    onChange={(e) => setPayForm({ ...payForm, payment_method: e.target.value })}
-                                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs sm:text-sm outline-none focus:border-amber-500 focus:bg-white transition-all"
-                                >
-                                    <option value="Cash">Cash at School Counter</option>
-                                    <option value="UPI">UPI / QR Code</option>
-                                    <option value="Bank Transfer">Bank Transfer / NEFT</option>
-                                    <option value="Cheque">Cheque</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                                    Notes / Remarks
-                                </label>
-                                <input
-                                    type="text"
-                                    value={payForm.notes}
-                                    onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })}
-                                    placeholder="Optional receipt notes"
-                                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-xs sm:text-sm outline-none focus:border-amber-500 focus:bg-white transition-all"
-                                />
-                            </div>
-
-                            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPayModal(false)}
-                                    className="px-4 py-2.5 rounded-xl font-semibold text-slate-600 hover:bg-slate-100 text-xs transition-colors"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={isProcessingPayment}
-                                    className="px-5 py-2.5 rounded-xl font-bold bg-amber-600 hover:bg-amber-700 text-white text-xs shadow-xs transition-colors disabled:opacity-50"
-                                >
-                                    {isProcessingPayment ? 'Applying...' : 'Record Payment'}
-                                </button>
-                            </div>
-                        </form>
+                        {/* Footer */}
+                        <div className="p-4 sm:p-5 border-t border-slate-100 bg-slate-50/60 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setShowPayModal(false)}
+                                className="px-4 py-2.5 rounded-xl font-bold text-slate-600 hover:bg-slate-200/60 text-xs transition-colors text-center"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                form="arrears-pay-form"
+                                disabled={isProcessingPayment}
+                                className="px-5 py-2.5 rounded-xl font-bold bg-amber-600 hover:bg-amber-700 text-white text-xs shadow-md shadow-amber-500/20 transition-all disabled:opacity-50 text-center"
+                            >
+                                {isProcessingPayment ? 'Applying...' : 'Record Payment'}
+                            </button>
+                        </div>
                     </div>
                 </div>
-            )}
+            , document.body)}
         </div>
     );
 }

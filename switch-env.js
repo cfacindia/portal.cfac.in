@@ -42,7 +42,7 @@ if (mode === 'local') {
     console.log(`\n🔄 Switching Frontend to LOCAL TEST ENVIRONMENT (http://localhost:5000/api)...`);
 
     // 1. Update .env.local
-    let envContent = `NEXT_PUBLIC_CFAC_API=${LOCAL_URL}\nNEXT_PUBLIC_NOVAMSG_URL=https://localhost:3000\n`;
+    let envContent = `NEXT_PUBLIC_CFAC_API=${LOCAL_URL}\nNEXT_PUBLIC_NOVAMSG_URL=http://localhost:3000\n`;
     fs.writeFileSync(ENV_LOCAL_PATH, envContent, 'utf8');
     console.log(`✔ Updated .env.local -> ${LOCAL_URL}`);
 
@@ -76,7 +76,7 @@ if (mode === 'live') {
     console.log(`\n🔄 Reverting Frontend to PRODUCTION LIVE ENVIRONMENT (https://cfac.in/api)...`);
 
     // 1. Update .env.local
-    let envContent = `NEXT_PUBLIC_CFAC_API=${LIVE_URL}\nNEXT_PUBLIC_NOVAMSG_URL=https://localhost:3000\n`;
+    let envContent = `NEXT_PUBLIC_CFAC_API=${LIVE_URL}\nNEXT_PUBLIC_NOVAMSG_URL=https://novamsg.cfac.in\n`;
     fs.writeFileSync(ENV_LOCAL_PATH, envContent, 'utf8');
     console.log(`✔ Reverted .env.local -> ${LIVE_URL}`);
 

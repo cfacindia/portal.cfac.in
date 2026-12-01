@@ -37,7 +37,10 @@ export default function WhatsAppPortalGateway() {
                 
                 if (currentStatus === 'active') {
                     // DYNAMIC URL HANDLING: Local PC vs Live cPanel
-                    const novaBaseUrl = process.env.NEXT_PUBLIC_NOVAMSG_URL || 'http://localhost:3000';
+                    const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+                    const novaBaseUrl = isLocal
+                        ? (process.env.NEXT_PUBLIC_NOVAMSG_URL?.includes('localhost') ? process.env.NEXT_PUBLIC_NOVAMSG_URL : 'http://localhost:3000')
+                        : 'https://novamsg.cfac.in';
                     const tenantId = liveFeatures.whatsapp_config?.nova_tenant_id;
                     const finalSsoUrl = `${novaBaseUrl}/sso?tenant=${tenantId}`;
                     

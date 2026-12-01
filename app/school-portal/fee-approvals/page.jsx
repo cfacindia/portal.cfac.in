@@ -9,6 +9,7 @@ export default function SchoolFeeApprovals() {
   const [rejectingId, setRejectingId] = useState(null);
   const [filter, setFilter] = useState('Processing');
   const [selectedSession, setSelectedSession] = useState('2026');
+  const [isCurrentSessionLocked, setIsCurrentSessionLocked] = useState(false);
 
   useEffect(() => {
     const stored = localStorage.getItem('cfac_school_admin');
@@ -20,7 +21,19 @@ export default function SchoolFeeApprovals() {
     const savedSession = localStorage.getItem('cfac_selected_session') || '2026';
     setSelectedSession(savedSession);
     
-    fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
+    const checkLock = async (schCode, sess) => {
+        try {
+            const sRes = await fetch(`https://cfac.in/api/school-sessions/${schCode}`);
+            if (sRes.ok) {
+                const sData = await sRes.json();
+                const match = (sData.sessions || []).find(s => s.session_name === sess);
+                setIsCurrentSessionLocked(match ? (match.is_locked === true || match.is_locked === 1 || match.status === 'Archived') : false);
+            }
+        } catch(e) {}
+    };
+    checkLock(parsedSchool.code, savedSession);
+
+    fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
       .then(res => res.json())
       .then(data => {
           setSchool(data);
@@ -33,6 +46,11 @@ export default function SchoolFeeApprovals() {
     const handleSessionChange = (e) => {
         if (e.detail && e.detail.session) {
             setSelectedSession(e.detail.session);
+            if (typeof e.detail.isLocked !== 'undefined') {
+                setIsCurrentSessionLocked(e.detail.isLocked || e.detail.isArchived || false);
+            } else {
+                checkLock(parsedSchool.code, e.detail.session);
+            }
             fetchInvoices(parsedSchool, e.detail.session);
         }
     };
@@ -44,7 +62,7 @@ export default function SchoolFeeApprovals() {
     const sessionToFetch = targetSession || selectedSession || localStorage.getItem('cfac_selected_session') || '2026';
     setLoading(true);
     try {
-      const res = await fetch(`http://localhost:5000/api/invoices/school/${currentSchool.code}?session=${encodeURIComponent(sessionToFetch)}&t=${Date.now()}`);
+      const res = await fetch(`https://cfac.in/api/invoices/school/${currentSchool.code}?session=${encodeURIComponent(sessionToFetch)}&t=${Date.now()}`);
       if (res.ok) {
           const rawInvoices = await res.json();
           const cleanInvoices = rawInvoices.map(inv => ({
@@ -61,11 +79,15 @@ export default function SchoolFeeApprovals() {
   };
 
   const handleApprovePayment = async (invoiceId) => {
+      if (isCurrentSessionLocked) {
+          alert(`Session ${selectedSession} is locked. Approving payments is disabled.`);
+          return;
+      }
       if(!window.confirm("Are you sure you have verified this payment? This will instantly send an official PDF-ready receipt to the student.")) return;
       
       setApprovingId(invoiceId);
       try {
-          const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/approve`, { 
+          const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/approve`, { 
               method: 'PUT', 
               headers: { 'Content-Type': 'application/json' }, 
               body: JSON.stringify({ exact_time: new Date().toISOString(), actual_received: invoices.find(i => i.id === invoiceId)?.amount }) 
@@ -80,11 +102,15 @@ export default function SchoolFeeApprovals() {
   };
 
   const handleRejectPayment = async (invoiceId) => {
+      if (isCurrentSessionLocked) {
+          alert(`Session ${selectedSession} is locked. Rejecting payments is disabled.`);
+          return;
+      }
       if(!window.confirm("Are you sure you want to REJECT this payment? The fee will be sent back to the student's portal as 'Unpaid Dues'.")) return;
       
       setRejectingId(invoiceId);
       try {
-          const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/reject`, { method: 'PUT' });
+          const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/reject`, { method: 'PUT' });
           if (res.ok) fetchInvoices(school);
           else alert("Failed to reject payment. Please check server logs.");
       } catch (err) {
@@ -121,6 +147,18 @@ export default function SchoolFeeApprovals() {
             </button>
         </div>
       </div>
+
+      {isCurrentSessionLocked && (
+          <div className="p-4 sm:p-5 bg-amber-50 border-2 border-amber-300 rounded-2xl flex items-center justify-between gap-3 text-amber-900 shadow-sm animate-fade-in z-10 relative">
+              <span className="flex items-center gap-2.5 font-bold text-sm">
+                  <span className="text-xl">🔒</span>
+                  <span>Session {selectedSession} is locked. Approvals and rejections are disabled in read-only audit mode.</span>
+              </span>
+              <span className="text-[10px] uppercase tracking-wider bg-amber-200/70 text-amber-900 px-3 py-1 rounded-lg font-black shrink-0">
+                  Read-Only Audit
+              </span>
+          </div>
+      )}
 
       <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden relative z-10">
           {loading ? (
@@ -185,6 +223,11 @@ export default function SchoolFeeApprovals() {
                                   </td>
                                   <td className="p-5 text-right align-middle">
                                       {filter === 'Processing' ? (
+                                          isCurrentSessionLocked ? (
+                                              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold shadow-xs">
+                                                  <span>🔒</span> Locked (Audit Only)
+                                              </span>
+                                          ) : (
                                           <div className="flex items-center gap-2 justify-end">
                                               <button 
                                                   onClick={() => handleRejectPayment(invoice.id)}
@@ -206,6 +249,7 @@ export default function SchoolFeeApprovals() {
                                                   )}
                                               </button>
                                           </div>
+                                          )
                                       ) : filter === 'Paid' ? (
                                           <span className="text-emerald-700 font-black text-xs bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl flex items-center gap-1.5 w-max ml-auto shadow-sm uppercase tracking-widest">
                                               <span className="text-base">✓</span> Verified

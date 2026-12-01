@@ -100,7 +100,7 @@ export default function SchoolStudentRegistry() {
 
     const fetchMyStudents = async (code) => {
         try {
-            const res = await fetch('http://localhost:5000/api/students');
+            const res = await fetch('https://cfac.in/api/students');
             if (res.ok) {
                 const allStudents = await res.json();
                 const myStudents = allStudents.filter(s => s.school_code === code);
@@ -140,7 +140,7 @@ export default function SchoolStudentRegistry() {
     const handleDisable = async (id) => {
         if(window.confirm("Are you sure you want to suspend this student? They will be immediately locked out of their portal.")) {
             try {
-                const res = await fetch(`http://localhost:5000/api/students/${id}/disable`, { method: 'PUT' });
+                const res = await fetch(`https://cfac.in/api/students/${id}/disable`, { method: 'PUT' });
                 if(res.ok) { alert("Student ID Suspended Successfully."); fetchMyStudents(school.code); } 
                 else { alert("Failed to suspend student."); }
             } catch(e) { alert("Network error."); }
@@ -150,7 +150,7 @@ export default function SchoolStudentRegistry() {
     const handleEnable = async (id) => {
         if(window.confirm("Reactivate this student account and restore portal access?")) {
             try {
-                const res = await fetch(`http://localhost:5000/api/students/${id}/enable`, { method: 'PUT' });
+                const res = await fetch(`https://cfac.in/api/students/${id}/enable`, { method: 'PUT' });
                 if(res.ok) { alert("Student ID Reactivated Successfully."); fetchMyStudents(school.code); } 
                 else { alert("Failed to reactivate student."); }
             } catch(e) { alert("Network error."); }
@@ -160,7 +160,7 @@ export default function SchoolStudentRegistry() {
     const fetchTimeline = async (registration_no) => {
         setTimelineLoading(true);
         try {
-            const res = await fetch(`http://localhost:5000/api/timeline/${registration_no}`);
+            const res = await fetch(`https://cfac.in/api/timeline/${registration_no}`);
             if (res.ok) setTimeline(await res.json());
         } catch (e) { console.error(e); } finally { setTimelineLoading(false); }
     };
@@ -224,7 +224,7 @@ export default function SchoolStudentRegistry() {
             formData.append('photo', compressedFile);
 
             // 3. Upload to the exact same endpoint
-            const response = await fetch(`http://localhost:5000/api/students/${viewStudent.id}/photo`, {
+            const response = await fetch(`https://cfac.in/api/students/${viewStudent.id}/photo`, {
                 method: 'PUT',
                 body: formData
             });
@@ -266,7 +266,7 @@ export default function SchoolStudentRegistry() {
         if (newTimeline.attachment) formData.append('attachment', newTimeline.attachment);
 
         try {
-            const url = editTimelineId ? `http://localhost:5000/api/timeline/${editTimelineId}` : 'http://localhost:5000/api/timeline';
+            const url = editTimelineId ? `https://cfac.in/api/timeline/${editTimelineId}` : 'https://cfac.in/api/timeline';
             const method = editTimelineId ? 'PUT' : 'POST';
 
             const res = await fetch(url, { method, body: formData });
@@ -297,11 +297,11 @@ export default function SchoolStudentRegistry() {
         setManualFeeModal({ isOpen: true, student, availableFees: [], selectedFeeId: '', loading: true });
         try {
             // 1. Fetch ALL Fee Masters
-            const res = await fetch('http://localhost:5000/api/fee-structures');
+            const res = await fetch('https://cfac.in/api/fee-structures');
             const allFees = await res.json();
 
             // 2. Fetch the student's EXISTING invoices
-            const invRes = await fetch(`http://localhost:5000/api/invoices/${student.registration_no}`);
+            const invRes = await fetch(`https://cfac.in/api/invoices/${student.registration_no}`);
             const existingInvoices = await invRes.json();
             
             // Extract just the names of the fees they already have
@@ -325,7 +325,7 @@ export default function SchoolStudentRegistry() {
         e.preventDefault();
         setIsAssigningFee(true);
         try {
-            const res = await fetch('http://localhost:5000/api/invoices/manual-assign', {
+            const res = await fetch('https://cfac.in/api/invoices/manual-assign', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -352,7 +352,7 @@ export default function SchoolStudentRegistry() {
 
     const toggleTimelineVisibility = async (id, currentStatus) => {
         try {
-            const res = await fetch(`http://localhost:5000/api/timeline/${id}/visibility`, { 
+            const res = await fetch(`https://cfac.in/api/timeline/${id}/visibility`, { 
                 method: 'PUT', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ is_visible_to_student: !currentStatus })
             });
@@ -363,7 +363,7 @@ export default function SchoolStudentRegistry() {
     const deleteTimelineEntry = async (id) => {
         if (!window.confirm("Delete this timeline entry completely?")) return;
         try {
-            const res = await fetch(`http://localhost:5000/api/timeline/${id}`, { method: 'DELETE' });
+            const res = await fetch(`https://cfac.in/api/timeline/${id}`, { method: 'DELETE' });
             if (res.ok) {
                 if (editTimelineId === id) {
                     setEditTimelineId(null);
@@ -522,10 +522,10 @@ export default function SchoolStudentRegistry() {
         setInvoiceLoading(true);
         
         try {
-            const res = await fetch(`http://localhost:5000/api/invoices/${student.registration_no}`);
+            const res = await fetch(`https://cfac.in/api/invoices/${student.registration_no}`);
             if (res.ok) setStudentInvoices(await res.json());
 
-            const histRes = await fetch(`http://localhost:5000/api/wallet-history/${student.id}`);
+            const histRes = await fetch(`https://cfac.in/api/wallet-history/${student.id}`);
             if (histRes.ok) {
                 const histData = await histRes.json();
                 
@@ -593,7 +593,7 @@ export default function SchoolStudentRegistry() {
         }
 
         try {
-            const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/approve`, { 
+            const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/approve`, { 
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ exact_time: finalTimestamp, actual_received: actualReceived })
@@ -614,7 +614,7 @@ export default function SchoolStudentRegistry() {
         if (!confirmVoid) return;
 
         try {
-            const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/void`, { method: 'PUT' });
+            const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/void`, { method: 'PUT' });
             if (res.ok) {
                 alert("Payment successfully VOIDED and reverted to Pending.");
                 openCashModal(cashStudent); 
@@ -627,7 +627,7 @@ export default function SchoolStudentRegistry() {
     const handleEditSubmit = async (e) => {
         e.preventDefault();
         try {
-            const res = await fetch(`http://localhost:5000/api/students/${editStudent.id}`, {
+            const res = await fetch(`https://cfac.in/api/students/${editStudent.id}`, {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(editStudent)
             });
             if (res.ok) {
@@ -643,7 +643,7 @@ export default function SchoolStudentRegistry() {
         if (remarks === null) return; 
 
         try {
-            const res = await fetch(`http://localhost:5000/api/students/${studentId}/waive-pending`, {
+            const res = await fetch(`https://cfac.in/api/students/${studentId}/waive-pending`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ remarks })
@@ -660,7 +660,7 @@ export default function SchoolStudentRegistry() {
     const handleApplyConcession = async (e) => {
         e.preventDefault();
         try {
-            const res = await fetch(`http://localhost:5000/api/invoices/${concessionModal.invoice.id}/concession`, {
+            const res = await fetch(`https://cfac.in/api/invoices/${concessionModal.invoice.id}/concession`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ new_amount: concessionModal.new_amount, remarks: concessionModal.remarks })
@@ -675,7 +675,7 @@ export default function SchoolStudentRegistry() {
     const handleApplyLifetime = async (e) => {
         e.preventDefault();
         try {
-            const res = await fetch(`http://localhost:5000/api/students/${viewStudent.id}/concession-setup`, {
+            const res = await fetch(`https://cfac.in/api/students/${viewStudent.id}/concession-setup`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ concession_percent: lifetimeModal.percent, remarks: lifetimeModal.reason })
@@ -691,7 +691,7 @@ export default function SchoolStudentRegistry() {
     const handleManualReject = async (invId) => {
         if(!window.confirm("Reject this payment? It will be marked back as Pending for the student.")) return;
         try {
-            const res = await fetch(`http://localhost:5000/api/invoices/${invId}/reject`, { method: 'PUT' });
+            const res = await fetch(`https://cfac.in/api/invoices/${invId}/reject`, { method: 'PUT' });
             if(res.ok) openCashModal(cashStudent);
         } catch(e){}
     };
@@ -772,7 +772,7 @@ export default function SchoolStudentRegistry() {
                                         <td className="p-4">
                                             <div className="flex items-center gap-3">
                                                 <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden shrink-0 border border-slate-300 shadow-sm">
-                                                    {student.photo_url ? <img src={`http://localhost:5000/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 font-black text-xs">{student.name.charAt(0)}</span>}
+                                                    {student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 font-black text-xs">{student.name.charAt(0)}</span>}
                                                 </div>
                                                 <div>
                                                     <p className="font-black text-slate-900">{student.name}</p>
@@ -907,7 +907,7 @@ export default function SchoolStudentRegistry() {
                                     <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-white/20 border-2 border-white/50 overflow-hidden p-0.5 relative">
                                         {viewStudent.photo_url ? (
                                             <img 
-                                                src={`http://localhost:5000/api${viewStudent.photo_url}?t=${new Date().getTime()}`} 
+                                                src={`https://cfac.in/api${viewStudent.photo_url}?t=${new Date().getTime()}`} 
                                                 className="w-full h-full object-cover rounded-full" 
                                                 alt={viewStudent.name}
                                             />
@@ -1092,7 +1092,7 @@ export default function SchoolStudentRegistry() {
                                                             <p className="text-slate-700 text-xs sm:text-sm font-medium leading-relaxed bg-white p-3 rounded-xl border border-slate-100 whitespace-pre-wrap">{entry.message}</p>
                                                             {entry.attachment_url && (
                                                                 <div className="mt-3">
-                                                                    <a href={`http://localhost:5000/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-600 bg-blue-50 border border-blue-100 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-all duration-300 shadow-sm hover:shadow-md active:scale-95">
+                                                                    <a href={`https://cfac.in/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-600 bg-blue-50 border border-blue-100 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-all duration-300 shadow-sm hover:shadow-md active:scale-95">
                                                                         <FaPaperclip /> View Attachment
                                                                     </a>
                                                                 </div>

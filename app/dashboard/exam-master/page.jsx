@@ -22,7 +22,7 @@ export default function ExamMaster() {
   useEffect(() => {
       const fetchStreams = async () => {
           try {
-              const res = await fetch('http://localhost:5000/api/streams');
+              const res = await fetch('https://cfac.in/api/streams');
               if (res.ok) setStreamsDb(await res.json());
           } catch (err) { console.error("Failed to load streams"); }
       };
@@ -40,7 +40,7 @@ export default function ExamMaster() {
   const fetchMappedSubjects = async () => {
       setLoading(true);
       try {
-          const res = await fetch(`http://localhost:5000/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
+          const res = await fetch(`https://cfac.in/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
           if (res.ok) setSubjects(await res.json());
       } catch (err) { console.error(err); } finally { setLoading(false); }
   };
@@ -64,7 +64,7 @@ export default function ExamMaster() {
       };
 
       try {
-          const res = await fetch('http://localhost:5000/api/exam-subjects', {
+          const res = await fetch('https://cfac.in/api/exam-subjects', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload)
@@ -82,7 +82,7 @@ export default function ExamMaster() {
   const deleteSubject = async (id) => {
       if(!confirm("Remove this subject from the course? This will not delete existing student marks, but will remove it from future marksheets.")) return;
       try {
-          await fetch(`http://localhost:5000/api/exam-subjects/${id}`, { method: 'DELETE' });
+          await fetch(`https://cfac.in/api/exam-subjects/${id}`, { method: 'DELETE' });
           fetchMappedSubjects();
       } catch (err) { console.error(err); }
   };

@@ -77,11 +77,11 @@ export default function FeeDetailsPage() {
 
   const fetchData = async (studentData) => {
       try {
-          const invRes = await fetch(`http://localhost:5000/api/invoices/${studentData.registration_no}`);
+          const invRes = await fetch(`https://cfac.in/api/invoices/${studentData.registration_no}`);
           const invData = await invRes.json();
           setInvoices(invData);
 
-          const schRes = await fetch(`http://localhost:5000/api/schools/code/${studentData.school_code}`);
+          const schRes = await fetch(`https://cfac.in/api/schools/code/${studentData.school_code}`);
           const schData = await schRes.json();
           setSchool(schData);
 
@@ -95,7 +95,7 @@ export default function FeeDetailsPage() {
   const handleAutomatedPayment = async () => {
       setPaymentProcessing(true);
       try {
-          const orderRes = await fetch('http://localhost:5000/api/razorpay/create-order', {
+          const orderRes = await fetch('https://cfac.in/api/razorpay/create-order', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ invoice_id: selectedInvoice.id })
@@ -110,7 +110,7 @@ export default function FeeDetailsPage() {
           if (school?.logo_url) {
               absoluteLogoUrl = school.logo_url.startsWith('http') 
                   ? school.logo_url 
-                  : `http://localhost:5000/api${school.logo_url}`; 
+                  : `https://cfac.in/api${school.logo_url}`; 
                   // Note: If your images load from cfac.in/uploads instead of cfac.in/api/uploads, just remove the /api above.
           }
 
@@ -129,7 +129,7 @@ export default function FeeDetailsPage() {
               handler: async function (response) {
                   setPaymentProcessing(true);
                   try {
-                      const verifyRes = await fetch('http://localhost:5000/api/razorpay/verify-payment', {
+                      const verifyRes = await fetch('https://cfac.in/api/razorpay/verify-payment', {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({
@@ -190,7 +190,7 @@ export default function FeeDetailsPage() {
       if (school?.payment_mode === 'UPI') verificationClue = `Via Premium QR. Note: ${magicNote}`;
 
       try {
-          const res = await fetch(`http://localhost:5000/api/invoices/${selectedInvoice.id}/pay`, {
+          const res = await fetch(`https://cfac.in/api/invoices/${selectedInvoice.id}/pay`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ 

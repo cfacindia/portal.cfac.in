@@ -66,12 +66,12 @@ export default function SchoolRegistrationForm() {
             if (allFiles.length > 0) {
                 for (let file of allFiles) {
                     const fileData = new FormData(); fileData.append('photo', file); 
-                    const uploadRes = await fetch('http://localhost:5000/api/upload', { method: 'POST', body: fileData });
+                    const uploadRes = await fetch('https://cfac.in/api/upload', { method: 'POST', body: fileData });
                     if (uploadRes.ok) { const data = await uploadRes.json(); uploadedFileUrls.push(data.photo_url); }
                 }
             }
 
-            const response = await fetch('http://localhost:5000/api/applications/submit', {
+            const response = await fetch('https://cfac.in/api/applications/submit', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ form_type: 'Institution Registration', applicant_email: formData.officialEmail, applicant_phone: formData.contactNo, form_data: { ...formData, subjects: selectedSubjects, uploaded_documents: uploadedFileUrls }, requires_payment: true, amount: 1000 })
             });
@@ -85,7 +85,7 @@ export default function SchoolRegistrationForm() {
             const options = {
                 key: result.key_id, amount: result.amount, currency: result.currency, name: "CFAC Foundation", description: "Institutional Registration Fee", image: "https://cfac.in/logo%202.png", order_id: result.order_id,
                 handler: async function (response) {
-                    const verifyRes = await fetch('http://localhost:5000/api/applications/verify-payment', {
+                    const verifyRes = await fetch('https://cfac.in/api/applications/verify-payment', {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ razorpay_payment_id: response.razorpay_payment_id, razorpay_order_id: response.razorpay_order_id, razorpay_signature: response.razorpay_signature, application_id: result.applicationId, applicant_email: formData.officialEmail, applicant_name: formData.institutionName, form_type: 'Institution Registration' })
                     });

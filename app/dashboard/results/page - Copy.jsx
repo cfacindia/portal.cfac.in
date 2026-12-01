@@ -53,11 +53,11 @@ export default function ResultsAndGrading() {
 
   useEffect(() => { setHasLoaded(false); }, [selectedSchool, selectedStream, selectedCourse, session]);
 
-  const fetchSchools = async () => { try { const res = await fetch('http://localhost:5000/api/schools'); if (res.ok) setSchools(await res.json()); } catch (e) {} };
-  const fetchStreams = async () => { try { const res = await fetch('http://localhost:5000/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (e) {} };
+  const fetchSchools = async () => { try { const res = await fetch('https://cfac.in/api/schools'); if (res.ok) setSchools(await res.json()); } catch (e) {} };
+  const fetchStreams = async () => { try { const res = await fetch('https://cfac.in/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (e) {} };
   const fetchRules = async () => {
       try { 
-          const res = await fetch('http://localhost:5000/api/grading-rules'); 
+          const res = await fetch('https://cfac.in/api/grading-rules'); 
           if (res.ok) {
               const rules = await res.json();
               setGradingRules({ grades: rules.filter(r => r.rule_type === 'Grade'), divisions: rules.filter(r => r.rule_type === 'Division') });
@@ -71,17 +71,17 @@ export default function ResultsAndGrading() {
       setLoading(true); setHasLoaded(false); 
       try {
           // FAST FETCH: Asks the DB for the exact examinees needed, skipping the heavy frontend filter
-          const stuRes = await fetch(`http://localhost:5000/api/students/roster?school_code=${encodeURIComponent(selectedSchool)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}`);
+          const stuRes = await fetch(`https://cfac.in/api/students/roster?school_code=${encodeURIComponent(selectedSchool)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}`);
           if (stuRes.ok) {
               setStudents(await stuRes.json());
           }
 
           // Fetch Subjects
-          const subRes = await fetch(`http://localhost:5000/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
+          const subRes = await fetch(`https://cfac.in/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
           if (subRes.ok) setSubjects(await subRes.json());
 
           // Fetch Marks Status Data (Untouched - works exactly as before)
-          const marksRes = await fetch(`http://localhost:5000/api/exam-marks?session=${encodeURIComponent(session)}`);
+          const marksRes = await fetch(`https://cfac.in/api/exam-marks?session=${encodeURIComponent(session)}`);
           if (marksRes.ok) {
               const existingMarks = await marksRes.json();
               const marksMap = {};
@@ -174,7 +174,7 @@ export default function ResultsAndGrading() {
       };
 
       try {
-          const res = await fetch('http://localhost:5000/api/exam-marks/save', {
+          const res = await fetch('https://cfac.in/api/exam-marks/save', {
               method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
           });
           if (res.ok) {
@@ -329,7 +329,7 @@ export default function ResultsAndGrading() {
                                       
                                       <div className={`${photoSize} border-[2px] border-black bg-white flex items-center justify-center overflow-hidden shrink-0 ml-4 p-0.5 z-20 shadow-md`} style={printStyle}>
                                           {student.photo_url ? (
-                                              <img src={`http://localhost:5000/api${student.photo_url}`} className="w-full h-full object-cover" />
+                                              <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" />
                                           ) : (
                                               <span className="text-[10px] text-gray-400 font-bold">PHOTO</span>
                                           )}
@@ -545,7 +545,7 @@ export default function ResultsAndGrading() {
                                           <tr key={student.id} className={`transition-colors ${hasPendingMarks ? 'bg-amber-50/30' : 'hover:bg-slate-50/50'}`}>
                                               <td className={`p-4 sticky left-0 z-10 border-r border-slate-100 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] ${hasPendingMarks ? 'bg-amber-50/50' : 'bg-white group-hover:bg-slate-50'}`}>
                                                   <div className="flex items-center gap-3">
-                                                      <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`http://localhost:5000/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-black">{student.name.charAt(0)}</span>}</div>
+                                                      <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-black">{student.name.charAt(0)}</span>}</div>
                                                       <div><p className="font-black text-slate-900">{student.name}</p><p className="text-[10px] font-bold text-slate-400 font-mono mt-0.5">{student.registration_no}</p></div>
                                                   </div>
                                               </td>

@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 export default function SchoolStudentEnrollment() {
     const [school, setSchool] = useState(null);
     const [availableCourses, setAvailableCourses] = useState([]);
+    const [selectedSession, setSelectedSession] = useState('2026');
+    const [isCurrentSessionLocked, setIsCurrentSessionLocked] = useState(false);
     
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState({ text: '', type: '' });
@@ -30,7 +32,34 @@ export default function SchoolStudentEnrollment() {
         const parsedSchool = JSON.parse(stored);
         setSchool(parsedSchool);
         
-        fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
+        const savedSession = localStorage.getItem('cfac_selected_session') || '2026';
+        setSelectedSession(savedSession);
+
+        const checkLock = async (schCode, sess) => {
+            try {
+                const sRes = await fetch(`https://cfac.in/api/school-sessions/${schCode}`);
+                if (sRes.ok) {
+                    const sData = await sRes.json();
+                    const match = (sData.sessions || []).find(s => s.session_name === sess);
+                    setIsCurrentSessionLocked(match ? (match.is_locked === true || match.is_locked === 1 || match.status === 'Archived') : false);
+                }
+            } catch(e) {}
+        };
+        checkLock(parsedSchool.code, savedSession);
+
+        const handleSessionChange = (e) => {
+            if (e.detail && e.detail.session) {
+                setSelectedSession(e.detail.session);
+                if (typeof e.detail.isLocked !== 'undefined') {
+                    setIsCurrentSessionLocked(e.detail.isLocked || e.detail.isArchived || false);
+                } else {
+                    checkLock(parsedSchool.code, e.detail.session);
+                }
+            }
+        };
+        window.addEventListener('cfac_session_changed', handleSessionChange);
+
+        fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
             .then(res => res.json())
             .then(liveSchool => {
                 let courses = [];
@@ -50,6 +79,7 @@ export default function SchoolStudentEnrollment() {
             })
             .catch(err => console.error("Failed to load live courses.", err));
 
+        return () => window.removeEventListener('cfac_session_changed', handleSessionChange);
     }, []);
 
     const handleInputChange = (e) => {
@@ -156,6 +186,10 @@ const compressImage = (file) => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (isCurrentSessionLocked) {
+            setMessage({ text: `Session ${selectedSession} is locked. New student enrollments are disabled for this session.`, type: 'error' });
+            return;
+        }
         if (!formData.selected_course) {
             setMessage({ text: 'Please select a course.', type: 'error' });
             return;
@@ -191,6 +225,7 @@ const compressImage = (file) => {
             const payload = {
                 ...formData,
                 school_code: school.code,
+                session_name: selectedSession,
                 enrollment_status: 'Pending',
                 stream: stream,
                 class_grade: class_grade,
@@ -204,7 +239,7 @@ const compressImage = (file) => {
             const timeoutId = setTimeout(() => controller.abort(), 20000);
 
             // 4. Submit the lightweight text data to the Node API
-            const res = await fetch('http://localhost:5000/api/students/json', {
+            const res = await fetch('https://cfac.in/api/students/json', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -259,6 +294,18 @@ const compressImage = (file) => {
             {message.text && (
                 <div className={`p-4 rounded-xl font-bold text-center shadow-sm border ${message.type === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
                     {message.text}
+                </div>
+            )}
+
+            {isCurrentSessionLocked && (
+                <div className="p-4 sm:p-5 bg-amber-50 border-2 border-amber-300 rounded-2xl flex items-start gap-3.5 text-amber-900 shadow-sm animate-fade-in">
+                    <span className="text-2xl mt-0.5">🔒</span>
+                    <div>
+                        <h4 className="font-black text-sm uppercase tracking-wider text-amber-900">Academic Session {selectedSession} is Officially Locked</h4>
+                        <p className="text-xs font-semibold text-amber-800 mt-1 leading-relaxed">
+                            This academic session has been finalized and locked by school administration. New student enrollments are disabled for Session {selectedSession}. To enroll new students, switch to an upcoming academic session (such as Session 2027) using the session dropdown in the top header.
+                        </p>
+                    </div>
                 </div>
             )}
 
@@ -375,8 +422,12 @@ const compressImage = (file) => {
                 </div>
 
                 <div className="p-6 md:p-8 border-t border-slate-100 bg-slate-50 flex justify-end">
-                    <button type="submit" disabled={loading} className="w-full md:w-auto bg-blue-600 hover:bg-blue-700 text-white font-black px-12 py-4 rounded-xl shadow-lg transition-transform hover:-translate-y-0.5 disabled:opacity-50 text-lg flex items-center justify-center gap-3">
-                        {loading ? 'Processing...' : <><span>📝</span> Submit for CFAC Verification</>}
+                    <button 
+                        type="submit" 
+                        disabled={loading || isCurrentSessionLocked} 
+                        className="w-full md:w-auto bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-black px-12 py-4 rounded-xl shadow-lg transition-transform hover:-translate-y-0.5 disabled:hover:translate-y-0 text-lg flex items-center justify-center gap-3"
+                    >
+                        {isCurrentSessionLocked ? <><span>🔒</span> Session {selectedSession} Locked (Enrollment Disabled)</> : loading ? 'Processing...' : <><span>📝</span> Submit for CFAC Verification</>}
                     </button>
                 </div>
             </form>

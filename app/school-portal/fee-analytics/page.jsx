@@ -6,8 +6,14 @@ import {
     FaExclamationCircle, FaStar, FaMoneyBillWave, FaInfoCircle,
     FaChartBar, FaSearch, FaFileExcel, FaFilePdf, FaGraduationCap, FaFileInvoice, FaEnvelope,
     FaWhatsapp, FaTimes, FaHourglassHalf, FaExclamationTriangle,
-    FaBell, FaRobot, FaCalendarAlt, FaClock, FaCheck, FaCheckSquare, FaSquare, FaPaperPlane, FaPlay, FaPause, FaSyncAlt, FaShieldAlt
+    FaBell, FaRobot, FaCalendarAlt, FaClock, FaCheck, FaCheckSquare, FaSquare, FaPaperPlane, FaPlay, FaPause, FaSyncAlt, FaShieldAlt,
+    FaCheckCircle
 } from 'react-icons/fa';
+import { 
+    getSchoolWhatsAppStatus, 
+    sendOfficialWhatsAppFeeReminder, 
+    sendOfficialWhatsAppNotice 
+} from '../whatsapp/novamsgClient';
 
 export default function SchoolFeeAnalytics() {
   const [school, setSchool] = useState(null);
@@ -40,7 +46,7 @@ export default function SchoolFeeAnalytics() {
       if (!window.confirm("Send an automated payment reminder email to this student?")) return;
       setSendingReminder(reg_no);
       try {
-          const res = await fetch(`http://localhost:5000/api/students/send-fee-reminder`, {
+          const res = await fetch(`https://cfac.in/api/students/send-fee-reminder`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ registration_no: reg_no })
@@ -64,11 +70,39 @@ export default function SchoolFeeAnalytics() {
       customMessage: '',
       loadingInvoices: false,
       feeBreakdown: { totalAmount: 0, baseAmount: 0, accruedLateFine: 0, potentialLateFine: 0, hasOverdue: false, nearestDueDate: '', overdueMonths: [], pendingCount: 0, pendingInvoices: [] },
-      copied: false
+      copied: false,
+      isSending: false,
+      sendSuccess: null,
+      sendError: null,
+      gatewayStatus: { isConnected: false, phone: '', balance: 0, loaded: false }
   });
 
+  const [bulkPreviewModal, setBulkPreviewModal] = useState({
+      isOpen: false,
+      channel: 'whatsapp',
+      sampleStudent: null,
+      gatewayStatus: { isConnected: false, phone: '', balance: 0, loaded: false }
+  });
+
+  // Auto-healer: deduplicate identical month invoices for the same student within the same session
+  // Prioritizes Paid/Processing over Pending duplicates
+  const deduplicateInvoices = (invList) => {
+      if (!Array.isArray(invList)) return [];
+      const dedupMap = {};
+      invList.forEach(inv => {
+          const sKey = inv.session_name || '2026';
+          const mKey = inv.due_date ? String(inv.due_date).substring(0, 7) : 'all';
+          const k = `${inv.student_id || inv.registration_no}_${sKey}_${inv.fee_category}_${mKey}`;
+          if (!dedupMap[k] || inv.status !== 'Pending') {
+              dedupMap[k] = inv;
+          }
+      });
+      return Object.values(dedupMap);
+  };
+
   const calculateFeeDetails = (studentInvoices) => {
-      const pending = (studentInvoices || []).filter(i => i.status === 'Pending');
+      const cleanList = deduplicateInvoices(studentInvoices || []);
+      const pending = cleanList.filter(i => i.status === 'Pending');
       const today = new Date();
       today.setHours(0, 0, 0, 0);
 
@@ -199,13 +233,32 @@ export default function SchoolFeeAnalytics() {
           customMessage: msg,
           loadingInvoices: stuInvoices.length === 0,
           feeBreakdown: feeData,
-          copied: false
+          copied: false,
+          isSending: false,
+          sendSuccess: null,
+          sendError: null,
+          gatewayStatus: { isConnected: false, phone: '', balance: 0, loaded: false }
       });
+
+      // Concurrently fetch school's live WhatsApp gateway status & wallet balance
+      if (school?.code) {
+          getSchoolWhatsAppStatus(school.code).then(gw => {
+              setWaModal(prev => ({
+                  ...prev,
+                  gatewayStatus: {
+                      isConnected: gw.isConnected,
+                      phone: gw.phone,
+                      balance: gw.balance,
+                      loaded: true
+                  }
+              }));
+          }).catch(() => {});
+      }
 
       // If no invoices were cached for this student, do a quick live fetch
       if (stuInvoices.length === 0 && regNo) {
           try {
-              const res = await fetch(`http://localhost:5000/api/invoices/${regNo}`);
+              const res = await fetch(`https://cfac.in/api/invoices/${regNo}`);
               if (res.ok) {
                   const fetchedInvs = await res.json();
                   const freshFeeData = calculateFeeDetails(fetchedInvs);
@@ -248,6 +301,95 @@ export default function SchoolFeeAnalytics() {
       navigator.clipboard.writeText(waModal.customMessage);
       setWaModal(prev => ({ ...prev, copied: true }));
       setTimeout(() => setWaModal(prev => ({ ...prev, copied: false })), 2500);
+  };
+
+  const handleSendOfficialWa = async () => {
+      if (!waModal.student) return;
+      setWaModal(prev => ({ ...prev, isSending: true, sendError: null, sendSuccess: null }));
+
+      try {
+          let res;
+          if (waModal.messageType === 'fee') {
+              res = await sendOfficialWhatsAppFeeReminder({
+                  schoolCode: school?.code,
+                  schoolName: school?.name,
+                  phone: waModal.phone,
+                  student: {
+                      ...waModal.student,
+                      overridePhone: waModal.phone,
+                      phone: waModal.phone
+                  },
+                  feeBreakdown: waModal.feeBreakdown
+              });
+          } else {
+              res = await sendOfficialWhatsAppNotice({
+                  schoolCode: school?.code,
+                  phone: waModal.phone,
+                  student: {
+                      ...waModal.student,
+                      overridePhone: waModal.phone,
+                      phone: waModal.phone
+                  },
+                  type: waModal.messageType,
+                  customMessage: waModal.customMessage
+              });
+          }
+
+          if (res.success) {
+              setWaModal(prev => ({
+                  ...prev,
+                  isSending: false,
+                  sendSuccess: `Official notice delivered to ${res.recipient || ('+91' + waModal.phone)} (Ref: ${res.wamId || 'Delivered'})`,
+                  sendError: null
+              }));
+              if (typeof res.data?.newBalance === 'number') {
+                  setWaModal(prev => ({
+                      ...prev,
+                      gatewayStatus: { ...(prev.gatewayStatus || {}), balance: res.data.newBalance }
+                  }));
+              }
+          } else {
+              setWaModal(prev => ({
+                  ...prev,
+                  isSending: false,
+                  sendError: res.error || 'Failed to deliver message via WhatsApp Gateway.'
+              }));
+          }
+      } catch (err) {
+          setWaModal(prev => ({
+              ...prev,
+              isSending: false,
+              sendError: err.message || 'Network error occurred while sending.'
+          }));
+      }
+  };
+
+  const handleOpenBulkWhatsAppPreview = () => {
+      const selectedStudents = dueStudentsData.filter(s => bulkSelectedIds.has(s.reg_no));
+      if (selectedStudents.length === 0) {
+          alert("Please select at least one student recipient.");
+          return;
+      }
+      const sample = selectedStudents.find(s => s.hasValidPhone) || selectedStudents[0];
+      setBulkPreviewModal({
+          isOpen: true,
+          channel: 'whatsapp',
+          sampleStudent: sample,
+          gatewayStatus: waModal.gatewayStatus || { isConnected: false, phone: '', balance: 0, loaded: false }
+      });
+      if (school?.code) {
+          getSchoolWhatsAppStatus(school.code).then(gw => {
+              setBulkPreviewModal(prev => ({
+                  ...prev,
+                  gatewayStatus: {
+                      isConnected: gw.isConnected,
+                      phone: gw.phone,
+                      balance: gw.balance,
+                      loaded: true
+                  }
+              }));
+          }).catch(() => {});
+      }
   };
 
   // --- BULK REMINDERS & AUTOMATION STATE ---
@@ -300,7 +442,7 @@ export default function SchoolFeeAnalytics() {
       if (!url) return null;
       if (url.startsWith('http')) return url;
       const cleanPath = url.startsWith('/') ? url : `/${url}`;
-      return `http://localhost:5000/api${cleanPath}`;
+      return `https://cfac.in/api${cleanPath}`;
   };
 
   useEffect(() => {
@@ -319,7 +461,7 @@ export default function SchoolFeeAnalytics() {
     const savedSession = localStorage.getItem('cfac_selected_session') || '2026';
     setSelectedSession(savedSession);
 
-    fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
+    fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
         .then(r => r.json())
         .then(liveSchool => {
             if (liveSchool) {
@@ -358,7 +500,8 @@ export default function SchoolFeeAnalytics() {
     if (cached) {
         try {
             const parsed = JSON.parse(cached);
-            setInvoices(parsed.map(inv => ({...inv, course_name: inv.course_name ? inv.course_name.replace('Art & Craft - ', '') : 'General'})));
+            const deduped = deduplicateInvoices(parsed);
+            setInvoices(deduped.map(inv => ({...inv, course_name: inv.course_name ? inv.course_name.replace('Art & Craft - ', '') : 'General'})));
             setLoading(false); 
         } catch(e) {}
     } else {
@@ -366,16 +509,17 @@ export default function SchoolFeeAnalytics() {
     }
 
     try {
-      const res = await fetch(`http://localhost:5000/api/invoices/school/${currentSchool.code}?session=${encodeURIComponent(sessionToFetch)}&t=${Date.now()}`);
+      const res = await fetch(`https://cfac.in/api/invoices/school/${currentSchool.code}?session=${encodeURIComponent(sessionToFetch)}&t=${Date.now()}`);
       if (res.ok) {
           const rawInvoices = await res.json();
-          const cleanInvoices = rawInvoices.map(inv => ({
+          const deduped = deduplicateInvoices(rawInvoices);
+          const cleanInvoices = deduped.map(inv => ({
               ...inv, course_name: inv.course_name ? inv.course_name.replace('Art & Craft - ', '') : 'General'
           }));
           setInvoices(cleanInvoices);
           
           try {
-              sessionStorage.setItem(cacheKey, JSON.stringify(rawInvoices));
+              sessionStorage.setItem(cacheKey, JSON.stringify(deduped));
           } catch (cacheErr) {
               console.warn("Storage quota exceeded. Bypassing cache for this session.");
           }
@@ -420,7 +564,7 @@ export default function SchoolFeeAnalytics() {
   const fetchTimeline = async (registration_no) => {
       setTimelineLoading(true);
       try {
-          const res = await fetch(`http://localhost:5000/api/timeline/${registration_no}`);
+          const res = await fetch(`https://cfac.in/api/timeline/${registration_no}`);
           if (res.ok) setTimeline(await res.json());
       } catch (e) { console.error(e); } finally { setTimelineLoading(false); }
   };
@@ -440,7 +584,7 @@ export default function SchoolFeeAnalytics() {
       if (newTimeline.attachment) formData.append('attachment', newTimeline.attachment);
 
       try {
-          const url = editTimelineId ? `http://localhost:5000/api/timeline/${editTimelineId}` : 'http://localhost:5000/api/timeline';
+          const url = editTimelineId ? `https://cfac.in/api/timeline/${editTimelineId}` : 'https://cfac.in/api/timeline';
           const method = editTimelineId ? 'PUT' : 'POST';
 
           const res = await fetch(url, { method, body: formData });
@@ -465,7 +609,7 @@ export default function SchoolFeeAnalytics() {
 
   const toggleTimelineVisibility = async (id, currentStatus) => {
       try {
-          const res = await fetch(`http://localhost:5000/api/timeline/${id}/visibility`, { 
+          const res = await fetch(`https://cfac.in/api/timeline/${id}/visibility`, { 
               method: 'PUT', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ is_visible_to_student: !currentStatus })
           });
@@ -476,7 +620,7 @@ export default function SchoolFeeAnalytics() {
   const deleteTimelineEntry = async (id) => {
       if (!window.confirm("Delete this timeline entry completely?")) return;
       try {
-          const res = await fetch(`http://localhost:5000/api/timeline/${id}`, { method: 'DELETE' });
+          const res = await fetch(`https://cfac.in/api/timeline/${id}`, { method: 'DELETE' });
           if (res.ok) {
               if (editTimelineId === id) {
                   setEditTimelineId(null);
@@ -659,8 +803,11 @@ export default function SchoolFeeAnalytics() {
       const map = {};
       reportData.forEach(inv => {
           const invPhone = inv.contact_phone || inv.phone || inv.guardian_phone || inv.mobile || '';
-          if (!map[inv.registration_no]) {
-              map[inv.registration_no] = {
+          const sKey = inv.student_id ? `STU_${inv.student_id}` : (inv.registration_no || 'UNKNOWN');
+          if (!map[sKey]) {
+              map[sKey] = {
+                  id: inv.student_id,
+                  student_id: inv.student_id,
                   reg_no: inv.registration_no, 
                   name: inv.student_name, 
                   father: inv.father_name, 
@@ -671,26 +818,26 @@ export default function SchoolFeeAnalytics() {
                   totalPaid: 0, onlinePaid: 0, cashPaid: 0, totalPending: 0,
                   paidInvs: [], onlineInvs: [], cashInvs: [], pendingCount: 0
               };
-          } else if (!map[inv.registration_no].phone && invPhone) {
-              map[inv.registration_no].phone = invPhone;
-              map[inv.registration_no].contact_phone = invPhone;
+          } else if (!map[sKey].phone && invPhone) {
+              map[sKey].phone = invPhone;
+              map[sKey].contact_phone = invPhone;
           }
 
           const amt = parseFloat(inv.amount);
           if (inv.status === 'Paid') {
-              map[inv.registration_no].totalPaid += amt;
-              map[inv.registration_no].paidInvs.push(inv);
+              map[sKey].totalPaid += amt;
+              map[sKey].paidInvs.push(inv);
               
               if (isCashPayment(inv)) {
-                  map[inv.registration_no].cashPaid += amt;
-                  map[inv.registration_no].cashInvs.push(inv);
+                  map[sKey].cashPaid += amt;
+                  map[sKey].cashInvs.push(inv);
               } else {
-                  map[inv.registration_no].onlinePaid += amt;
-                  map[inv.registration_no].onlineInvs.push(inv);
+                  map[sKey].onlinePaid += amt;
+                  map[sKey].onlineInvs.push(inv);
               }
           } else {
-              map[inv.registration_no].totalPending += amt;
-              map[inv.registration_no].pendingCount += 1;
+              map[sKey].totalPending += amt;
+              map[sKey].pendingCount += 1;
           }
       });
       
@@ -746,7 +893,7 @@ export default function SchoolFeeAnalytics() {
           localStorage.setItem('cfac_school_admin', JSON.stringify(updatedSchool));
 
           if (school?.id) {
-              await fetch(`http://localhost:5000/api/schools/${school.id}`, {
+              await fetch(`https://cfac.in/api/schools/${school.id}`, {
                   method: 'PUT',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ ...school, features_config: JSON.stringify(updatedFeatures) })
@@ -967,39 +1114,82 @@ export default function SchoolFeeAnalytics() {
                       text: `⚠️ Skipped ${st.name} (${st.reg_no}): No valid 10-digit mobile number found.`
                   });
               } else {
-                  success++;
-                  const formattedMsg = buildSmartMessage('fee', st, st.feeDetails) + (bulkCustomNote ? `\n\n📢 Note: ${bulkCustomNote}` : '');
-                  const directWaLink = `https://wa.me/${st.formattedPhone}?text=${encodeURIComponent(formattedMsg)}`;
-
-                  // Attempt live backend dispatch if NovaMsg server is connected
                   try {
-                      const tenantId = `cfac_${school?.code || 'school'}`;
-                      fetch('http://localhost:5000/api/messages/send', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                              tenantId,
-                              recipientNumber: st.formattedPhone,
-                              messageBody: formattedMsg
-                          })
-                      }).catch(() => {});
-                  } catch (e) {}
+                      const res = await sendOfficialWhatsAppFeeReminder({
+                          schoolCode: school?.code,
+                          schoolName: school?.name,
+                          student: st,
+                          feeBreakdown: st.feeDetails
+                      });
 
-                  logs.unshift({
-                      id: `${st.reg_no}-${Date.now()}-${i}`,
-                      type: 'success',
-                      time: timeStr,
-                      studentName: st.name,
-                      regNo: st.reg_no,
-                      phone: st.formattedPhone,
-                      amount: st.feeDetails.totalAmount,
-                      directWaLink,
-                      text: `✅ Dispatched WhatsApp fee notice to ${st.name} (${st.reg_no}) -> +${st.formattedPhone} [₹${st.feeDetails.totalAmount.toLocaleString('en-IN')}]`
-                  });
+                      if (res.success) {
+                          success++;
+                          logs.unshift({
+                              id: `${st.reg_no}-${Date.now()}-${i}`,
+                              type: 'success',
+                              time: timeStr,
+                              studentName: st.name,
+                              regNo: st.reg_no,
+                              phone: st.formattedPhone,
+                              amount: st.feeDetails.totalAmount,
+                              text: `✅ Delivered Meta WhatsApp notice to ${st.name} (${st.reg_no}) -> +${st.formattedPhone} [₹${st.feeDetails.totalAmount.toLocaleString('en-IN')}] (Ref: ${res.wamId || 'Delivered'})`
+                          });
+                      } else {
+                          fail++;
+                          const isWalletErr = res.error && res.error.toLowerCase().includes('insufficient wallet balance');
+                          logs.unshift({
+                              id: `${st.reg_no}-${Date.now()}-${i}`,
+                              type: 'fail',
+                              time: timeStr,
+                              studentName: st.name,
+                              regNo: st.reg_no,
+                              phone: st.formattedPhone,
+                              amount: st.feeDetails.totalAmount,
+                              text: `❌ Delivery failed for ${st.name} (${st.reg_no}): ${res.error || 'Gateway rejected message'}`
+                          });
+
+                          if (isWalletErr) {
+                              logs.unshift({
+                                  id: `abort-${Date.now()}`,
+                                  type: 'fail',
+                                  time: timeStr,
+                                  studentName: 'SYSTEM',
+                                  regNo: 'WALLET',
+                                  text: `🛑 Bulk WhatsApp dispatch halted: Insufficient NovaMsg wallet balance. Please recharge credits.`
+                              });
+                              setDispatchModal(prev => ({
+                                  ...prev,
+                                  current: i + 1,
+                                  successCount: success,
+                                  skipCount: skip,
+                                  failCount: fail,
+                                  logs: [...logs],
+                                  isRunning: false,
+                                  isCompleted: true
+                              }));
+                              break;
+                          }
+                      }
+                  } catch (err) {
+                      fail++;
+                      logs.unshift({
+                          id: `${st.reg_no}-${Date.now()}-${i}`,
+                          type: 'fail',
+                          time: timeStr,
+                          studentName: st.name,
+                          regNo: st.reg_no,
+                          phone: st.formattedPhone,
+                          amount: st.feeDetails.totalAmount,
+                          text: `❌ Error dispatching to ${st.name}: ${err.message}`
+                      });
+                  }
+
+                  // Moderate pacing between Meta API dispatches (300ms)
+                  await new Promise(r => setTimeout(r, 300));
               }
           } else if (channel === 'email') {
               try {
-                  const res = await fetch(`http://localhost:5000/api/students/send-fee-reminder`, {
+                  const res = await fetch(`https://cfac.in/api/students/send-fee-reminder`, {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({ registration_no: st.reg_no })
@@ -1066,8 +1256,14 @@ export default function SchoolFeeAnalytics() {
       link.click();
   };
 
-  const getTrueStudentLedger = (reg_no) => {
-      const rawInvs = invoices.filter(i => i.registration_no === reg_no);
+  const getTrueStudentLedger = (reg_no, studentId = null) => {
+      const filtered = invoices.filter(i => {
+          if (studentId && i.student_id) {
+              return String(i.student_id) === String(studentId);
+          }
+          return i.registration_no === reg_no;
+      });
+      const rawInvs = deduplicateInvoices(filtered);
       const paidInvs = [];
       const onlineInvs = [];
       const cashInvs = [];
@@ -1217,7 +1413,7 @@ export default function SchoolFeeAnalytics() {
 
   const exportStudentStatementPDF = (student) => {
       const printWindow = window.open('', '_blank');
-      const trueLedger = getTrueStudentLedger(student.reg_no);
+      const trueLedger = getTrueStudentLedger(student.reg_no, student.id || student.student_id);
       const paidInvoices = trueLedger.rawInvs.filter(i => i.status === 'Paid');
       const pendingInvoices = trueLedger.rawInvs.filter(i => i.status !== 'Paid');
       
@@ -2135,7 +2331,7 @@ export default function SchoolFeeAnalytics() {
                                     </button>
 
                                     <button 
-                                        onClick={() => handleStartBulkDispatch('whatsapp')}
+                                        onClick={handleOpenBulkWhatsAppPreview}
                                         disabled={bulkStats.selectedCount === 0}
                                         className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs sm:text-sm shadow-lg shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-95"
                                     >
@@ -2309,7 +2505,7 @@ export default function SchoolFeeAnalytics() {
         </div>
 
       {selectedStudentStatement && (() => {
-          const trueLedger = getTrueStudentLedger(selectedStudentStatement.reg_no);
+          const trueLedger = getTrueStudentLedger(selectedStudentStatement.reg_no, selectedStudentStatement.id || selectedStudentStatement.student_id);
           const paidInvoices = trueLedger.rawInvs.filter(i => i.status === 'Paid');
           const pendingInvoices = trueLedger.rawInvs.filter(i => i.status !== 'Paid');
 
@@ -2524,7 +2720,7 @@ export default function SchoolFeeAnalytics() {
                                                         <p className="text-slate-700 text-sm font-medium leading-relaxed bg-white p-3 rounded-xl border border-slate-100 whitespace-pre-wrap">{entry.message}</p>
                                                         {entry.attachment_url && (
                                                             <div className="mt-4">
-                                                                <a href={`http://localhost:5000/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-lg hover:bg-indigo-100 transition-colors">
+                                                                <a href={`https://cfac.in/api${entry.attachment_url}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-lg hover:bg-indigo-100 transition-colors">
                                                                     <FaPaperclip /> View Attachment
                                                                 </a>
                                                             </div>
@@ -2718,6 +2914,93 @@ export default function SchoolFeeAnalytics() {
                           )
                       )}
 
+                      {/* Gateway Connection / Sender Info Bar */}
+                      <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2">
+                              <span className={`w-2.5 h-2.5 rounded-full ${waModal.gatewayStatus?.isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`}></span>
+                              <span className="font-bold text-slate-700">Official Sender:</span>
+                              <span className="font-mono text-emerald-700 font-bold">
+                                  {waModal.gatewayStatus?.phone ? `+${waModal.gatewayStatus.phone}` : (waModal.gatewayStatus?.loaded ? 'Not Connected' : 'Checking line...')}
+                              </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-black text-slate-700 shadow-2xs">
+                              <span className="text-slate-400">Wallet:</span>
+                              <span className="text-emerald-600">₹{waModal.gatewayStatus?.balance !== undefined ? Number(waModal.gatewayStatus.balance).toFixed(2) : '0.00'}</span>
+                          </div>
+                      </div>
+
+                      {/* Success / Delivery Confirmation Card */}
+                      {waModal.sendSuccess && (
+                          <div className="p-3.5 bg-emerald-50 border-2 border-emerald-400 rounded-2xl text-emerald-900 text-xs font-bold space-y-1 animate-fade-in shadow-xs">
+                              <div className="flex items-center gap-2 text-sm text-emerald-700 font-black">
+                                  <FaCheckCircle className="text-emerald-600 text-base shrink-0" />
+                                  <span>WhatsApp Notice Delivered Successfully!</span>
+                              </div>
+                              <p className="text-[11px] text-emerald-800 font-medium pl-6">
+                                  {waModal.sendSuccess}
+                              </p>
+                              <div className="flex items-center justify-between pl-6 pt-1 text-[10px] text-emerald-700 font-mono">
+                                  <span>Cost: ₹0.40 deducted</span>
+                                  <span>Current Balance: ₹{waModal.gatewayStatus?.balance !== undefined ? Number(waModal.gatewayStatus.balance).toFixed(2) : '0.00'}</span>
+                              </div>
+                          </div>
+                      )}
+                      {waModal.sendError && (
+                          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs font-bold flex items-center gap-2 animate-fade-in">
+                              <FaExclamationCircle className="text-red-600 shrink-0 text-sm" />
+                              <span>{waModal.sendError}</span>
+                          </div>
+                      )}
+
+                      {/* Official Meta Template Live Preview Bubble */}
+                      <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">WhatsApp Message Preview (Pre-Approved Template)</span>
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">Meta Template: fee_payment_direct_link</span>
+                          </div>
+
+                          <div className="bg-[#efeae2] p-3.5 rounded-2xl border border-slate-200 relative overflow-hidden shadow-inner">
+                              <div className="bg-white rounded-2xl rounded-tl-xs p-3.5 shadow-sm max-w-[95%] border border-slate-100 space-y-2 text-xs">
+                                  <div className="flex items-center gap-1.5 text-emerald-700 font-black text-[11px] border-b border-slate-100 pb-1.5">
+                                      <FaWhatsapp className="text-emerald-500 text-sm" />
+                                      <span>{school?.name || 'School Name'}</span>
+                                      <span className="text-[9px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-bold ml-auto">Official Notice</span>
+                                  </div>
+                                  <p className="font-bold text-slate-800 text-[11px]">
+                                      Dear Parent <span className="text-slate-900 font-black">{waModal.student?.father || waModal.student?.guardian_name || 'Parent'}</span>,
+                                  </p>
+                                  <p className="text-slate-600 text-[11px] leading-relaxed">
+                                      This is an official communication regarding the pending tuition fee for student:
+                                  </p>
+                                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1 text-[11px]">
+                                      <div className="flex justify-between">
+                                          <span className="text-slate-500">Student:</span>
+                                          <span className="font-bold text-slate-800">{waModal.student?.name || waModal.student?.student_name || 'Student'}</span>
+                                      </div>
+                                      <div className="flex justify-between">
+                                          <span className="text-slate-500">Pending Amount:</span>
+                                          <span className="font-black text-red-600">₹{(waModal.feeBreakdown?.totalAmount || 0).toLocaleString('en-IN')}</span>
+                                      </div>
+                                      <div className="flex justify-between">
+                                          <span className="text-slate-500">Due Date:</span>
+                                          <span className="font-bold text-slate-700">
+                                              {waModal.feeBreakdown?.nearestDueDate 
+                                                  ? new Date(waModal.feeBreakdown.nearestDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) 
+                                                  : '15th of this month'}
+                                          </span>
+                                      </div>
+                                  </div>
+                                  <p className="text-[10px] text-slate-500 italic">
+                                      * Please pay on or before the due date to avoid late fine charges.
+                                  </p>
+                                  <div className="text-[9px] text-slate-400 text-right flex items-center justify-end gap-1 font-mono pt-1">
+                                      <span>{new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                                      <span className="text-emerald-500">✓✓</span>
+                                  </div>
+                              </div>
+                          </div>
+                      </div>
+
                       {/* Phone Number Field */}
                       <div>
                           <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Parent / Student WhatsApp Number</label>
@@ -2735,9 +3018,9 @@ export default function SchoolFeeAnalytics() {
 
                       {/* Message Body */}
                       <div>
-                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Message Preview (Editable)</label>
+                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Message Preview (Editable for Web Fallback)</label>
                           <textarea
-                              rows={5}
+                              rows={4}
                               value={waModal.customMessage}
                               onChange={(e) => setWaModal(prev => ({ ...prev, customMessage: e.target.value }))}
                               className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-medium text-xs text-slate-800 focus:outline-none focus:border-emerald-500 focus:bg-white leading-relaxed resize-none custom-scrollbar"
@@ -2747,25 +3030,232 @@ export default function SchoolFeeAnalytics() {
                   </div>
 
                   {/* Footer Actions */}
-                  <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center gap-2 shrink-0">
-                      <button
-                          type="button"
-                          onClick={handleCopyWaText}
-                          className="py-2.5 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-                      >
-                          {waModal.copied ? "✅ Copied" : "📋 Copy"}
-                      </button>
+                  <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center gap-2 shrink-0 pb-safe">
+                      {waModal.sendSuccess ? (
+                          <button
+                              type="button"
+                              onClick={() => setWaModal(prev => ({ ...prev, isOpen: false, sendSuccess: null }))}
+                              className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                          >
+                              <FaCheckCircle className="text-base" />
+                              <span>Delivery Confirmed — Close</span>
+                          </button>
+                      ) : (
+                          <>
+                              <div className="flex items-center gap-2 w-full sm:w-auto">
+                                  <button
+                                      type="button"
+                                      onClick={handleCopyWaText}
+                                      className="flex-1 sm:flex-initial py-2 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
+                                  >
+                                      {waModal.copied ? "✅ Copied" : "📋 Copy"}
+                                  </button>
+                                  <button
+                                      type="button"
+                                      onClick={handleSendWaDirect}
+                                      title="Open directly in personal WhatsApp Web"
+                                      className="flex-1 sm:flex-initial py-2 px-3 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                                  >
+                                      <FaWhatsapp className="text-sm" />
+                                      <span>Web Fallback</span>
+                                  </button>
+                              </div>
 
-                      <button
-                          type="button"
-                          onClick={handleSendWaDirect}
-                          className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                              <button
+                                  type="button"
+                                  disabled={waModal.isSending || !waModal.phone}
+                                  onClick={handleSendOfficialWa}
+                                  className={`flex-1 w-full py-2.5 px-4 rounded-xl text-white text-xs font-black shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95 ${
+                                      waModal.isSending || !waModal.phone
+                                          ? 'bg-slate-400 cursor-not-allowed shadow-none'
+                                          : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-800 shadow-emerald-600/25'
+                                  }`}
+                              >
+                                  {waModal.isSending ? (
+                                      <>
+                                          <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                                          <span>Dispatching via Meta API...</span>
+                                      </>
+                                  ) : (
+                                      <>
+                                          <FaWhatsapp className="text-base" />
+                                          <span>Send Official Meta WhatsApp (₹0.40)</span>
+                                      </>
+                                  )}
+                              </button>
+                          </>
+                      )}
+                  </div>
+
+              </div>
+          </div>
+      , document.body)}
+
+      {/* BULK WHATSAPP PREVIEW & CONFIRMATION MODAL */}
+      {bulkPreviewModal.isOpen && createPortal(
+          <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-[99999] flex justify-center items-center p-4 sm:p-6 animate-fade-in">
+              <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-100">
+                  {/* Modal Header */}
+                  <div className="p-4 sm:p-5 border-b border-slate-100 bg-gradient-to-r from-emerald-50 via-teal-50 to-slate-50 flex items-center justify-between shrink-0">
+                      <div className="flex items-center gap-3">
+                          <div className="p-2.5 rounded-2xl bg-emerald-600 text-white text-xl shadow-md shadow-emerald-600/20">
+                              <FaWhatsapp />
+                          </div>
+                          <div>
+                              <h3 className="font-black text-sm sm:text-base text-slate-800">
+                                  Review Bulk WhatsApp Dispatch
+                              </h3>
+                              <p className="text-[11px] text-slate-500 font-medium">
+                                  Verify recipients, live template preview, and wallet cost before starting.
+                              </p>
+                          </div>
+                      </div>
+                      <button 
+                          onClick={() => setBulkPreviewModal(prev => ({ ...prev, isOpen: false }))}
+                          className="w-8 h-8 rounded-full bg-white hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer border border-slate-200"
                       >
-                          <FaWhatsapp className="text-base" />
-                          <span>Send WhatsApp Reminder</span>
+                          <FaTimes className="text-xs" />
                       </button>
                   </div>
 
+                  {/* Modal Body */}
+                  <div className="p-4 sm:p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1">
+                      {/* Metric Summary Cards */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                              <p className="text-[10px] font-bold text-slate-400 uppercase">Recipients</p>
+                              <p className="text-base font-black text-slate-800">{bulkStats.selectedCount}</p>
+                              <span className="text-[9px] text-emerald-600 font-bold">{bulkStats.selectedPhonesReady} ready</span>
+                          </div>
+                          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                              <p className="text-[10px] font-bold text-slate-400 uppercase">Total Dues</p>
+                              <p className="text-base font-black text-slate-800">₹{bulkStats.selectedAmount.toLocaleString('en-IN')}</p>
+                              <span className="text-[9px] text-slate-400">across queue</span>
+                          </div>
+                          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                              <p className="text-[10px] font-bold text-slate-400 uppercase">Rate</p>
+                              <p className="text-base font-black text-emerald-700">₹0.40</p>
+                              <span className="text-[9px] text-slate-400">per notice</span>
+                          </div>
+                          <div className={`p-2.5 rounded-xl border ${
+                              (bulkPreviewModal.gatewayStatus?.balance || 0) >= (bulkStats.selectedCount * 0.40)
+                                  ? 'bg-emerald-50/50 border-emerald-200'
+                                  : 'bg-red-50 border-red-200'
+                          }`}>
+                              <p className="text-[10px] font-bold text-slate-400 uppercase">Est. Cost</p>
+                              <p className="text-base font-black text-slate-900">₹{(bulkStats.selectedCount * 0.40).toFixed(2)}</p>
+                              <span className={`text-[9px] font-bold ${
+                                  (bulkPreviewModal.gatewayStatus?.balance || 0) >= (bulkStats.selectedCount * 0.40)
+                                      ? 'text-emerald-700'
+                                      : 'text-red-600'
+                              }`}>
+                                  Bal: ₹{Number(bulkPreviewModal.gatewayStatus?.balance || 0).toFixed(2)}
+                              </span>
+                          </div>
+                      </div>
+
+                      {/* Official Sender Banner */}
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2">
+                              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                              <span className="font-bold text-slate-700">Official Sender Line:</span>
+                              <span className="font-mono font-black text-emerald-700">
+                                  {bulkPreviewModal.gatewayStatus?.phone ? `+${bulkPreviewModal.gatewayStatus.phone}` : 'Checking line...'}
+                              </span>
+                          </div>
+                          <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                              Meta Verified
+                          </span>
+                      </div>
+
+                      {/* Live WhatsApp Chat Bubble Preview */}
+                      <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                                  Live WhatsApp Template Preview (Sample)
+                              </span>
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                                  Template: fee_payment_direct_link
+                              </span>
+                          </div>
+
+                          <div className="bg-[#efeae2] p-4 rounded-2xl border border-slate-200 shadow-inner">
+                              <div className="bg-white rounded-2xl rounded-tl-xs p-3.5 shadow-sm max-w-[92%] border border-slate-100 space-y-2 text-xs">
+                                  <div className="flex items-center gap-1.5 text-emerald-700 font-black text-[11px] border-b border-slate-100 pb-1.5">
+                                      <FaWhatsapp className="text-emerald-500 text-sm" />
+                                      <span>{school?.name || 'School Name'}</span>
+                                      <span className="text-[9px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-bold ml-auto">Official Notice</span>
+                                  </div>
+                                  <p className="font-bold text-slate-800 text-[11px]">
+                                      Dear Parent <span className="font-black text-slate-900">{bulkPreviewModal.sampleStudent?.father || bulkPreviewModal.sampleStudent?.guardian_name || 'Parent'}</span>,
+                                  </p>
+                                  <p className="text-slate-600 text-[11px] leading-relaxed">
+                                      This is an official communication regarding the pending tuition fee for student:
+                                  </p>
+                                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1 text-[11px]">
+                                      <div className="flex justify-between">
+                                          <span className="text-slate-500">Student:</span>
+                                          <span className="font-bold text-slate-800">{bulkPreviewModal.sampleStudent?.name || 'Student Name'}</span>
+                                      </div>
+                                      <div className="flex justify-between">
+                                          <span className="text-slate-500">Pending Fee:</span>
+                                          <span className="font-black text-red-600">
+                                              ₹{(bulkPreviewModal.sampleStudent?.feeDetails?.totalAmount || 2500).toLocaleString('en-IN')}
+                                          </span>
+                                      </div>
+                                      <div className="flex justify-between">
+                                          <span className="text-slate-500">Due Date:</span>
+                                          <span className="font-bold text-slate-700">
+                                              {bulkPreviewModal.sampleStudent?.feeDetails?.nearestDueDate 
+                                                  ? new Date(bulkPreviewModal.sampleStudent.feeDetails.nearestDueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+                                                  : '15th of this month'}
+                                          </span>
+                                      </div>
+                                  </div>
+                                  <p className="text-[10px] text-slate-500 italic">
+                                      * Please pay on or before the due date to avoid late fine charges.
+                                  </p>
+                                  <div className="text-[9px] text-slate-400 text-right flex items-center justify-end gap-1 font-mono pt-1">
+                                      <span>{new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                                      <span className="text-emerald-500">✓✓</span>
+                                  </div>
+                              </div>
+                          </div>
+                      </div>
+
+                      {/* Low Balance Warning if Applicable */}
+                      {(bulkPreviewModal.gatewayStatus?.balance || 0) < (bulkStats.selectedCount * 0.40) && (
+                          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs font-semibold flex items-start gap-2">
+                              <FaExclamationTriangle className="text-red-500 shrink-0 mt-0.5" />
+                              <span>
+                                  <strong>Insufficient Credits Warning:</strong> Wallet balance (₹{Number(bulkPreviewModal.gatewayStatus?.balance || 0).toFixed(2)}) is less than the required dispatch cost (₹{(bulkStats.selectedCount * 0.40).toFixed(2)}). Please recharge credits in NovaMsg to complete the full batch.
+                              </span>
+                          </div>
+                      )}
+                  </div>
+
+                  {/* Modal Footer */}
+                  <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+                      <button
+                          type="button"
+                          onClick={() => setBulkPreviewModal(prev => ({ ...prev, isOpen: false }))}
+                          className="py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all cursor-pointer shadow-xs active:scale-95"
+                      >
+                          Cancel
+                      </button>
+
+                      <button
+                          type="button"
+                          onClick={() => {
+                              setBulkPreviewModal(prev => ({ ...prev, isOpen: false }));
+                              handleStartBulkDispatch('whatsapp');
+                          }}
+                          className="py-2.5 px-5 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-800 text-white text-xs font-black shadow-lg shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                      >
+                          <FaWhatsapp className="text-base" />
+                          <span>Confirm & Dispatch ({bulkStats.selectedCount} Messages)</span>
+                      </button>
+                  </div>
               </div>
           </div>
       , document.body)}

@@ -29,7 +29,7 @@ export default function SchoolFeeAnalytics() {
       if (!url) return null;
       if (url.startsWith('http')) return url;
       const cleanPath = url.startsWith('/') ? url : `/${url}`;
-      return `http://localhost:5000/api${cleanPath}`;
+      return `https://cfac.in/api${cleanPath}`;
   };
 
   useEffect(() => {
@@ -61,7 +61,7 @@ export default function SchoolFeeAnalytics() {
     }
 
     try {
-      const res = await fetch(`http://localhost:5000/api/invoices/school/${currentSchool.code}`);
+      const res = await fetch(`https://cfac.in/api/invoices/school/${currentSchool.code}`);
       if (res.ok) {
           const rawInvoices = await res.json();
           const cleanInvoices = rawInvoices.map(inv => ({

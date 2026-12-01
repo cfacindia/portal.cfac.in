@@ -37,7 +37,7 @@ export default function ManageSchools() {
   const fetchSchools = async () => {
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:5000/api/schools');
+      const res = await fetch('https://cfac.in/api/schools');
       const data = await res.json();
       setSchools(data);
     } catch (err) {
@@ -50,7 +50,7 @@ export default function ManageSchools() {
 
   const fetchDynamicCourses = async () => {
       try {
-          const res = await fetch('http://localhost:5000/api/streams');
+          const res = await fetch('https://cfac.in/api/streams');
           if (res.ok) {
               const data = await res.json();
               const formatted = data.map(s => s.category ? `${s.category} - ${s.name}` : s.name);
@@ -82,7 +82,7 @@ export default function ManageSchools() {
       uploadData.append('school_file', file); 
 
       try {
-          const res = await fetch('http://localhost:5000/api/upload/school', {
+          const res = await fetch('https://cfac.in/api/upload/school', {
               method: 'POST',
               body: uploadData
           });
@@ -147,7 +147,7 @@ export default function ManageSchools() {
   // =====================================================================
   const performDatabaseSave = async () => {
       setMessage("Saving school profile...");
-      const url = isEditing ? `http://localhost:5000/api/schools/${formData.id}` : 'http://localhost:5000/api/schools';
+      const url = isEditing ? `https://cfac.in/api/schools/${formData.id}` : 'https://cfac.in/api/schools';
       const method = isEditing ? 'PUT' : 'POST';
 
       // SECURELY UPDATE JSON WITHOUT DESTROYING OLD DATA
@@ -243,7 +243,7 @@ export default function ManageSchools() {
       else if (formData.payment_mode === 'Razorpay') paymentDetailString = formData.razorpay_key;
 
       try {
-          const res = await fetch('http://localhost:5000/api/schools/send-otp', {
+          const res = await fetch('https://cfac.in/api/schools/send-otp', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -278,7 +278,7 @@ export default function ManageSchools() {
       setMessage("Verifying code securely...");
 
       try {
-          const verifyRes = await fetch('http://localhost:5000/api/schools/verify-otp', {
+          const verifyRes = await fetch('https://cfac.in/api/schools/verify-otp', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ email: formData.contact_email, otp: otpModal.otpInput })
@@ -303,7 +303,7 @@ export default function ManageSchools() {
   const deleteSchool = async (id) => {
     if(!confirm("Are you sure you want to delete this school?")) return;
     try {
-        await fetch(`http://localhost:5000/api/schools/${id}`, { method: 'DELETE' });
+        await fetch(`https://cfac.in/api/schools/${id}`, { method: 'DELETE' });
         fetchSchools();
     } catch(e) { console.error(e); }
   };
@@ -356,7 +356,7 @@ export default function ManageSchools() {
       document.body.removeChild(textArea);
   };
 
-  const getImageUrl = (url) => url ? (url.startsWith('http') ? url : `http://localhost:5000/api${url}`) : null;
+  const getImageUrl = (url) => url ? (url.startsWith('http') ? url : `https://cfac.in/api${url}`) : null;
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 animate-fade-in pb-12 font-sans relative">

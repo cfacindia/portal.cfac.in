@@ -39,9 +39,14 @@ export default function PendingWhatsAppRequests() {
     const [copiedTenant, setCopiedTenant] = useState(null);
     const [toastMessage, setToastMessage] = useState(null);
 
-    const CFAC_API = process.env.NEXT_PUBLIC_CFAC_API || 'http://localhost:5000/api';
-    const NOVAMSG_WEB_URL = process.env.NEXT_PUBLIC_NOVAMSG_URL || 'https://localhost:3000';
-    const NOVAMSG_API = process.env.NEXT_PUBLIC_NOVAMSG_BACKEND || 'http://localhost:5000';
+    const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    const CFAC_API = process.env.NEXT_PUBLIC_CFAC_API || (isLocal ? 'http://localhost:5000/api' : 'https://cfac.in/api');
+    const NOVAMSG_WEB_URL = isLocal
+        ? (process.env.NEXT_PUBLIC_NOVAMSG_URL?.includes('localhost') ? process.env.NEXT_PUBLIC_NOVAMSG_URL : 'http://localhost:3000')
+        : 'https://novamsg.cfac.in';
+    const NOVAMSG_API = isLocal
+        ? (process.env.NEXT_PUBLIC_NOVAMSG_BACKEND || 'http://localhost:5000')
+        : 'https://novamsg-api.cfac.in';
 
     useEffect(() => {
         loadData();

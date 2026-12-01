@@ -56,7 +56,7 @@ export default function SchoolSyllabusModule() {
 
     const loadDashboardData = async (schoolCode) => {
         try {
-            const schoolRes = await fetch(`http://localhost:5000/api/schools/code/${schoolCode}`);
+            const schoolRes = await fetch(`https://cfac.in/api/schools/code/${schoolCode}`);
             let myCourses = [];
             
             if (schoolRes.ok) {
@@ -75,7 +75,7 @@ export default function SchoolSyllabusModule() {
             setAuthorizedCourses(myCourses);
             if (myCourses.length > 0) setSelectedCourse(myCourses[0]);
 
-            const lpRes = await fetch('http://localhost:5000/api/lesson-plans');
+            const lpRes = await fetch('https://cfac.in/api/lesson-plans');
             if (lpRes.ok) {
                 const allSyllabus = await lpRes.json();
                 
@@ -172,7 +172,7 @@ export default function SchoolSyllabusModule() {
                     let path = link.trim().replace(/^["']|["']$/g, ''); 
                     if (path.startsWith('http')) return path;
                     let cleanPath = path.replace(/^\/+/, ''); 
-                    if (cleanPath.startsWith('uploads/')) return `http://localhost:5000/api/${cleanPath}`; 
+                    if (cleanPath.startsWith('uploads/')) return `https://cfac.in/api/${cleanPath}`; 
                     return `https://cfac.in/${cleanPath}`;
                 }).filter(p => p !== 'https://cfac.in/');
             } catch(e) { console.error("Image parsing error", e); }

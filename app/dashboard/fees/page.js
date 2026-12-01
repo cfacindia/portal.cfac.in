@@ -36,8 +36,8 @@ export default function FeeManagementDashboard() {
   const fetchData = async () => {
     try {
         const [feesRes, schoolsRes] = await Promise.all([
-            fetch('http://localhost:5000/api/fee-structures?t=' + new Date().getTime(), { headers: { 'Cache-Control': 'no-cache' } }),
-            fetch('http://localhost:5000/api/schools')
+            fetch('https://cfac.in/api/fee-structures?t=' + new Date().getTime(), { headers: { 'Cache-Control': 'no-cache' } }),
+            fetch('https://cfac.in/api/schools')
         ]);
         
         if (feesRes.ok) {
@@ -177,7 +177,7 @@ export default function FeeManagementDashboard() {
       if(window.confirm(`Delete the Fee Master configuration for these ${group.courses.length} course(s) in ${group.school_name}?`)) {
           try {
               const target_courses = group.courses.map(c => `${c.stream_name} - ${c.course_name}`);
-              const res = await fetch(`http://localhost:5000/api/fee-structures/bulk-delete`, { 
+              const res = await fetch(`https://cfac.in/api/fee-structures/bulk-delete`, { 
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ school_code: group.school_code, target_courses })
@@ -212,7 +212,7 @@ export default function FeeManagementDashboard() {
     };
 
     try {
-      const response = await fetch('http://localhost:5000/api/fee-structures/bulk', {
+      const response = await fetch('https://cfac.in/api/fee-structures/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)

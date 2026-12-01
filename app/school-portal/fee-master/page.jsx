@@ -92,7 +92,7 @@ export default function SchoolFeeBuilder() {
     const sessionToFetch = targetSession || selectedSession || localStorage.getItem('cfac_selected_session') || '2026';
     setLoading(true);
     try {
-        const schoolRes = await fetch(`http://localhost:5000/api/schools/code/${currentSchool.code}`);
+        const schoolRes = await fetch(`https://cfac.in/api/schools/code/${currentSchool.code}`);
         if (schoolRes.ok) {
             const liveSchool = await schoolRes.json();
             if (liveSchool && liveSchool.courses_offered) {
@@ -108,12 +108,12 @@ export default function SchoolFeeBuilder() {
         }
 
         try {
-            const batchRes = await fetch(`http://localhost:5000/api/batches/${currentSchool.code}`);
+            const batchRes = await fetch(`https://cfac.in/api/batches/${currentSchool.code}`);
             if (batchRes.ok) setBatches(await batchRes.json());
         } catch(e) { console.error("Batch fetch failed"); }
 
         try {
-            const sessRes = await fetch(`http://localhost:5000/api/school-sessions/${currentSchool.code}`);
+            const sessRes = await fetch(`https://cfac.in/api/school-sessions/${currentSchool.code}`);
             if (sessRes.ok) {
                 const sessData = await sessRes.json();
                 const available = (sessData.sessions || []).filter(s => s.is_activated || s.status === 'Active' || s.session_name === '2026');
@@ -125,14 +125,14 @@ export default function SchoolFeeBuilder() {
         } catch(e) { console.error("School sessions fetch failed"); }
 
         try {
-            const stuRes = await fetch(`http://localhost:5000/api/students?school_code=${encodeURIComponent(currentSchool.code)}&session=${encodeURIComponent(sessionToFetch)}`);
+            const stuRes = await fetch(`https://cfac.in/api/students?school_code=${encodeURIComponent(currentSchool.code)}&session=${encodeURIComponent(sessionToFetch)}`);
             if (stuRes.ok) {
                 const schoolStu = await stuRes.json();
                 setStudents(schoolStu.filter(s => s.enrollment_status === 'Active'));
             }
         } catch(e) { console.error("Students fetch failed"); }
 
-        const res = await fetch(`http://localhost:5000/api/fee-structures?session=${encodeURIComponent(sessionToFetch)}&t=${new Date().getTime()}`);
+        const res = await fetch(`https://cfac.in/api/fee-structures?session=${encodeURIComponent(sessionToFetch)}&t=${new Date().getTime()}`);
         
         if (res.ok) {
             const allFees = await res.json();
@@ -331,7 +331,7 @@ export default function SchoolFeeBuilder() {
   const handleDeleteMaster = async (group) => {
       if(window.confirm(`Are you sure you want to delete this fee structure for ${group.courses.length} course(s)?`)) {
           try {
-              const res = await fetch(`http://localhost:5000/api/fee-structures/bulk-delete`, { 
+              const res = await fetch(`https://cfac.in/api/fee-structures/bulk-delete`, { 
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ 
@@ -355,7 +355,7 @@ export default function SchoolFeeBuilder() {
             if (!newBatchName.trim()) return alert("Please provide a name for the new batch.");
             finalBatchName = newBatchName.trim();
             try {
-                fetch('http://localhost:5000/api/batches', {
+                fetch('https://cfac.in/api/batches', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ school_code: school.code, batch_name: finalBatchName, assigned_courses: formConfig.target_courses })
@@ -405,7 +405,7 @@ export default function SchoolFeeBuilder() {
     };
 
     try {
-      const response = await fetch('http://localhost:5000/api/fee-structures/bulk', {
+      const response = await fetch('https://cfac.in/api/fee-structures/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -459,7 +459,7 @@ export default function SchoolFeeBuilder() {
       
       for (const id of added) {
           const stu = students.find(s => s.id === id);
-          promises.push(fetch(`http://localhost:5000/api/students/${id}/assign-batch`, {
+          promises.push(fetch(`https://cfac.in/api/students/${id}/assign-batch`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ batch_name: assignModalData.batch_name, school_code: school.code, stream: stu.stream, class_grade: stu.class_grade })
@@ -468,7 +468,7 @@ export default function SchoolFeeBuilder() {
       
       for (const id of removed) {
           const stu = students.find(s => s.id === id);
-          promises.push(fetch(`http://localhost:5000/api/students/${id}/assign-batch`, {
+          promises.push(fetch(`https://cfac.in/api/students/${id}/assign-batch`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ batch_name: '', school_code: school.code, stream: stu.stream, class_grade: stu.class_grade })
@@ -477,7 +477,7 @@ export default function SchoolFeeBuilder() {
       
       try {
           await Promise.all(promises);
-          const stuRes = await fetch('http://localhost:5000/api/students');
+          const stuRes = await fetch('https://cfac.in/api/students');
           if (stuRes.ok) {
               const allStu = await stuRes.json();
               setStudents(allStu.filter(s => s.school_code === school.code && s.enrollment_status === 'Active'));
@@ -1050,7 +1050,7 @@ export default function SchoolFeeBuilder() {
                                                                   <input type="checkbox" checked={isSelected} readOnly className="w-4 h-4 accent-indigo-600 rounded" />
                                                               </div>
                                                               <div className="w-8 h-8 rounded-full bg-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-400 text-[10px] font-black">
-                                                                  {stu.photo_url ? <img src={`http://localhost:5000/api${stu.photo_url}`} className="w-full h-full object-cover" /> : stu.name.charAt(0)}
+                                                                  {stu.photo_url ? <img src={`https://cfac.in/api${stu.photo_url}`} className="w-full h-full object-cover" /> : stu.name.charAt(0)}
                                                               </div>
                                                               <div className="min-w-0 flex-1">
                                                                   <p className="text-xs font-bold text-slate-900 truncate">{stu.name}</p>

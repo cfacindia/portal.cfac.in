@@ -106,7 +106,7 @@ export default function SyllabusPage() {
 
       try {
           // 2. Silently fetch fresh data in the background
-          const res = await fetch('http://localhost:5000/api/lesson-plans');
+          const res = await fetch('https://cfac.in/api/lesson-plans');
           if (res.ok) {
               const data = await res.json();
               const myLessons = data.filter(l => 
@@ -173,7 +173,7 @@ export default function SyllabusPage() {
           setTranslatedActiveLesson(null); // Clear previous translation view
 
           try {
-              const res = await fetch('http://localhost:5000/api/lesson-plans/translate', {
+              const res = await fetch('https://cfac.in/api/lesson-plans/translate', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
@@ -270,7 +270,7 @@ export default function SyllabusPage() {
                   
                   let cleanPath = path.replace(/^\/+/, ''); 
                   if (cleanPath.startsWith('uploads/')) {
-                      return `http://localhost:5000/api/${cleanPath}`; 
+                      return `https://cfac.in/api/${cleanPath}`; 
                   }
                   return `https://cfac.in/${cleanPath}`;
               }).filter(Boolean); 

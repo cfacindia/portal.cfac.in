@@ -53,11 +53,11 @@ export default function AdmitCardGenerator() {
   }, [selectedSchool, selectedStream, selectedCourse, session]);
 
   const fetchSchools = async () => {
-      try { const res = await fetch('http://localhost:5000/api/schools'); if (res.ok) setSchools(await res.json()); } catch (e) {}
+      try { const res = await fetch('https://cfac.in/api/schools'); if (res.ok) setSchools(await res.json()); } catch (e) {}
   };
 
   const fetchStreams = async () => {
-      try { const res = await fetch('http://localhost:5000/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (e) {}
+      try { const res = await fetch('https://cfac.in/api/streams'); if (res.ok) setDbStreams(await res.json()); } catch (e) {}
   };
 
   const loadRoster = async () => {
@@ -68,14 +68,14 @@ export default function AdmitCardGenerator() {
 	  setSelectedStudentIds([]); // Clear selection when fetching a new roster
       try {
           // FAST FETCH: Asks the DB for the exact examinees needed for the selected session
-          const stuRes = await fetch(`http://localhost:5000/api/students/roster?school_code=${encodeURIComponent(selectedSchool)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}&session=${encodeURIComponent(session)}`);
+          const stuRes = await fetch(`https://cfac.in/api/students/roster?school_code=${encodeURIComponent(selectedSchool)}&stream=${encodeURIComponent(selectedStream)}&class_grade=${encodeURIComponent(selectedCourse)}&session=${encodeURIComponent(session)}`);
           
           if (stuRes.ok) {
               setStudents(await stuRes.json());
           }
 
           // Fetch Subjects (No marks needed for admit cards!)
-          const subRes = await fetch(`http://localhost:5000/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
+          const subRes = await fetch(`https://cfac.in/api/exam-subjects?stream=${encodeURIComponent(selectedStream)}&course=${encodeURIComponent(selectedCourse)}`);
           if (subRes.ok) setSubjects(await subRes.json());
 
       } catch (err) { 
@@ -246,7 +246,7 @@ export default function AdmitCardGenerator() {
                                                       <div className="grid grid-cols-[125px_1fr]"><span className="opacity-90 whitespace-nowrap">EXAM CENTER :</span> <span className="font-black leading-tight truncate">{displayExamCenter}.</span></div>
                                                   </div>
                                                   <div className="w-[20mm] h-[26mm] border-[1.5px] border-black bg-white flex items-center justify-center overflow-hidden shrink-0 ml-2 p-0.5 z-20">
-                                                      {student.photo_url ? <img src={`http://localhost:5000/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="text-[7px] text-gray-400 font-bold">PHOTO</span>}
+                                                      {student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="text-[7px] text-gray-400 font-bold">PHOTO</span>}
                                                   </div>
                                               </div>
 
@@ -488,7 +488,7 @@ export default function AdmitCardGenerator() {
                                                       onChange={() => handleSelectStudent(student.id)}
                                                       className="w-4 h-4 cursor-pointer accent-blue-600 rounded"
                                                   />
-                                                  <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`http://localhost:5000/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-black">{student.name.charAt(0)}</span>}</div>
+                                                  <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden shrink-0">{student.photo_url ? <img src={`https://cfac.in/api${student.photo_url}`} className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-black">{student.name.charAt(0)}</span>}</div>
                                                   <div><p className="font-black text-slate-900">{student.name}</p><p className="text-[10px] font-bold text-slate-400 font-mono mt-0.5">{student.registration_no}</p></div>
                                               </div>
                                           </td>

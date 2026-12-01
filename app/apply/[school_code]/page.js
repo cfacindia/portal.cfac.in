@@ -25,7 +25,7 @@ export default function PublicRegistrationForm() {
   const [files, setFiles] = useState({ photo: null, age_proof: null });
 
   useEffect(() => {
-      fetch(`http://localhost:5000/api/schools/code/${schoolCode}`)
+      fetch(`https://cfac.in/api/schools/code/${schoolCode}`)
           .then(res => {
               if(!res.ok) throw new Error("School not found");
               return res.json();
@@ -76,7 +76,7 @@ export default function PublicRegistrationForm() {
       if(files.age_proof) submitData.append('age_proof', files.age_proof);
 
       try {
-          const res = await fetch('http://localhost:5000/api/students', { method: 'POST', body: submitData });
+          const res = await fetch('https://cfac.in/api/students', { method: 'POST', body: submitData });
           
           if (res.ok) {
               const data = await res.json();

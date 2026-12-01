@@ -39,7 +39,7 @@ export default function SchoolPortalLayout({ children }) {
         const parsedSchool = JSON.parse(stored);
         setSchool(parsedSchool);
 
-        fetch(`http://localhost:5000/api/schools/code/${parsedSchool.code}`)
+        fetch(`https://cfac.in/api/schools/code/${parsedSchool.code}`)
             .then(res => res.json())
             .then(liveData => {
                 let liveFeatures = {};
@@ -55,7 +55,7 @@ export default function SchoolPortalLayout({ children }) {
                 setLoading(false);
 
                 // Check if any upcoming academic session exists globally
-                fetch('http://localhost:5000/api/academic-sessions')
+                fetch('https://cfac.in/api/academic-sessions')
                     .then(res => res.json())
                     .then(sessions => {
                         if (Array.isArray(sessions)) {
@@ -67,7 +67,7 @@ export default function SchoolPortalLayout({ children }) {
                 const currSession = localStorage.getItem('cfac_selected_session') || '2026';
                 const cacheKey = `cfac_inv_cache_${parsedSchool.code}_${currSession}`;
                 if (!sessionStorage.getItem(cacheKey)) {
-                    fetch(`http://localhost:5000/api/invoices/school/${parsedSchool.code}?session=${encodeURIComponent(currSession)}`)
+                    fetch(`https://cfac.in/api/invoices/school/${parsedSchool.code}?session=${encodeURIComponent(currSession)}`)
                         .then(r => r.json())
                         .then(d => sessionStorage.setItem(cacheKey, JSON.stringify(d)))
                         .catch(()=>{});
@@ -142,7 +142,7 @@ export default function SchoolPortalLayout({ children }) {
     };
 
     const isEnabled = (moduleKey) => {
-        if (moduleKey === 'whatsapp_crm' || moduleKey === 'financial_statement') {
+        if (moduleKey === 'whatsapp_crm' || moduleKey === 'financial_statement' || moduleKey === 'session_transition') {
             return features?.[moduleKey]?.enabled === true;
         }
         if (!features[moduleKey]) return true; 
@@ -153,7 +153,7 @@ export default function SchoolPortalLayout({ children }) {
     if (!mounted) return null;
     if (loading) return <div className="min-h-screen flex items-center justify-center bg-[#f1f5f9] font-black text-slate-400 tracking-widest uppercase animate-pulse text-sm">Initializing Executive Portal...</div>;
 
-    const schoolLogo = school?.logo_url ? `http://localhost:5000/api${school.logo_url}` : null;
+    const schoolLogo = school?.logo_url ? `https://cfac.in/api${school.logo_url}` : null;
     const pageTitle = currentPath.split('/').filter(Boolean).pop()?.replace('-', ' ').toUpperCase() || 'DASHBOARD';
 
     // Added bold strokeWidths and specific vibrant colors for dark backgrounds
@@ -179,7 +179,7 @@ export default function SchoolPortalLayout({ children }) {
         { title: "Fees & Finance", showSection: isEnabled('fee_master') || isEnabled('fee_approvals') || isEnabled('payment_gateway') || features?.fee_approvals?.show_reports !== false,
             items: [ 
                 { name: 'Fee Master Builder', iconColor: 'text-emerald-500', icon: <Wallet className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/fee-master', show: isEnabled('fee_master') }, 
-                { name: 'Next Session Setup', iconColor: 'text-amber-400', icon: <Calendar className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/session-transition', show: hasUpcomingSession && isEnabled('session_transition') },
+                { name: 'Next Session Setup', iconColor: 'text-amber-400', icon: <Calendar className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/session-transition', show: isEnabled('session_transition') },
                 { name: 'Fee Approvals', iconColor: 'text-teal-400', icon: <CheckSquare className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/fee-approvals', show: isEnabled('fee_approvals') },
                 { name: 'Fee Analytics', iconColor: 'text-blue-400', icon: <BarChart3 className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/fee-analytics', show: features?.fee_approvals?.show_reports !== false },
                 { name: 'Fee Gateway Setup', iconColor: 'text-slate-300', icon: <Settings className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/payment-setup', show: isEnabled('payment_gateway') },

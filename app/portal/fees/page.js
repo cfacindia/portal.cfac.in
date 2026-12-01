@@ -39,6 +39,9 @@ export default function FeeDetailsPage() {
   const [walletHistory, setWalletHistory] = useState([]);
   const [liveWalletBalance, setLiveWalletBalance] = useState(0);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [arrearsData, setArrearsData] = useState(null);
+  const [showArrearsBreakdownModal, setShowArrearsBreakdownModal] = useState(false);
+  const [isArrearsPayment, setIsArrearsPayment] = useState(false);
 
   // RAZORPAY CONFIG
   const RAZORPAY_API_KEY = "rzp_live_CoJvdRXbYzhkq8"; 
@@ -54,6 +57,23 @@ export default function FeeDetailsPage() {
       window.addEventListener('popstate', handleBackButton);
       return () => window.removeEventListener('popstate', handleBackButton);
   }, [selectedInvoices, showHistoryModal]);
+
+  const openArrearsPaymentModal = () => {
+      if (!arrearsData || !arrearsData.past_arrears || !arrearsData.past_arrears.total_arrears) return;
+      const syntheticArrearInv = {
+          id: 'arrears-consolidated',
+          fee_category: 'Previous Year Due / Arrears (Session 2026)',
+          amount: arrearsData.past_arrears.total_arrears,
+          original_amount: arrearsData.past_arrears.total_arrears,
+          session_name: '2027',
+          is_arrears: true
+      };
+      setIsArrearsPayment(true);
+      setSelectedInvoices([syntheticArrearInv]);
+      setBulkAvailableInvoices([syntheticArrearInv]);
+      setIsBulkPayment(false);
+      window.history.pushState({ modal: 'open' }, '', window.location.pathname + '#pay');
+  };
 
   const openPaymentModal = (invoicesToPay, isBulk = false) => {
       const arr = Array.isArray(invoicesToPay) ? invoicesToPay : [invoicesToPay];
@@ -116,15 +136,15 @@ export default function FeeDetailsPage() {
 
   const fetchData = async (studentData) => {
       try {
-          const invRes = await fetch(`http://localhost:5000/api/invoices/${studentData.registration_no}`);
+          const invRes = await fetch(`https://cfac.in/api/invoices/${studentData.registration_no}`);
           const invData = await invRes.json();
           setInvoices(invData);
 
-          const schRes = await fetch(`http://localhost:5000/api/schools/code/${studentData.school_code}`);
+          const schRes = await fetch(`https://cfac.in/api/schools/code/${studentData.school_code}`);
           const schData = await schRes.json();
           setSchool(schData);
 
-          const histRes = await fetch(`http://localhost:5000/api/wallet-history/${studentData.id}`);
+          const histRes = await fetch(`https://cfac.in/api/wallet-history/${studentData.id}`);
           if (histRes.ok) {
               const histData = await histRes.json();
               const sortedHistory = [...histData].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
@@ -149,7 +169,7 @@ export default function FeeDetailsPage() {
       if (selectedInvoices.length === 0) return; 
       setPaymentProcessing(true);
       
-      const endpoint = isBulkPayment ? 'http://localhost:5000/api/razorpay/create-order-bulk' : 'http://localhost:5000/api/razorpay/create-order';
+      const endpoint = isBulkPayment ? 'https://cfac.in/api/razorpay/create-order-bulk' : 'https://cfac.in/api/razorpay/create-order';
       const bodyObj = isBulkPayment ? { invoice_ids: selectedInvoices.map(i => i.id) } : { invoice_id: selectedInvoices[0].id };
 
       try {
@@ -166,7 +186,7 @@ export default function FeeDetailsPage() {
           if (school?.logo_url) {
               absoluteLogoUrl = school.logo_url.startsWith('http') 
                   ? school.logo_url 
-                  : `http://localhost:5000/api${school.logo_url}`; 
+                  : `https://cfac.in/api${school.logo_url}`; 
           }
 
           const options = {
@@ -181,7 +201,7 @@ export default function FeeDetailsPage() {
               handler: async function (response) {
                   setPaymentProcessing(true);
                   try {
-                      const verifyEndpoint = isBulkPayment ? 'http://localhost:5000/api/razorpay/verify-payment-bulk' : 'http://localhost:5000/api/razorpay/verify-payment';
+                      const verifyEndpoint = isBulkPayment ? 'https://cfac.in/api/razorpay/verify-payment-bulk' : 'https://cfac.in/api/razorpay/verify-payment';
                       const verifyBodyObj = isBulkPayment 
                           ? { razorpay_payment_id: response.razorpay_payment_id, invoice_ids: selectedInvoices.map(i => i.id) }
                           : { razorpay_payment_id: response.razorpay_payment_id, invoice_id: selectedInvoices[0].id };
@@ -242,7 +262,7 @@ export default function FeeDetailsPage() {
       let verificationClue = "Online Gateway";
       if (school?.payment_mode === 'UPI') verificationClue = `Via Premium QR. Note: ${magicNote}`;
 
-      const manualEndpoint = isBulkPayment ? 'http://localhost:5000/api/invoices/bulk-pay' : `http://localhost:5000/api/invoices/${selectedInvoices[0].id}/pay`;
+      const manualEndpoint = isBulkPayment ? 'https://cfac.in/api/invoices/bulk-pay' : `https://cfac.in/api/invoices/${selectedInvoices[0].id}/pay`;
       const manualBodyObj = isBulkPayment 
           ? { method: school?.payment_mode || 'UPI', transaction_id: verificationClue, invoice_ids: selectedInvoices.map(i => i.id) }
           : { method: school?.payment_mode || 'UPI', transaction_id: verificationClue };
@@ -696,6 +716,57 @@ export default function FeeDetailsPage() {
                       <FaChevronRight className="text-indigo-500 text-xs shrink-0" />
                   </button>
               )}
+          </div>
+      )}
+
+      {/* PREVIOUS YEAR ARREARS CARD (SESSION 2026 DUES CARRIED FORWARD) */}
+      {sessionView === '2027' && arrearsData && arrearsData.past_arrears && arrearsData.past_arrears.total_arrears > 0 && (
+          <div className="bg-gradient-to-br from-amber-500 via-orange-500 to-red-600 rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white shadow-lg relative overflow-hidden animate-fade-in border border-amber-300/40">
+              <div className="absolute -top-10 -right-10 w-44 h-44 bg-white/10 rounded-full blur-2xl pointer-events-none" />
+              <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                  <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 backdrop-blur-md text-[10px] font-black uppercase tracking-wider">
+                              <FaHistory className="text-amber-200 text-[10px]" /> Previous Year Due
+                          </span>
+                          {arrearsData.is_past_session_locked ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/25 text-[10px] font-bold text-amber-100">
+                                  <FaLock className="text-[9px]" /> Session 2026 Finalized
+                              </span>
+                          ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/20 text-[10px] font-bold text-amber-100">
+                                  Session 2026 Outstanding
+                              </span>
+                          )}
+                      </div>
+                      <h3 className="text-lg sm:text-2xl font-black tracking-tight leading-snug">
+                          Carried-Forward Balance: ₹{Number(arrearsData.past_arrears.total_arrears).toLocaleString('en-IN')}
+                      </h3>
+                      <p className="text-amber-100 text-xs sm:text-sm max-w-xl leading-relaxed">
+                          Unpaid fees from Session 2026 have been safely carried forward. Any payment made will be officially credited and receipted under Session 2027 accounts.
+                      </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto shrink-0">
+                      <button
+                          type="button"
+                          onClick={() => setShowArrearsBreakdownModal(true)}
+                          className="bg-white/20 hover:bg-white/30 text-white font-bold px-4 py-2.5 rounded-xl border border-white/30 text-xs sm:text-sm transition-all text-center flex items-center justify-center gap-2"
+                      >
+                          <FaInfoCircle className="text-xs" />
+                          <span>View Breakdown ({arrearsData.past_arrears.invoices.length})</span>
+                      </button>
+                      {liveFeatures?.student_portal_fees?.allow_online_payments && (
+                          <button
+                              type="button"
+                              onClick={openArrearsPaymentModal}
+                              className="bg-white text-orange-950 hover:bg-amber-50 font-black px-5 py-2.5 rounded-xl shadow-md text-xs sm:text-sm transition-transform active:scale-95 text-center flex items-center justify-center gap-2 whitespace-nowrap"
+                          >
+                              <FaBolt className="text-amber-500 text-sm" />
+                              <span>Pay Arrears Online</span>
+                          </button>
+                      )}
+                  </div>
+              </div>
           </div>
       )}
 
@@ -1331,6 +1402,94 @@ export default function FeeDetailsPage() {
       </div>
 
       {/* STUDENT WALLET HISTORY MODAL */}
+      {/* ARREARS ITEMIZED BREAKDOWN MODAL */}
+      {mounted && showArrearsBreakdownModal && arrearsData && createPortal(
+          <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+              <div className="bg-white rounded-2xl sm:rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-100 space-y-4 max-h-[85vh] flex flex-col">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                      <div>
+                          <h3 className="text-base sm:text-lg font-black text-slate-900">
+                              Previous Year Fee Breakdown
+                          </h3>
+                          <p className="text-xs font-semibold text-slate-500">
+                              Itemized past session unpaid invoices
+                          </p>
+                      </div>
+                      <button
+                          type="button"
+                          onClick={() => setShowArrearsBreakdownModal(false)}
+                          className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                      >
+                          <FaTimes className="text-base" />
+                      </button>
+                  </div>
+
+                  <div className="overflow-y-auto space-y-2.5 pr-1 custom-scrollbar flex-1">
+                      {arrearsData.past_arrears.invoices.map((inv) => (
+                          <div key={inv.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 flex items-center justify-between gap-3">
+                              <div>
+                                  <div className="flex items-center gap-2">
+                                      <span className="font-mono text-[11px] font-bold text-slate-500 bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                                          INV-#{inv.id}
+                                      </span>
+                                      <span className="text-xs font-bold text-slate-900">
+                                          {inv.fee_category}
+                                      </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 mt-1">
+                                      Session {inv.session_name || '2026'} • Due: {inv.due_date ? new Date(inv.due_date).toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'}) : '—'}
+                                  </p>
+                                  {inv.concession_remarks && (
+                                      <p className="text-[10px] text-amber-700 mt-0.5 italic">
+                                          {inv.concession_remarks}
+                                      </p>
+                                  )}
+                              </div>
+                              <div className="text-right shrink-0">
+                                  <span className="text-xs sm:text-sm font-black text-slate-900 tabular-nums block">
+                                      ₹{parseFloat(inv.amount).toLocaleString('en-IN')}
+                                  </span>
+                                  <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 inline-block mt-0.5">
+                                      Pending
+                                  </span>
+                              </div>
+                          </div>
+                      ))}
+                  </div>
+
+                  <div className="border-t border-slate-100 pt-3 flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-600">Total Arrears Payable:</span>
+                      <span className="text-base sm:text-lg font-black text-orange-600 tabular-nums">
+                          ₹{Number(arrearsData.past_arrears.total_arrears).toLocaleString('en-IN')}
+                      </span>
+                  </div>
+
+                  <div className="flex gap-2">
+                      <button
+                          type="button"
+                          onClick={() => setShowArrearsBreakdownModal(false)}
+                          className="flex-1 py-2.5 rounded-xl border border-slate-200 font-bold text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                          Close
+                      </button>
+                      {liveFeatures?.student_portal_fees?.allow_online_payments && (
+                          <button
+                              type="button"
+                              onClick={() => {
+                                  setShowArrearsBreakdownModal(false);
+                                  openArrearsPaymentModal();
+                              }}
+                              className="flex-1 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 font-extrabold text-xs text-white shadow-sm"
+                          >
+                              Pay Online Now
+                          </button>
+                      )}
+                  </div>
+              </div>
+          </div>,
+          document.body
+      )}
+
       {mounted && showHistoryModal && createPortal(
           <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-md p-0 sm:p-4">
               <div className="glass-panel w-full max-w-md mx-auto rounded-t-[2rem] sm:rounded-3xl shadow-2xl flex flex-col max-h-[85vh] animate-modal-slide overflow-hidden border border-white/40 relative">

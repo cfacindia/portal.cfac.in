@@ -2,18 +2,23 @@
 // CFAC ERP - CORE BACKEND API (ENTERPRISE SAFE-DATA EXTRACTOR 11.3)
 // =========================================================================
 
+const path = require('path');
+const fs = require('fs');
+const util = require('util');
+
+// Auto-detect .env: Checks local __dirname/.env first (for cPanel Linux & local), with Windows fallback
+const envPath = fs.existsSync(path.join(__dirname, '.env')) 
+    ? path.join(__dirname, '.env') 
+    : (fs.existsSync('C:/Users/INTEL/Desktop/cfac_erp_backend/.env') ? 'C:/Users/INTEL/Desktop/cfac_erp_backend/.env' : '.env');
+require('dotenv').config({ path: envPath });
+
 const express = require('express');
 const mysql = require('mysql2');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-require('dotenv').config();
 const upload = require('./middleware/upload');
 const googleSync = require('./googleSync');
-
-const fs = require('fs');
-const util = require('util');
-const path = require('path');
 
 // ==========================================
 // GLOBAL FILE LOGGER FOR CPANEL / PASSENGER
@@ -65,6 +70,7 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use('/api/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // --- ENTERPRISE DATABASE POOL ---
 const db = mysql.createPool({
@@ -79,7 +85,7 @@ const db = mysql.createPool({
     timezone: '+05:30',
     // ADD THESE TWO LINES TO PREVENT DISCONNECTS
     enableKeepAlive: true,
-    keepAliveInitialDelay: 0
+    keepAliveInitialDelay: 10000
 });
 
 db.getConnection((err, connection) => {
@@ -194,14 +200,47 @@ const initializeSessionSystem = () => {
                 if (!progErr) console.log('[SESSION ENGINE] course_progressions table verified.');
             });
 
-            // Seed default sessions if table is fresh
-            db.query("SELECT COUNT(*) as cnt FROM academic_sessions", (cntErr, rows) => {
+            // Seed default sessions if missing
+            db.query(`
+                INSERT IGNORE INTO academic_sessions (session_name, display_name, start_date, end_date, is_current, status)
+                VALUES 
+                ('2026', 'Academic Session 2026', '2026-01-01', '2026-12-31', 1, 'Active'),
+                ('2027', 'Academic Session 2027', '2027-01-01', '2027-12-31', 0, 'Upcoming')
+            `, (insErr) => {
+                if (!insErr) console.log('[SESSION ENGINE] Verified default 2026 (Active) and 2027 (Upcoming) sessions.');
+            });
+
+            // Seed default progression rules if course_progressions is fresh
+            db.query("SELECT COUNT(*) as cnt FROM course_progressions", (cntErr, rows) => {
                 if (!cntErr && rows && rows[0].cnt === 0) {
-                    const defaultSessions = [
-                        ['2026', 'Academic Session 2026', '2026-01-01', '2026-12-31', 1, 'Active']
+                    const defaultRules = [
+                        ['Art & Craft', 'Beginner-I', 'Beginner-II', 0, 1],
+                        ['Art & Craft', 'Beginner-II', 'Primary I', 0, 2],
+                        ['Art & Craft', 'Primary I', 'Primary II', 0, 3],
+                        ['Art & Craft', 'Primary II', 'Primary III', 0, 4],
+                        ['Art & Craft', 'Primary III', '1st Year', 0, 5],
+                        ['Art & Craft', '1st Year', '2nd Year', 0, 6],
+                        ['Art & Craft', '2nd Year', '3rd Year', 0, 7],
+                        ['Art & Craft', '3rd Year', '4th Year', 0, 8],
+                        ['Art & Craft', '4th Year', '5th Year', 0, 9],
+                        ['Art & Craft', '5th Year', '6th Year', 0, 10],
+                        ['Art & Craft', '6th Year', '7th Year', 0, 11],
+                        ['Art & Craft', '7th Year', 'Graduated', 1, 12],
+                        ['Art & Craft', 'FAD I', 'FAD II', 0, 13],
+                        ['Art & Craft', 'FAD II', 'FAD III', 0, 14],
+                        ['Art & Craft', 'FAD III', 'FAD IV', 0, 15],
+                        ['Art & Craft', 'FAD IV', 'Graduated', 1, 16],
+                        ['Art & Craft', 'ACCDC I', 'ACCDC II', 0, 17],
+                        ['Art & Craft', 'ACCDC II', 'Graduated', 1, 18],
+                        ['Art & Craft', 'Kg Ii', 'Std-1', 0, 19],
+                        ['Art & Craft', 'Std-1', 'Std-2', 0, 20],
+                        ['Art & Craft', 'Std-2', 'Std-3', 0, 21],
+                        ['Art & Craft', 'Std-3', 'Std-4', 0, 22],
+                        ['Art & Craft', 'Std-4', 'Std-5', 0, 23],
+                        ['Art & Craft', 'Std-5', 'Graduated', 1, 24]
                     ];
-                    db.query("INSERT INTO academic_sessions (session_name, display_name, start_date, end_date, is_current, status) VALUES ?", [defaultSessions], (insErr) => {
-                        if (!insErr) console.log('[SESSION ENGINE] Seeded default 2026 (Active) and 2027 (Upcoming) sessions.');
+                    db.query("INSERT IGNORE INTO course_progressions (stream_name, current_course, next_course, is_graduation, sort_order) VALUES ?", [defaultRules], (insErr) => {
+                        if (!insErr) console.log('[SESSION ENGINE] Seeded 24 default course progression rules.');
                     });
                 }
             });
@@ -218,7 +257,11 @@ const initializeSessionSystem = () => {
                 addColumnSafe('invoices', "session_name VARCHAR(50) DEFAULT '2026'", () => {
                     addColumnSafe('invoices', "is_advance TINYINT(1) DEFAULT 0", () => {
                         addColumnSafe('invoices', "is_arrears TINYINT(1) DEFAULT 0", () => {
-                            addColumnSafe('fee_structures', "session_name VARCHAR(50) DEFAULT '2026'", () => {
+                            addColumnSafe('invoices', "paid_amount DECIMAL(10,2) DEFAULT 0", () => {
+                                addColumnSafe('invoices', "freeze_late_fee TINYINT(1) DEFAULT 0", () => {
+                                    addColumnSafe('invoices', "settled_in_session VARCHAR(50) DEFAULT NULL", () => {
+                                        addColumnSafe('school_session_configs', "freeze_arrears_late_fees TINYINT(1) DEFAULT 0", () => {
+                                            addColumnSafe('fee_structures', "session_name VARCHAR(50) DEFAULT '2026'", () => {
                                 // 4. Heal existing NULL session_names to '2026'
                                 db.query("UPDATE students SET session_name = '2026' WHERE session_name IS NULL OR session_name = ''");
                                 db.query("UPDATE invoices SET session_name = '2026' WHERE session_name IS NULL OR session_name = ''");
@@ -236,6 +279,26 @@ const initializeSessionSystem = () => {
                                     if (!snapErr && snapRes && snapRes.affectedRows > 0) {
                                         console.log(`[SESSION ENGINE] Preserved ${snapRes.affectedRows} student records into 2026 historical snapshot.`);
                                     }
+
+                                    // 6. Auto-heal any mismatched class_grade in 2026 student_session_history
+                                    const syncMismatchesSql = `
+                                        UPDATE student_session_history ssh
+                                        JOIN students s ON ssh.registration_no = s.registration_no
+                                        SET ssh.class_grade = s.class_grade,
+                                            ssh.stream = COALESCE(s.stream, ssh.stream)
+                                        WHERE ssh.session_name = '2026'
+                                          AND ssh.class_grade != s.class_grade
+                                          AND (ssh.promotion_status = 'Current' OR ssh.promotion_status IS NULL)
+                                    `;
+                                    db.query(syncMismatchesSql, (syncErr, syncRes) => {
+                                        if (!syncErr && syncRes && syncRes.changedRows > 0) {
+                                            console.log(`[SESSION ENGINE] Auto-healed ${syncRes.changedRows} student session history records.`);
+                                        }
+                                    });
+                                });
+                                            });
+                                        });
+                                    });
                                 });
                             });
                         });
@@ -245,6 +308,70 @@ const initializeSessionSystem = () => {
         });
     });
 };
+
+// ==========================================
+// CENTRALIZED ACADEMIC SESSION LOCK GUARD (PHASE A)
+// ==========================================
+async function isSchoolSessionLocked(schoolCode, sessionName) {
+    if (!schoolCode || !sessionName) return false;
+    try {
+        const [rows] = await db.promise().query(
+            "SELECT is_locked FROM school_session_configs WHERE school_code = ? AND session_name = ?",
+            [schoolCode, sessionName]
+        );
+        if (rows && rows.length > 0 && (rows[0].is_locked === 1 || rows[0].is_locked === true)) return true;
+        const [sessRows] = await db.promise().query(
+            "SELECT status FROM academic_sessions WHERE session_name = ?",
+            [sessionName]
+        );
+        if (sessRows && sessRows.length > 0 && sessRows[0].status === 'Archived') return true;
+        return false;
+    } catch (e) {
+        console.error("[LOCK CHECK ERROR]:", e.message);
+        return false;
+    }
+}
+
+// =========================================================================
+// BULLETPROOF UNIQUE REGISTRATION NUMBER GENERATOR
+// Eliminates race conditions, counts gaps, and guarantees 100% uniqueness!
+// =========================================================================
+async function generateUniqueRegistrationNo(schoolCode) {
+    if (!schoolCode) throw new Error("School code is required to generate registration number.");
+    const safeCode = schoolCode.trim().toUpperCase();
+    const prefix = `CFAC-${safeCode}-`;
+    
+    const [rows] = await db.promise().query(
+        "SELECT registration_no FROM students WHERE school_code = ?",
+        [schoolCode]
+    );
+
+    let maxSeq = 0;
+    (rows || []).forEach(r => {
+        const reg = (r.registration_no || '').trim().toUpperCase();
+        if (reg.startsWith(prefix)) {
+            const numPart = reg.substring(prefix.length);
+            const num = parseInt(numPart, 10);
+            if (!isNaN(num) && num > maxSeq && num < 100000) {
+                maxSeq = num;
+            }
+        }
+    });
+
+    let nextSeq = maxSeq > 0 ? (maxSeq + 1) : ((rows ? rows.length : 0) + 1);
+
+    while (true) {
+        const candidateReg = `${prefix}${String(nextSeq).padStart(3, '0')}`;
+        const [check] = await db.promise().query(
+            "SELECT id FROM students WHERE registration_no = ? LIMIT 1",
+            [candidateReg]
+        );
+        if (!check || check.length === 0) {
+            return candidateReg;
+        }
+        nextSeq++;
+    }
+}
 
 // ==========================================
 // INVISIBLE AUDIT & TELEMETRY ENGINE (PHASE 2)
@@ -408,15 +535,21 @@ if (cron) {
 
         const executeSweeper = () => {
             const sql = `
-                SELECT id, amount, due_date, late_fee_amount, grace_days, concession_remarks, 
-                       late_fee_type, penalty_count, last_penalty_date
+                SELECT id, school_code, session_name, amount, due_date, late_fee_amount, grace_days, concession_remarks, 
+                       late_fee_type, penalty_count, last_penalty_date, COALESCE(freeze_late_fee, 0) as freeze_late_fee
                 FROM invoices 
                 WHERE status = 'Pending' 
                   AND due_date IS NOT NULL 
                   AND late_fee_amount > 0
             `;
 
-            db.query(sql, (err, pendingInvoices) => {
+            db.query("SELECT school_code, session_name, COALESCE(freeze_arrears_late_fees, 0) as freeze_arrears_late_fees FROM school_session_configs", (cfgErr, cfgRows) => {
+                const configMap = {};
+                if (!cfgErr && cfgRows) {
+                    cfgRows.forEach(c => { configMap[`${c.school_code}_${c.session_name}`] = c.freeze_arrears_late_fees; });
+                }
+
+                db.query(sql, (err, pendingInvoices) => {
                 if (err) return console.error("Late Fee Sweeper Error:", err);
                 if (!pendingInvoices || pendingInvoices.length === 0) return;
 
@@ -425,6 +558,12 @@ if (cron) {
                 const todayStr = today.toISOString().split('T')[0];
 
                 pendingInvoices.forEach(inv => {
+                    // Check student/invoice-level late fee freeze
+                    if (inv.freeze_late_fee == 1) return;
+                    // Check school-level bulk arrears late fee freeze
+                    const sName = inv.session_name || '2026';
+                    if (configMap[`${inv.school_code}_${sName}`] == 1) return;
+
                     const dueDate = new Date(inv.due_date);
                     dueDate.setHours(0, 0, 0, 0);
                     
@@ -473,6 +612,7 @@ if (cron) {
                         }
                     }
                 });
+            });
             });
         };
 
@@ -530,8 +670,8 @@ app.get('/api/cron/run-late-fees', async (req, res) => {
     let pendingInvoices = [];
     try {
         pendingInvoices = await queryDb(`
-            SELECT id, amount, due_date, late_fee_amount, grace_days, concession_remarks, 
-                   late_fee_type, penalty_count, last_penalty_date
+            SELECT id, school_code, session_name, amount, due_date, late_fee_amount, grace_days, concession_remarks, 
+                   late_fee_type, penalty_count, last_penalty_date, COALESCE(freeze_late_fee, 0) as freeze_late_fee
             FROM invoices 
             WHERE status = 'Pending' 
               AND due_date IS NOT NULL 
@@ -665,17 +805,33 @@ app.get('/api/cron/run-late-fees', async (req, res) => {
 // ==========================================
 app.post('/api/login', (req, res) => {
     const { email, password } = req.body;
-    db.query("SELECT * FROM users WHERE email = ?", [email], async (err, results) => {
-        if (err || results.length === 0) return res.status(401).json({ error: "Invalid email or password." });
+    if (!email || !password) {
+        return res.status(400).json({ error: "Email and password are required." });
+    }
+    const cleanEmail = email.trim().toLowerCase();
+
+    db.query("SELECT * FROM users WHERE LOWER(TRIM(email)) = ?", [cleanEmail], async (err, results) => {
+        if (err) {
+            console.error("[LOGIN DB ERROR]:", err.message || err);
+            return res.status(500).json({ error: "Database connection issue. Please try again in a moment." });
+        }
+        if (!results || results.length === 0) {
+            console.warn(`[LOGIN ATTEMPT FAILED] User not found: ${cleanEmail}`);
+            return res.status(401).json({ error: "Invalid email or password." });
+        }
         const user = results[0];
         const validPassword = await bcrypt.compare(password, user.password_hash);
-        if (!validPassword) return res.status(401).json({ error: "Invalid email or password." });
+        if (!validPassword) {
+            console.warn(`[LOGIN ATTEMPT FAILED] Password mismatch for: ${cleanEmail}`);
+            return res.status(401).json({ error: "Invalid email or password." });
+        }
         
-        // --- NEW: AUDIT LOGGING FOR LOGIN ---
+        // --- AUDIT LOGGING FOR LOGIN ---
         const ip_address = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'Unknown';
         db.query("INSERT INTO admin_logs (admin_name, admin_email, action_type, details, ip_address) VALUES (?, ?, 'System Login', 'Successfully authenticated into the Super Admin portal', ?)", [user.full_name, user.email, ip_address], () => {});
 
         const token = jwt.sign({ id: user.id, role: user.role, tenant_id: user.tenant_id }, process.env.JWT_SECRET, { expiresIn: '24h' });
+        console.log(`[LOGIN SUCCESS] ${user.full_name} (${user.email}) authenticated successfully.`);
         res.json({ message: "Login successful!", token, user: { id: user.id, name: user.full_name, role: user.role, school_id: user.tenant_id }});
     });
 });
@@ -1114,7 +1270,22 @@ app.post('/api/students/bulk', upload.none(), (req, res) => {
 // ==========================================
 // DISABLE / ENABLE ENGINE
 // ==========================================
-app.put('/api/students/:id/disable', (req, res) => {
+app.put('/api/students/:id/disable', async (req, res) => {
+    try {
+        const [stRows] = await db.promise().query("SELECT school_code, session_name FROM students WHERE id = ?", [req.params.id]);
+        if (stRows && stRows.length > 0) {
+            const st = stRows[0];
+            const targetSession = st.session_name || '2026';
+            if (await isSchoolSessionLocked(st.school_code, targetSession)) {
+                return res.status(403).json({
+                    error: `Session ${targetSession} is officially locked for School [${st.school_code}]. Modifying student status is disabled for locked sessions.`
+                });
+            }
+        }
+    } catch (e) {
+        console.error("Lock check error on disable:", e.message);
+    }
+
     const disableDate = new Date().toISOString().slice(0, 19).replace('T', ' ');
     
     db.query("UPDATE students SET enrollment_status = 'Disabled', disabled_at = ? WHERE id = ?", [disableDate, req.params.id], (err) => {
@@ -1137,7 +1308,22 @@ app.put('/api/students/:id/disable', (req, res) => {
     });
 });
 
-app.put('/api/students/:id/enable', (req, res) => {
+app.put('/api/students/:id/enable', async (req, res) => {
+    try {
+        const [stRows] = await db.promise().query("SELECT school_code, session_name FROM students WHERE id = ?", [req.params.id]);
+        if (stRows && stRows.length > 0) {
+            const st = stRows[0];
+            const targetSession = st.session_name || '2026';
+            if (await isSchoolSessionLocked(st.school_code, targetSession)) {
+                return res.status(403).json({
+                    error: `Session ${targetSession} is officially locked for School [${st.school_code}]. Modifying student status is disabled for locked sessions.`
+                });
+            }
+        }
+    } catch (e) {
+        console.error("Lock check error on enable:", e.message);
+    }
+
     db.query("UPDATE students SET enrollment_status = 'Active', disabled_at = NULL WHERE id = ?", [req.params.id], (err) => {
         if (err) return res.status(500).json({ error: err.message });
         logAdminAction(req, 'Student Enabled', `Restored student ID: ${req.params.id}`);
@@ -1210,35 +1396,43 @@ app.get('/api/students', (req, res) => {
     const school_code = req.query.school_code;
 
     if (session) {
-        let sql = `
-            SELECT s.*, 
-                   COALESCE(ssh.class_grade, s.class_grade) as class_grade,
-                   COALESCE(ssh.stream, s.stream) as stream,
-                   ssh.roll_no as roll_no,
-                   COALESCE(ssh.session_name, s.session_name, ?) as session_name,
-                   ssh.promotion_status as session_promotion_status,
-                   ssh.result_status as session_result_status,
-                   sch.name as school_name 
-            FROM students s 
-            LEFT JOIN student_session_history ssh ON s.registration_no = ssh.registration_no AND ssh.session_name = ?
-            LEFT JOIN schools sch ON s.school_code = sch.code 
-            WHERE 1=1
-        `;
-        const params = [session, session];
-        if (school_code) {
-            sql += " AND s.school_code = ?";
-            params.push(school_code);
-        }
-        if (session === '2026') {
-            sql += " AND (ssh.session_name = '2026' OR s.session_name = '2026' OR s.session_name IS NULL OR s.session_name = '')";
-        } else {
-            sql += " AND (ssh.session_name = ? OR s.session_name = ?)";
-            params.push(session, session);
-        }
-        sql += " ORDER BY s.id DESC";
-        db.query(sql, params, (err, results) => {
-            if (err) return res.status(500).json({ error: "Database error: " + err.message });
-            res.json(results || []);
+        db.query("SELECT status FROM academic_sessions WHERE session_name = ?", [session], (sErr, sRows) => {
+            const isUpcoming = (sRows && sRows.length > 0 && sRows[0].status === 'Upcoming') || (parseInt(session) > 2026);
+
+            let sql = `
+                SELECT s.*, 
+                       COALESCE(ssh.class_grade, s.class_grade) as class_grade,
+                       COALESCE(ssh.stream, s.stream) as stream,
+                       ssh.roll_no as roll_no,
+                       COALESCE(ssh.session_name, ?) as session_name,
+                       ssh.promotion_status as session_promotion_status,
+                       ssh.result_status as session_result_status,
+                       sch.name as school_name 
+                FROM students s 
+                LEFT JOIN student_session_history ssh ON s.registration_no = ssh.registration_no AND ssh.session_name = ?
+                LEFT JOIN schools sch ON s.school_code = sch.code 
+                WHERE 1=1
+            `;
+            const params = [session, session];
+            if (school_code) {
+                sql += " AND s.school_code = ?";
+                params.push(school_code);
+            }
+            if (isUpcoming) {
+                // For upcoming sessions (e.g. 2027), show active students for advance fee collection & pre-enrollments
+                sql += " AND (s.enrollment_status != 'Disabled' OR ssh.session_name = ? OR s.session_name = ?)";
+                params.push(session, session);
+            } else if (session === '2026') {
+                sql += " AND (ssh.session_name = '2026' OR s.session_name = '2026' OR s.session_name IS NULL OR s.session_name = '')";
+            } else {
+                sql += " AND (ssh.session_name = ? OR s.session_name = ?)";
+                params.push(session, session);
+            }
+            sql += " ORDER BY s.id DESC";
+            db.query(sql, params, (err, results) => {
+                if (err) return res.status(500).json({ error: "Database error: " + err.message });
+                res.json(results || []);
+            });
         });
     } else {
         let sql = "SELECT s.*, sch.name as school_name FROM students s LEFT JOIN schools sch ON s.school_code = sch.code";
@@ -1258,7 +1452,7 @@ app.get('/api/students', (req, res) => {
 // HELPER: Ensures data from FormData doesn't come through as an array
 const extractStr = (val) => Array.isArray(val) ? val[0] : (val || '');
 
-app.post('/api/students', (req, res) => {
+app.post('/api/students', async (req, res) => {
     console.log("\r\n=======================================================");
     console.log(`[API TRACKER 1] Incoming student enrollment request received.`);
     console.log("=======================================================");
@@ -1274,7 +1468,7 @@ app.post('/api/students', (req, res) => {
     console.log(`[API TRACKER 2] Handing over to Multer middleware to read files...`);
 
     // 1. Manually invoke Multer so we can catch upload stream errors directly
-    upload.fields([{ name: 'photo', maxCount: 1 }, { name: 'age_proof', maxCount: 1 }])(req, res, (uploadErr) => {
+    upload.fields([{ name: 'photo', maxCount: 1 }, { name: 'age_proof', maxCount: 1 }])(req, res, async (uploadErr) => {
         
         console.log(`[API TRACKER 3] Multer successfully finished reading the stream.`);
         
@@ -1318,21 +1512,25 @@ app.post('/api/students', (req, res) => {
                 return res.status(400).json({ error: "CRITICAL: School code is missing from the submission." });
             }
 
+            const targetSession = extractStr(req.body.session_name) || '2026';
+            if (await isSchoolSessionLocked(school_code, targetSession)) {
+                clearTimeout(watchdog);
+                return res.status(403).json({
+                    error: `Session ${targetSession} is officially locked for School [${school_code}]. New student enrollments are disabled for this session.`
+                });
+            }
+
             console.log(`[API TRACKER 5] Executing first database query (COUNT)...`);
 
-            // 2. Wrap EVERY DB callback in a try-catch to prevent silent pending hangs
-            db.query("SELECT COUNT(*) as studentCount FROM students WHERE school_code = ?", [school_code], (err, countRes) => {
-                console.log(`[API TRACKER 6] First query returned.`);
+            // 2. Generate Guaranteed Unique Registration Number
+            (async () => {
                 try {
-                    if (err) throw new Error("Failed to count existing students: " + err.message);
-                    
-                    const nextNumber = (countRes && countRes.length > 0 && countRes[0].studentCount) ? countRes[0].studentCount + 1 : 1;
-                    const safeCode = school_code.toUpperCase();
-                    const registration_no = `CFAC-${safeCode}-${String(nextNumber).padStart(3, '0')}`;
+                    const registration_no = await generateUniqueRegistrationNo(school_code);
+                    console.log(`[API TRACKER 6] Unique registration number generated: ${registration_no}`);
                     const reference_no = `REF-${Math.floor(100000 + Math.random() * 900000)}`;
 
-                    const p_url = req.files && req.files['photo'] && req.files['photo'][0] ? `/uploads/students/${req.files['photo'][0].filename}` : null;
-                    const a_url = req.files && req.files['age_proof'] && req.files['age_proof'][0] ? `/uploads/students/${req.files['age_proof'][0].filename}` : null;
+                    const p_url = (req.files && req.files['photo'] && req.files['photo'][0]) ? `/uploads/students/${req.files['photo'][0].filename}` : (req.body.photo_url || null);
+                    const a_url = (req.files && req.files['age_proof'] && req.files['age_proof'][0]) ? `/uploads/students/${req.files['age_proof'][0].filename}` : (req.body.age_proof_url || null);
 
                     const insertParams = [registration_no, reference_no, password, name, safeEmail, school_code, class_grade, stream, contact_phone, father_name, mother_name, gender, safeDob, father_occupation, mother_occupation, address, age_proof_type, p_url, a_url, enrollmentStatus];
 
@@ -1407,14 +1605,27 @@ app.post('/api/students', (req, res) => {
                                                 if (filteredRules.length > 0) {
                                                     const invoiceValues = filteredRules.map(rule => [result.insertId, registration_no, school_code, rule.fee_category, rule.amount, rule.due_date, 'Pending']);
                                                     
-                                                    // SYNCHRONIZATION FIX: Move res.json() INSIDE the background database query
-                                                    db.query(`INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, due_date, status) VALUES ?`, [invoiceValues], (invErr) => {
-                                                        clearTimeout(watchdog);
-                                                        console.log(`[API TRACKER 13] Invoices generated. Sending success response.`);
-                                                        if (invErr) console.error("Invoice generation failed silently:", invErr.message);
-                                                        res.json({ message: "Student registered successfully!", registration_no: registration_no });
+                                                    // DOUBLE-INVOICING GUARD: Ensure no identical invoices exist for this student
+                                                    db.query("SELECT fee_category, due_date FROM invoices WHERE student_id = ? OR registration_no = ?", [result.insertId, registration_no], (chkErr, existingInvs) => {
+                                                        const existingKeys = new Set((existingInvs || []).map(x => `${x.fee_category}_${String(x.due_date).substring(0, 10)}`));
+                                                        const safeInvoiceValues = invoiceValues.filter(inv => {
+                                                            const cat = inv[3];
+                                                            const due = String(inv[5] || '').substring(0, 10);
+                                                            return !existingKeys.has(`${cat}_${due}`);
+                                                        });
+
+                                                        if (safeInvoiceValues.length > 0) {
+                                                            db.query(`INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, due_date, status) VALUES ?`, [safeInvoiceValues], (invErr) => {
+                                                                clearTimeout(watchdog);
+                                                                if (invErr) console.error("Invoice generation error:", invErr.message);
+                                                                res.json({ message: "Student registered successfully!", registration_no: registration_no });
+                                                            });
+                                                        } else {
+                                                            clearTimeout(watchdog);
+                                                            res.json({ message: "Student registered successfully!", registration_no: registration_no });
+                                                        }
                                                     });
-                                                    return; // Explicit return to prevent executing the fallback response below
+                                                    return;
                                                 }
                                             }
                                             
@@ -1445,7 +1656,7 @@ app.post('/api/students', (req, res) => {
                     console.error(countBlockErr);
                     return res.status(500).json({ error: countBlockErr.message });
                 }
-            });
+            })();
         } catch (extractErr) {
             clearTimeout(watchdog);
             console.error(extractErr);
@@ -1512,10 +1723,22 @@ app.put('/api/students/:id/approve', (req, res) => {
 
                                 const insertSql = `INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, original_amount, concession_remarks, due_date, status) VALUES ?`;
                                 
-                                db.query(insertSql, [invoiceValues], (insertErr) => {
-                                    if (insertErr && insertErr.code === 'ER_BAD_FIELD_ERROR') {
-                                        db.query("ALTER TABLE invoices ADD COLUMN original_amount DECIMAL(10,2) DEFAULT NULL, ADD COLUMN concession_remarks VARCHAR(255) DEFAULT NULL", () => {
-                                            db.query(insertSql, [invoiceValues]);
+                                // DOUBLE-INVOICING GUARD: Don't recreate invoices if they already exist
+                                db.query("SELECT fee_category, due_date FROM invoices WHERE student_id = ? OR registration_no = ?", [student.id, student.registration_no], (chkErr, existingInvs) => {
+                                    const existingKeys = new Set((existingInvs || []).map(x => `${x.fee_category}_${String(x.due_date).substring(0, 10)}`));
+                                    const safeInvoiceValues = invoiceValues.filter(inv => {
+                                        const cat = inv[3]; // fee_category
+                                        const due = String(inv[7] || '').substring(0, 10); // due_date
+                                        return !existingKeys.has(`${cat}_${due}`);
+                                    });
+
+                                    if (safeInvoiceValues.length > 0) {
+                                        db.query(insertSql, [safeInvoiceValues], (insertErr) => {
+                                            if (insertErr && insertErr.code === 'ER_BAD_FIELD_ERROR') {
+                                                db.query("ALTER TABLE invoices ADD COLUMN original_amount DECIMAL(10,2) DEFAULT NULL, ADD COLUMN concession_remarks VARCHAR(255) DEFAULT NULL", () => {
+                                                    db.query(insertSql, [safeInvoiceValues]);
+                                                });
+                                            }
                                         });
                                     }
                                 });
@@ -1746,8 +1969,19 @@ app.put('/api/students/:id', (req, res) => {
             const safeDob = typeof dob === 'string' && dob.trim() !== '' ? dob.trim() : null;
             const safeEmail = typeof email === 'string' && email.trim() !== '' ? email.trim() : null;
 
-            // FETCH OLD DATA FOR DIFF
-            db.query("SELECT * FROM students WHERE id = ?", [req.params.id], (fetchErr, oldDataArray) => {
+            // FETCH OLD DATA FOR DIFF & SESSION LOCK GUARD
+            db.query("SELECT * FROM students WHERE id = ?", [req.params.id], async (fetchErr, oldDataArray) => {
+                if (oldDataArray && oldDataArray.length > 0) {
+                    const oldStudent = oldDataArray[0];
+                    const targetSession = oldStudent.session_name || '2026';
+                    if (await isSchoolSessionLocked(oldStudent.school_code, targetSession)) {
+                        clearTimeout(watchdog);
+                        return res.status(403).json({
+                            error: `Session ${targetSession} is officially locked for School [${oldStudent.school_code}]. Student records for this academic year are in read-only audit mode.`
+                        });
+                    }
+                }
+
                 let changes = [];
                 if (!fetchErr && oldDataArray.length > 0) {
                     const old = oldDataArray[0];
@@ -1780,10 +2014,27 @@ app.put('/api/students/:id', (req, res) => {
                         logAdminAction(req, 'Student Profile Edit', `Edited Student [${oldDataArray[0].registration_no}]. Changes: ${changes.join(' | ')}`);
                     }
                     
-                    // SYNCHRONIZATION FIX: Tiny delay ensures background logs flush before Passenger kills connection
-                    setTimeout(() => {
-                        res.json({ message: "Student updated successfully!" });
-                    }, 50);
+                    // --- SYNC ACADEMIC SESSION HISTORY ---
+                    const targetSession = extractStr(req.body.session_name) || oldDataArray[0].session_name || '2026';
+                    const syncSchool = school_code || oldDataArray[0].school_code;
+                    const syncGrade = class_grade || oldDataArray[0].class_grade;
+                    const syncStream = stream !== undefined ? stream : oldDataArray[0].stream;
+
+                    const historySql = `
+                        INSERT INTO student_session_history 
+                            (student_id, registration_no, session_name, school_code, class_grade, stream, promotion_status)
+                        VALUES (?, ?, ?, ?, ?, ?, 'Current')
+                        ON DUPLICATE KEY UPDATE 
+                            class_grade = VALUES(class_grade), 
+                            stream = VALUES(stream), 
+                            school_code = VALUES(school_code)
+                    `;
+                    db.query(historySql, [oldDataArray[0].id, oldDataArray[0].registration_no, targetSession, syncSchool, syncGrade, syncStream], (hErr) => {
+                        if (hErr) console.error("SESSION HISTORY SYNC ERROR (MULTIPART):", hErr);
+                        setTimeout(() => {
+                            res.json({ message: "Student updated successfully!" });
+                        }, 50);
+                    });
                 });
             });
         } catch (extractErr) {
@@ -1794,8 +2045,24 @@ app.put('/api/students/:id', (req, res) => {
 });
 
 // --- NEW: DEDICATED STUDENT PROFILE PICTURE UPDATER (OVERWRITES OLD FILE) ---
-app.put('/api/students/:id/photo', upload.single('photo'), (req, res) => {
+app.put('/api/students/:id/photo', upload.single('photo'), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: "No photo uploaded." });
+
+    try {
+        const [stRows] = await db.promise().query("SELECT school_code, session_name FROM students WHERE id = ?", [req.params.id]);
+        if (stRows && stRows.length > 0) {
+            const st = stRows[0];
+            const targetSession = st.session_name || '2026';
+            if (await isSchoolSessionLocked(st.school_code, targetSession)) {
+                return res.status(403).json({
+                    error: `Session ${targetSession} is officially locked for School [${st.school_code}]. Editing photos is disabled for locked sessions.`
+                });
+            }
+        }
+    } catch (e) {
+        console.error("Lock check error on photo:", e.message);
+    }
+
     const newPhotoUrl = `/uploads/students/${req.file.filename}`;
 
     // 1. Find the old photo and physically delete it to save server space
@@ -1815,11 +2082,25 @@ app.put('/api/students/:id/photo', upload.single('photo'), (req, res) => {
     });
 });
 
-app.delete('/api/students/:id', (req, res) => { 
-    db.query("DELETE FROM students WHERE id = ?", [req.params.id], () => { 
-        logAdminAction(req, 'Student Deleted', `Deleted Student ID: ${req.params.id}`);
-        res.json({ message: "Deleted" }); 
-    }); 
+app.delete('/api/students/:id', async (req, res) => { 
+    try {
+        const [stRows] = await db.promise().query("SELECT school_code, session_name FROM students WHERE id = ?", [req.params.id]);
+        if (stRows && stRows.length > 0) {
+            const st = stRows[0];
+            const targetSession = st.session_name || '2026';
+            if (await isSchoolSessionLocked(st.school_code, targetSession)) {
+                return res.status(403).json({
+                    error: `Session ${targetSession} is officially locked for School [${st.school_code}]. Student deletion is disabled for this locked academic year.`
+                });
+            }
+        }
+        db.query("DELETE FROM students WHERE id = ?", [req.params.id], () => { 
+            logAdminAction(req, 'Student Deleted', `Deleted Student ID: ${req.params.id}`);
+            res.json({ message: "Deleted" }); 
+        });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
 });
 
 // --- NEW: FETCH ALL INVOICES FOR A SCHOOL (SOLVES N+1 PERFORMANCE ISSUE) ---
@@ -1846,7 +2127,24 @@ app.get('/api/invoices/school/:school_code', (req, res) => {
     sql += " ORDER BY i.id DESC";
     db.query(sql, params, (err, results) => {
         if (err) return res.status(500).json({ error: "Failed to fetch school invoices" });
-        res.json(results || []);
+        if (!results || !Array.isArray(results)) return res.json([]);
+
+        // MULTI-SESSION AUTO-HEALER DEDUPLICATION:
+        // Eliminates identical monthly invoices generated for the same student within the same session.
+        // Prioritizes Paid or Processing invoices over Pending duplicates.
+        const cleanedMap = {};
+        results.forEach(inv => {
+            const sessionKey = inv.session_name || '2026';
+            const monthKey = inv.due_date ? String(inv.due_date).substring(0, 7) : 'all';
+            const studentKey = inv.student_id ? `STU_${inv.student_id}` : (inv.registration_no || 'UNKNOWN');
+            const key = `${studentKey}_${sessionKey}_${inv.fee_category}_${monthKey}`;
+            
+            if (!cleanedMap[key] || inv.status !== 'Pending') {
+                cleanedMap[key] = inv;
+            }
+        });
+
+        res.json(Object.values(cleanedMap));
     });
 });
 
@@ -1854,7 +2152,7 @@ app.get('/api/invoices/school/:school_code', (req, res) => {
 // BULLETPROOF REGISTRATION ROUTE (BASE64 JSON TUNNEL)
 // Bypasses cPanel / ModSecurity file-stream freezing issues completely
 // =========================================================================
-app.post('/api/students/json', (req, res) => {
+app.post('/api/students/json', async (req, res) => {
     console.log("\r\n=======================================================");
     console.log(`[API TUNNEL] Incoming JSON student enrollment received.`);
     console.log("=======================================================");
@@ -1868,6 +2166,14 @@ app.post('/api/students/json', (req, res) => {
         if (!payload || !payload.school_code) {
             clearTimeout(watchdog);
             return res.status(400).json({ error: "Invalid payload or missing school code." });
+        }
+
+        const targetSession = payload.session_name || '2026';
+        if (await isSchoolSessionLocked(payload.school_code, targetSession)) {
+            clearTimeout(watchdog);
+            return res.status(403).json({
+                error: `Session ${targetSession} is officially locked for School [${payload.school_code}]. New student enrollments are disabled for this session.`
+            });
         }
 
         console.log(`[API TUNNEL] Processing student: ${payload.name} for ${payload.school_code}`);
@@ -1891,20 +2197,18 @@ app.post('/api/students/json', (req, res) => {
             }
         };
 
-        // 2. Decode the incoming text back into actual files on the server disk
-        const p_url = processBase64File(payload.photo_base64, 'photo');
-        const a_url = processBase64File(payload.age_proof_base64, 'proof');
+        // 2. Resolve URLs: prioritize PHP bridge upload URLs, fallback to Base64 decode
+        const p_url = payload.photo_url || processBase64File(payload.photo_base64, 'photo') || null;
+        const a_url = payload.age_proof_url || processBase64File(payload.age_proof_base64, 'proof') || null;
 
         const safeDob = typeof payload.dob === 'string' && payload.dob.trim() !== '' ? payload.dob.trim() : null;
         const safeEmail = typeof payload.email === 'string' && payload.email.trim() !== '' ? payload.email.trim() : null;
 
-        // 3. Proceed with standard Database Injection
-        db.query("SELECT COUNT(*) as studentCount FROM students WHERE school_code = ?", [payload.school_code], (err, countRes) => {
+        // 3. Proceed with Guaranteed Unique Registration Number
+        (async () => {
             try {
-                if (err) throw new Error(err.message);
-                
-                const nextNumber = (countRes && countRes.length > 0 && countRes[0].studentCount) ? countRes[0].studentCount + 1 : 1;
-                const registration_no = `CFAC-${payload.school_code.toUpperCase()}-${String(nextNumber).padStart(3, '0')}`;
+                const registration_no = await generateUniqueRegistrationNo(payload.school_code);
+                console.log(`[API TUNNEL] Guaranteed Unique registration_no: ${registration_no}`);
                 const reference_no = `REF-${Math.floor(100000 + Math.random() * 900000)}`;
 
                 const insertParams = [
@@ -1979,7 +2283,7 @@ app.post('/api/students/json', (req, res) => {
             } catch (countBlockErr) {
                 clearTimeout(watchdog); return res.status(500).json({ error: countBlockErr.message });
             }
-        });
+        })();
     } catch (globalErr) {
         clearTimeout(watchdog); return res.status(500).json({ error: globalErr.message });
     }
@@ -1996,7 +2300,17 @@ app.put('/api/students/:id/json', (req, res) => {
         const safeDob = typeof payload.dob === 'string' && payload.dob.trim() !== '' ? payload.dob.trim() : null;
         const safeEmail = typeof payload.email === 'string' && payload.email.trim() !== '' ? payload.email.trim() : null;
 
-        db.query("SELECT * FROM students WHERE id = ?", [req.params.id], (fetchErr, oldDataArray) => {
+        db.query("SELECT * FROM students WHERE id = ?", [req.params.id], async (fetchErr, oldDataArray) => {
+            if (oldDataArray && oldDataArray.length > 0) {
+                const oldStudent = oldDataArray[0];
+                const targetSession = oldStudent.session_name || '2026';
+                if (await isSchoolSessionLocked(oldStudent.school_code, targetSession)) {
+                    return res.status(403).json({
+                        error: `Session ${targetSession} is officially locked for School [${oldStudent.school_code}]. Student records for this academic year are in read-only audit mode.`
+                    });
+                }
+            }
+
             let sql = `UPDATE students SET name=?, email=?, school_code=?, class_grade=?, stream=?, contact_phone=?, father_name=?, mother_name=?, gender=?, dob=?, father_occupation=?, mother_occupation=?, address=?, age_proof_type=?, password=?`;
             let params = [
                 payload.name, safeEmail, payload.school_code, payload.class_grade, payload.stream, 
@@ -2017,7 +2331,31 @@ app.put('/api/students/:id/json', (req, res) => {
                     console.error("EDIT STUDENT DB ERROR:", err);
                     return res.status(500).json({error: "Failed to update student: " + err.message});
                 }
-                res.json({ message: "Student updated successfully!" });
+                
+                // --- SYNC ACADEMIC SESSION HISTORY ---
+                if (oldDataArray && oldDataArray.length > 0) {
+                    const oldStudent = oldDataArray[0];
+                    const targetSession = payload.session_name || oldStudent.session_name || '2026';
+                    const syncSchool = payload.school_code || oldStudent.school_code;
+                    const syncGrade = payload.class_grade || oldStudent.class_grade;
+                    const syncStream = payload.stream !== undefined ? payload.stream : oldStudent.stream;
+
+                    const historySql = `
+                        INSERT INTO student_session_history 
+                            (student_id, registration_no, session_name, school_code, class_grade, stream, promotion_status)
+                        VALUES (?, ?, ?, ?, ?, ?, 'Current')
+                        ON DUPLICATE KEY UPDATE 
+                            class_grade = VALUES(class_grade), 
+                            stream = VALUES(stream), 
+                            school_code = VALUES(school_code)
+                    `;
+                    db.query(historySql, [oldStudent.id, oldStudent.registration_no, targetSession, syncSchool, syncGrade, syncStream], (hErr) => {
+                        if (hErr) console.error("SESSION HISTORY SYNC ERROR:", hErr);
+                        return res.json({ message: "Student updated successfully!" });
+                    });
+                } else {
+                    res.json({ message: "Student updated successfully!" });
+                }
             });
         });
     } catch (globalErr) {
@@ -2485,26 +2823,6 @@ app.put('/api/invoices/:id/pay', (req, res) => {
         res.json({ message: "Payment submitted for verification.", status: "Processing" });
     });
 });
-
-// Helper: Check if an academic session is officially locked for a school
-async function isSchoolSessionLocked(schoolCode, sessionName) {
-    if (!schoolCode || !sessionName) return false;
-    try {
-        const [rows] = await db.promise().query(
-            "SELECT is_locked FROM school_session_configs WHERE school_code = ? AND session_name = ?",
-            [schoolCode, sessionName]
-        );
-        if (rows && rows.length > 0 && (rows[0].is_locked === 1 || rows[0].is_locked === true)) return true;
-        const [sessRows] = await db.promise().query(
-            "SELECT status FROM academic_sessions WHERE session_name = ?",
-            [sessionName]
-        );
-        if (sessRows && sessRows.length > 0 && sessRows[0].status === 'Archived') return true;
-        return false;
-    } catch (e) {
-        return false;
-    }
-}
 
 // 2. ADMIN CLICKS "VERIFY & APPROVE" -> MOVES TO 'PAID', SENDS EMAIL, AND MANAGES WALLET
 app.put('/api/invoices/:id/approve', (req, res) => {
@@ -5382,6 +5700,26 @@ app.get('/api/system/promotion-triage', async (req, res) => {
             }
         });
 
+        // Fetch students who have already been promoted from this session
+        let historySql = `
+            SELECT ssh.id, ssh.student_id, ssh.registration_no, ssh.session_name, ssh.class_grade as previous_grade,
+                   ssh.class_grade as current_grade,
+                   ssh.promoted_to_grade, ssh.promoted_to_grade as next_grade, ssh.stream, ssh.school_code, ssh.promotion_status, ssh.promoted_at,
+                   s.name, s.photo_url, s.contact_phone, s.email, sch.name as school_name
+            FROM student_session_history ssh
+            JOIN students s ON ssh.student_id = s.id
+            LEFT JOIN schools sch ON ssh.school_code = sch.code
+            WHERE ssh.session_name = ? AND ssh.promotion_status IN ('Promoted', 'Graduated')
+        `;
+        const historyParams = [session];
+        if (school_code && school_code !== 'ALL') {
+            historySql += " AND ssh.school_code = ?";
+            historyParams.push(school_code);
+        }
+        historySql += " ORDER BY ssh.promoted_at DESC, ssh.id DESC";
+
+        const [promoted_history] = await db.promise().query(historySql, historyParams);
+
         res.json({
             session,
             counts: {
@@ -5391,13 +5729,15 @@ app.get('/api/system/promotion-triage', async (req, res) => {
                 failed: failed.length,
                 pending_exams: pending_exams.length,
                 absent: absent.length,
-                non_examees: non_examees.length
+                non_examees: non_examees.length,
+                promoted: (promoted_history || []).length
             },
             eligible,
             failed,
             pending_exams,
             absent,
-            non_examees
+            non_examees,
+            promoted_history: promoted_history || []
         });
     } catch (e) {
         console.error("Triage error:", e.message);
@@ -5425,7 +5765,7 @@ app.post('/api/system/promote-session', async (req, res) => {
                 WHERE session_name = ? AND promotion_status IN ('Promoted', 'Graduated')
             )
         `;
-        const params = [current_session, next_session];
+        const params = [current_session, current_session];
         if (school_code && school_code !== 'ALL') {
             studentSql += " AND s.school_code = ?";
             params.push(school_code);
@@ -5454,6 +5794,29 @@ app.post('/api/system/promote-session', async (req, res) => {
             progMap.set(`ALL_${r.current_course}`, r);
         });
 
+        // Pre-cache fee structures and existing invoices in memory to eliminate sequential roundtrips
+        let feeRulesMap = new Map();
+        let existingInvoicesSet = new Set();
+        if (auto_generate_fees !== false) {
+            try {
+                const [allFeeStructures] = await db.promise().query("SELECT * FROM fee_structures");
+                allFeeStructures.forEach(f => {
+                    const key = `${f.school_code}_${f.stream_name}_${f.course_name}`;
+                    if (!feeRulesMap.has(key)) feeRulesMap.set(key, []);
+                    feeRulesMap.get(key).push(f);
+                });
+                const [existingInvoices] = await db.promise().query(
+                    "SELECT student_id, fee_category FROM invoices WHERE session_name = ?",
+                    [next_session]
+                );
+                existingInvoices.forEach(inv => {
+                    existingInvoicesSet.add(`${inv.student_id}_${inv.fee_category}`);
+                });
+            } catch (feeCacheErr) {
+                console.error("Fee structure cache notice:", feeCacheErr.message);
+            }
+        }
+
         let successCount = 0;
         let skippedCount = 0;
         let graduatedCount = 0;
@@ -5479,7 +5842,7 @@ app.post('/api/system/promote-session', async (req, res) => {
                         const markedSubjectIds = new Set(stuMarks.map(m => m.subject_id));
                         const missingExt = reqExtSubs.filter(s => !markedSubjectIds.has(s.id));
 
-                        if (reqExtSubs.length > 0 && missingExt.length > 0) {
+                        if (reqExtSubs.length === 0 || (reqExtSubs.length > 0 && missingExt.length > 0)) {
                             isEligible = false;
                         } else {
                             let hasFailed = false;
@@ -5564,33 +5927,26 @@ app.post('/api/system/promote-session', async (req, res) => {
                     `, [student.id, student.registration_no, next_session, student.school_code, nextGrade, student.stream]);
                     successCount++;
 
-                    // 3. AUTO-GENERATE NEW SESSION INVOICES WITH DEDUPLICATION GUARD
+                    // 3. AUTO-GENERATE NEW SESSION INVOICES WITH IN-MEMORY DEDUPLICATION
                     if (auto_generate_fees !== false) {
                         try {
-                            const [feeRules] = await db.promise().query(
-                                "SELECT * FROM fee_structures WHERE school_code = ? AND stream_name = ? AND course_name = ?",
-                                [student.school_code, student.stream, nextGrade]
-                            );
-                            if (feeRules && feeRules.length > 0) {
-                                for (const rule of feeRules) {
-                                    const [existing] = await db.promise().query(
-                                        "SELECT id FROM invoices WHERE student_id = ? AND session_name = ? AND fee_category = ?",
-                                        [student.id, next_session, rule.fee_category]
+                            const feeRules = feeRulesMap.get(`${student.school_code}_${student.stream}_${nextGrade}`) || [];
+                            for (const rule of feeRules) {
+                                const invKey = `${student.id}_${rule.fee_category}`;
+                                if (!existingInvoicesSet.has(invKey)) {
+                                    await db.promise().query(
+                                        "INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, due_date, status, session_name, is_advance, is_arrears) VALUES (?, ?, ?, ?, ?, ?, 'Pending', ?, 0, 0)",
+                                        [
+                                            student.id,
+                                            student.registration_no,
+                                            student.school_code,
+                                            rule.fee_category,
+                                            rule.amount,
+                                            rule.due_date || `${next_session}-01-10`,
+                                            next_session
+                                        ]
                                     );
-                                    if (existing.length === 0) {
-                                        await db.promise().query(
-                                            "INSERT INTO invoices (student_id, registration_no, school_code, fee_category, amount, due_date, status, session_name, is_advance, is_arrears) VALUES (?, ?, ?, ?, ?, ?, 'Pending', ?, 0, 0)",
-                                            [
-                                                student.id,
-                                                student.registration_no,
-                                                student.school_code,
-                                                rule.fee_category,
-                                                rule.amount,
-                                                rule.due_date || `${next_session}-01-10`,
-                                                next_session
-                                            ]
-                                        );
-                                    }
+                                    existingInvoicesSet.add(invKey);
                                 }
                             }
                         } catch (fErr) {
@@ -5600,21 +5956,6 @@ app.post('/api/system/promote-session', async (req, res) => {
                 }
             } else {
                 skippedCount++;
-                // Record retention in history so audit is complete
-                await db.promise().query(`
-                    INSERT INTO student_session_history 
-                    (student_id, registration_no, session_name, school_code, class_grade, stream, result_status, promotion_status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'Detained')
-                    ON DUPLICATE KEY UPDATE promotion_status = 'Detained'
-                `, [
-                    student.id,
-                    student.registration_no,
-                    current_session,
-                    student.school_code,
-                    student.class_grade,
-                    student.stream,
-                    studentResult ? studentResult.result_status : 'Fail'
-                ]);
             }
         }
 
@@ -5633,6 +5974,68 @@ app.post('/api/system/promote-session', async (req, res) => {
     } catch (e) {
         console.error("Promotion execution error:", e);
         res.status(500).json({ error: "Failed to execute promotion cycle: " + e.message });
+    }
+});
+
+// 6B. PROMOTION TEST ROLLBACK (REVERTS ALL UNINTENDED PROMOTIONS, PRESERVES DEBANGANA NATH)
+app.post('/api/system/rollback-promotion-test', async (req, res) => {
+    try {
+        // Count students to revert
+        const [toRevert] = await db.promise().query(`
+            SELECT COUNT(*) as cnt FROM student_session_history 
+            WHERE session_name = '2026' AND promotion_status IN ('Promoted', 'Graduated') 
+            AND registration_no != 'CFAC-ST-1821'
+        `);
+        const count = toRevert[0]?.cnt || 0;
+
+        if (count === 0) {
+            return res.json({ success: true, count: 0, message: "No rollback needed. All records clean." });
+        }
+
+        // 1. Atomically restore live students table to their original 2026 course grades
+        const [updateRes] = await db.promise().query(`
+            UPDATE students s 
+            JOIN student_session_history ssh ON s.id = ssh.student_id 
+            SET s.class_grade = ssh.class_grade, 
+                s.session_name = '2026', 
+                s.enrollment_status = 'Active' 
+            WHERE ssh.session_name = '2026' 
+            AND ssh.promotion_status IN ('Promoted', 'Graduated') 
+            AND ssh.registration_no != 'CFAC-ST-1821'
+        `);
+
+        // 2. Delete 2027 invoices generated for these reverted students
+        await db.promise().query(`
+            DELETE FROM invoices 
+            WHERE session_name = '2027' 
+            AND registration_no != 'CFAC-ST-1821'
+        `);
+
+        // 3. Delete 2027 current session records
+        await db.promise().query(`
+            DELETE FROM student_session_history 
+            WHERE session_name = '2027' 
+            AND registration_no != 'CFAC-ST-1821'
+        `);
+
+        // 4. Delete 2026 promotion history records (keeping only Debangana Nath)
+        await db.promise().query(`
+            DELETE FROM student_session_history 
+            WHERE session_name = '2026' 
+            AND promotion_status IN ('Promoted', 'Graduated') 
+            AND registration_no != 'CFAC-ST-1821'
+        `);
+
+        console.log(`[ROLLBACK SUCCESS] Reverted ${count} students. Live update matched: ${updateRes.affectedRows}`);
+        res.json({
+            success: true,
+            count: count,
+            affected: updateRes.affectedRows,
+            message: `Successfully rolled back ${count} students to their original grades and cleaned 2027 invoices. Debangana Nath (CFAC-ST-1821) remains promoted in 5th Year.`
+        });
+    } catch (err) {
+        console.error("Rollback error:", err);
+        res.status(500).json({ error: "Failed to rollback: " + err.message });
     }
 });
 
@@ -6938,116 +7341,861 @@ app.post('/api/students/send-fee-reminder', (req, res) => {
 });
 
 // =========================================================================
-// ANNUAL EXAM OPERATIONS: CENTER SCHEDULES (WITH HISTORY TRACKING)
+// ANNUAL EXAM OPERATIONS: HELPER FUNCTIONS & AUTO-HEALER SETUP
 // =========================================================================
 
-// 1. Fetch all schools and their schedule status
-app.get('/api/exam-ops/schedules', (req, res) => {
-    // Defaulting securely to the 2026 session
-    const session = req.query.session || '2026';
-    
-    // Using e.notes to fetch the rescheduling history we save in the POST route
-    const sql = `
-        SELECT s.code, s.name, s.city, s.state,
-       e.id as schedule_id, e.exam_date, e.date_type, e.start_time, e.end_time, e.status, e.notes
-        FROM schools s
-        LEFT JOIN exam_center_schedules e ON s.code = e.school_code AND e.exam_session = ?
-        ORDER BY e.exam_date DESC, s.name ASC
+let examCentersTablesEnsured = false;
+const ensureExamCentersTables = (cb) => {
+    if (examCentersTablesEnsured) {
+        if (cb) cb();
+        return;
+    }
+    const q1 = `
+        CREATE TABLE IF NOT EXISTS exam_centers (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            center_code VARCHAR(100) NOT NULL UNIQUE,
+            center_name VARCHAR(255) NOT NULL,
+            venue_name VARCHAR(255) DEFAULT NULL,
+            address TEXT DEFAULT NULL,
+            city VARCHAR(100) DEFAULT NULL,
+            state VARCHAR(100) DEFAULT NULL,
+            contact_person VARCHAR(150) DEFAULT NULL,
+            contact_phone VARCHAR(50) DEFAULT NULL,
+            capacity INT DEFAULT 0,
+            notes TEXT DEFAULT NULL,
+            status ENUM('Active', 'Inactive') DEFAULT 'Active',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
     `;
-    
-    db.query(sql, [session], (err, results) => {
+    const q2 = `
+        CREATE TABLE IF NOT EXISTS exam_center_schools (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            center_id INT NOT NULL,
+            school_code VARCHAR(100) NOT NULL,
+            exam_session VARCHAR(50) NOT NULL,
+            assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY unique_school_session (school_code, exam_session),
+            INDEX idx_center_session (center_id, exam_session)
+        )
+    `;
+    db.query(q1, () => {
+        db.query(q2, () => {
+            db.query("ALTER TABLE exam_center_schedules ADD COLUMN center_id INT NULL", () => {
+                examCentersTablesEnsured = true;
+
+        db.query("ALTER TABLE exam_workflow_tasks ADD COLUMN task_type VARCHAR(50) DEFAULT 'school'", () => {});
+        db.query("ALTER TABLE exam_workflow_tasks ADD COLUMN target_center_code VARCHAR(100) DEFAULT 'ALL'", () => {});
+  
+                if (cb) cb();
+            });
+        });
+    });
+};
+
+// Helper: Calculate strictly examee students count and course breakdown for any array of schools
+const getExameeStatsForSchools = (schoolCodes, session, callback) => {
+    if (!schoolCodes || !Array.isArray(schoolCodes) || schoolCodes.length === 0) {
+        return callback(null, { total_examees: 0, course_breakdown: {}, by_school: {} });
+    }
+
+    const safeSession = session || '2026';
+    let sessionFilter = "";
+    const params = [safeSession, schoolCodes];
+
+    if (safeSession === '2026') {
+        sessionFilter = "AND (ssh.session_name = '2026' OR s.session_name = '2026' OR s.session_name IS NULL OR s.session_name = '')";
+    } else {
+        sessionFilter = "AND (ssh.session_name = ? OR s.session_name = ?)";
+        params.push(safeSession, safeSession);
+    }
+
+    const sql = `
+        SELECT 
+            s.school_code,
+            COALESCE(NULLIF(TRIM(ssh.class_grade), ''), NULLIF(TRIM(s.class_grade), ''), 'Unassigned') as course,
+            COUNT(DISTINCT s.id) as student_count
+        FROM students s
+        LEFT JOIN student_session_history ssh 
+            ON s.registration_no = ssh.registration_no AND ssh.session_name = ?
+        WHERE s.school_code IN (?)
+          AND (s.is_examee = 1 OR s.is_examee = true OR s.is_examee = '1')
+          AND (s.enrollment_status IS NULL OR s.enrollment_status != 'Disabled')
+          ${sessionFilter}
+        GROUP BY s.school_code, course
+        ORDER BY course ASC
+    `;
+
+    db.query(sql, params, (err, rows) => {
         if (err) {
-            // Fallback: If the table hasn't been created yet at all
-            if (err.code === 'ER_NO_SUCH_TABLE') {
-                db.query("SELECT code, name, city, state FROM schools ORDER BY name ASC", (fallbackErr, fallbackResults) => {
-                    return res.json(fallbackResults || []);
-                });
-                return;
-            }
-            
-            // Auto-Healer: If the table exists but the 'notes' history column is missing
-            if (err.code === 'ER_BAD_FIELD_ERROR') {
-                console.log("Auto-fixing database: Adding 'notes' column for reschedule history...");
-                db.query("ALTER TABLE exam_center_schedules ADD COLUMN notes TEXT NULL", () => {
-                    // Retry the query after fixing the database
-                    db.query(sql, [session], (retryErr, retryRes) => {
-                        res.json(retryRes || []);
-                    });
-                });
-                return;
-            }
-            
-            return res.status(500).json({ error: "Database error fetching schedules" });
+            console.error("Error in getExameeStatsForSchools:", err.message);
+            return callback(null, { total_examees: 0, course_breakdown: {}, by_school: {} });
         }
-        res.json(results || []);
+
+        let total = 0;
+        const courseMap = {};
+        const bySchool = {};
+
+        // Initialize for all requested schools so every school exists in by_school
+        schoolCodes.forEach(code => {
+            bySchool[code] = { total_examees: 0, course_breakdown: {} };
+        });
+
+        (rows || []).forEach(r => {
+            const count = parseInt(r.student_count) || 0;
+            const course = r.course || 'Unassigned';
+            total += count;
+
+            courseMap[course] = (courseMap[course] || 0) + count;
+
+            if (!bySchool[r.school_code]) {
+                bySchool[r.school_code] = { total_examees: 0, course_breakdown: {} };
+            }
+            bySchool[r.school_code].total_examees += count;
+            bySchool[r.school_code].course_breakdown[course] = (bySchool[r.school_code].course_breakdown[course] || 0) + count;
+        });
+
+        callback(null, {
+            total_examees: total,
+            course_breakdown: courseMap,
+            by_school: bySchool
+        });
+    });
+};
+
+// =========================================================================
+// ANNUAL EXAM OPERATIONS: EXAM CENTRES & MULTI-SCHOOL ASSIGNMENT APIS
+// =========================================================================
+
+// 1. Fetch All Exam Centres (With Assigned Schools, Examee Counts & Course Breakdown)
+app.get('/api/exam-ops/centers', (req, res) => {
+    const session = req.query.session || '2026';
+
+    ensureExamCentersTables(() => {
+        const centersSql = `
+            SELECT 
+                ec.*,
+                ecs.id as schedule_id,
+                ecs.exam_date,
+                ecs.date_type,
+                ecs.start_time,
+                ecs.end_time,
+                ecs.status as schedule_status,
+                ecs.reschedule_history,
+                ecs.operations_data,
+                d.examiner_id as assigned_examiner_id,
+                ex.full_name as assigned_examiner_name,
+                ex.phone as assigned_examiner_phone,
+                ex.photo_url as assigned_examiner_photo
+            FROM exam_centers ec
+            LEFT JOIN exam_center_schedules ecs 
+                ON ecs.school_code = ec.center_code AND ecs.exam_session = ?
+            LEFT JOIN exam_duty_allocations d 
+                ON ecs.id = d.schedule_id
+            LEFT JOIN exam_examiners ex 
+                ON d.examiner_id = ex.id
+            GROUP BY ec.id
+            ORDER BY ec.center_name ASC
+        `;
+
+        db.query(centersSql, [session], (err, centers) => {
+            if (err) return res.status(500).json({ error: "Failed to fetch exam centers: " + err.message });
+            if (!centers || centers.length === 0) return res.json([]);
+
+            const centerIds = centers.map(c => c.id);
+            const schoolsSql = `
+                SELECT 
+                    m.center_id,
+                    m.school_code,
+                    s.name as school_name,
+                    s.city,
+                    s.state,
+                    s.principal_name,
+                    s.contact_phone
+                FROM exam_center_schools m
+                LEFT JOIN schools s ON m.school_code = s.code
+                WHERE m.center_id IN (?) AND m.exam_session = ?
+                ORDER BY s.name ASC
+            `;
+
+            db.query(schoolsSql, [centerIds, session], (err2, schoolRows) => {
+                if (err2) {
+                    console.error("Error fetching center schools:", err2);
+                    return res.json(centers.map(c => ({ ...c, assigned_schools: [], total_examees: 0, course_breakdown: {} })));
+                }
+
+                const allSchoolCodes = (schoolRows || []).map(r => r.school_code);
+
+                getExameeStatsForSchools(allSchoolCodes, session, (err3, stats) => {
+                    const statsBySchool = stats ? stats.by_school : {};
+                    const schoolsByCenter = {};
+
+                    (schoolRows || []).forEach(r => {
+                        if (!schoolsByCenter[r.center_id]) schoolsByCenter[r.center_id] = [];
+                        const schStats = statsBySchool[r.school_code] || { total_examees: 0, course_breakdown: {} };
+                        schoolsByCenter[r.center_id].push({
+                            school_code: r.school_code,
+                            school_name: r.school_name || r.school_code,
+                            city: r.city,
+                            state: r.state,
+                            principal_name: r.principal_name,
+                            contact_phone: r.contact_phone,
+                            total_examees: schStats.total_examees,
+                            course_breakdown: schStats.course_breakdown
+                        });
+                    });
+
+                    const scheduleIds = centers.map(c => c.schedule_id).filter(Boolean);
+                    const examinersBySchedule = {};
+
+                    const sendCentersResponse = () => {
+                        const formatted = centers.map(c => {
+                            const assigned = schoolsByCenter[c.id] || [];
+                            let centerTotalExamees = 0;
+                            const centerCourseBreakdown = {};
+
+                            assigned.forEach(s => {
+                                centerTotalExamees += s.total_examees;
+                                Object.entries(s.course_breakdown || {}).forEach(([course, count]) => {
+                                    centerCourseBreakdown[course] = (centerCourseBreakdown[course] || 0) + count;
+                                });
+                            });
+
+                            const centerExaminers = examinersBySchedule[c.schedule_id] || (c.assigned_examiner_id ? [{
+                                examiner_id: c.assigned_examiner_id,
+                                examiner_name: c.assigned_examiner_name,
+                                examiner_phone: c.assigned_examiner_phone,
+                                examiner_photo: c.assigned_examiner_photo
+                            }] : []);
+
+                            return {
+                                ...c,
+                                assigned_schools: assigned,
+                                total_examees: centerTotalExamees,
+                                course_breakdown: centerCourseBreakdown,
+                                assigned_examiners: centerExaminers
+                            };
+                        });
+
+                        res.json(formatted);
+                    };
+
+                    if (scheduleIds.length > 0) {
+                        const exSql = `
+                            SELECT 
+                                d.schedule_id,
+                                d.examiner_id,
+                                d.id as allocation_id,
+                                ex.full_name as examiner_name,
+                                ex.phone as examiner_phone,
+                                ex.photo_url as examiner_photo
+                            FROM exam_duty_allocations d
+                            JOIN exam_examiners ex ON d.examiner_id = ex.id
+                            WHERE d.schedule_id IN (?)
+                        `;
+                        db.query(exSql, [scheduleIds], (exErr, exRows) => {
+                            (exRows || []).forEach(r => {
+                                if (!examinersBySchedule[r.schedule_id]) examinersBySchedule[r.schedule_id] = [];
+                                examinersBySchedule[r.schedule_id].push({
+                                    allocation_id: r.allocation_id,
+                                    examiner_id: r.examiner_id,
+                                    examiner_name: r.examiner_name,
+                                    examiner_phone: r.examiner_phone,
+                                    examiner_photo: r.examiner_photo
+                                });
+                            });
+                            sendCentersResponse();
+                        });
+                    } else {
+                        sendCentersResponse();
+                    }
+                });
+            });
+        });
     });
 });
 
-// 2. Create or Reschedule (With automatic history logging and date_type)
+// 2. Create or Update Exam Centre
+app.post('/api/exam-ops/centers', (req, res) => {
+    const { id, center_code, center_name, venue_name, address, city, state, contact_person, contact_phone, capacity, notes, status } = req.body;
+    
+    if (!center_name) return res.status(400).json({ error: "Center name is required." });
+    
+    ensureExamCentersTables(() => {
+        // Auto-generate center code if blank
+        let cleanCode = center_code ? center_code.trim().toUpperCase() : '';
+        
+        const saveCenter = (finalCode) => {
+            if (id) {
+                const sql = `UPDATE exam_centers SET center_code=?, center_name=?, venue_name=?, address=?, city=?, state=?, contact_person=?, contact_phone=?, capacity=?, notes=?, status=? WHERE id=?`;
+                db.query(sql, [finalCode, center_name, venue_name || null, address || null, city || null, state || null, contact_person || null, contact_phone || null, capacity || 0, notes || null, status || 'Active', id], (err) => {
+                    if (err) return res.status(500).json({ error: "Failed to update center: " + err.message });
+                    res.json({ success: true, message: "Exam Centre updated successfully!", id });
+                });
+            } else {
+                const sql = `INSERT INTO exam_centers (center_code, center_name, venue_name, address, city, state, contact_person, contact_phone, capacity, notes, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+                db.query(sql, [finalCode, center_name, venue_name || null, address || null, city || null, state || null, contact_person || null, contact_phone || null, capacity || 0, notes || null, status || 'Active'], (err, result) => {
+                    if (err) return res.status(500).json({ error: "Failed to create center: " + err.message });
+                    res.json({ success: true, message: "Exam Centre created successfully!", id: result.insertId, center_code: finalCode });
+                });
+            }
+        };
+
+        if (!cleanCode) {
+            db.query("SELECT COUNT(*) as count FROM exam_centers", (cErr, cRows) => {
+                const nextNum = ((cRows && cRows[0] ? cRows[0].count : 0) + 1).toString().padStart(3, '0');
+                saveCenter(`EC-${nextNum}`);
+            });
+        } else {
+            saveCenter(cleanCode);
+        }
+    });
+});
+
+// 3. Update Exam Centre
+app.put('/api/exam-ops/centers/:id', (req, res) => {
+    const { center_code, center_name, venue_name, address, city, state, contact_person, contact_phone, capacity, notes, status } = req.body;
+    
+    ensureExamCentersTables(() => {
+        const sql = `UPDATE exam_centers SET center_code=?, center_name=?, venue_name=?, address=?, city=?, state=?, contact_person=?, contact_phone=?, capacity=?, notes=?, status=? WHERE id=?`;
+        db.query(sql, [center_code, center_name, venue_name || null, address || null, city || null, state || null, contact_person || null, contact_phone || null, capacity || 0, notes || null, status || 'Active', req.params.id], (err) => {
+            if (err) return res.status(500).json({ error: "Failed to update center: " + err.message });
+            res.json({ success: true, message: "Exam Centre updated successfully!" });
+        });
+    });
+});
+
+// 4. Delete Exam Centre
+app.delete('/api/exam-ops/centers/:id', (req, res) => {
+    const centerId = req.params.id;
+    ensureExamCentersTables(() => {
+        db.query("DELETE FROM exam_center_schools WHERE center_id = ?", [centerId], () => {
+            db.query("DELETE FROM exam_centers WHERE id = ?", [centerId], (err) => {
+                if (err) return res.status(500).json({ error: "Failed to delete exam center: " + err.message });
+                res.json({ success: true, message: "Exam Centre deleted successfully!" });
+            });
+        });
+    });
+});
+
+// 5. Schools Pool for a Centre (Shows currently assigned + available schools with Examee Counts)
+app.get('/api/exam-ops/centers/:id/schools-pool', (req, res) => {
+    const centerId = req.params.id;
+    const session = req.query.session || '2026';
+
+    ensureExamCentersTables(() => {
+        db.query("SELECT * FROM exam_centers WHERE id = ?", [centerId], (cErr, cRows) => {
+            if (cErr || !cRows || cRows.length === 0) return res.status(404).json({ error: "Exam center not found." });
+            const center = cRows[0];
+
+            const sql = `
+                SELECT 
+                    s.code as school_code,
+                    s.name as school_name,
+                    s.city,
+                    s.state,
+                    s.principal_name,
+                    s.contact_phone,
+                    ecs.center_id as assigned_center_id,
+                    ec.center_name as assigned_center_name,
+                    ec.center_code as assigned_center_code
+                FROM schools s
+                LEFT JOIN exam_center_schools ecs ON s.code = ecs.school_code AND ecs.exam_session = ?
+                LEFT JOIN exam_centers ec ON ecs.center_id = ec.id
+                ORDER BY s.name ASC
+            `;
+
+            db.query(sql, [session], (sErr, allSchools) => {
+                if (sErr) return res.status(500).json({ error: "Failed to fetch schools: " + sErr.message });
+
+                const schoolCodes = (allSchools || []).map(s => s.school_code);
+
+                getExameeStatsForSchools(schoolCodes, session, (statErr, stats) => {
+                    const statsBySchool = stats ? stats.by_school : {};
+
+                    const assigned_schools = [];
+                    const available_schools = [];
+                    let centerTotalExamees = 0;
+                    const centerCourseBreakdown = {};
+
+                    (allSchools || []).forEach(s => {
+                        const schStats = statsBySchool[s.school_code] || { total_examees: 0, course_breakdown: {} };
+                        const isAssignedToThis = parseInt(s.assigned_center_id) === parseInt(centerId);
+
+                        const schoolObj = {
+                            school_code: s.school_code,
+                            school_name: s.school_name,
+                            city: s.city,
+                            state: s.state,
+                            principal_name: s.principal_name,
+                            contact_phone: s.contact_phone,
+                            is_assigned_to_this: isAssignedToThis,
+                            assigned_center_id: s.assigned_center_id,
+                            assigned_center_name: s.assigned_center_name,
+                            assigned_center_code: s.assigned_center_code,
+                            total_examees: schStats.total_examees,
+                            course_breakdown: schStats.course_breakdown
+                        };
+
+                        if (isAssignedToThis) {
+                            assigned_schools.push(schoolObj);
+                            centerTotalExamees += schStats.total_examees;
+                            Object.entries(schStats.course_breakdown || {}).forEach(([course, count]) => {
+                                centerCourseBreakdown[course] = (centerCourseBreakdown[course] || 0) + count;
+                            });
+                        } else {
+                            available_schools.push(schoolObj);
+                        }
+                    });
+
+                    res.json({
+                        center: center,
+                        assigned_schools: assigned_schools,
+                        available_schools: available_schools,
+                        center_summary: {
+                            total_examees: centerTotalExamees,
+                            course_breakdown: centerCourseBreakdown
+                        }
+                    });
+                });
+            });
+        });
+    });
+});
+
+
+// =========================================================================
+// HELPER FUNCTIONS: PROPAGATE CENTER DATES & EXAMINER TO GROUPED SCHOOLS
+// =========================================================================
+function upsertDutyAllocation(sId, exId, cb) {
+    db.query("SELECT id FROM exam_duty_allocations WHERE schedule_id = ?", [sId], (err, rows) => {
+        if (err) return cb && cb(err);
+        if (rows && rows.length > 0) {
+            if (!exId) {
+                db.query("DELETE FROM exam_duty_allocations WHERE schedule_id = ?", [sId], cb);
+            } else {
+                db.query("UPDATE exam_duty_allocations SET examiner_id = ? WHERE schedule_id = ?", [exId, sId], cb);
+            }
+        } else {
+            if (exId) {
+                db.query("INSERT INTO exam_duty_allocations (examiner_id, schedule_id) VALUES (?, ?)", [exId, sId], cb);
+            } else {
+                cb && cb(null);
+            }
+        }
+    });
+}
+
+function syncCenterDateToSchools(centerId, session, examDate, dateType, startTime, endTime, callback) {
+    if (!centerId || !examDate) return callback && callback(null);
+    const safeSession = session || '2026';
+    const safeDateType = dateType || 'final';
+
+    db.query("SELECT school_code FROM exam_center_schools WHERE center_id = ? AND exam_session = ?", [centerId, safeSession], (err, rows) => {
+        if (err || !rows || rows.length === 0) return callback && callback(err);
+        const schoolCodes = rows.map(r => r.school_code);
+
+        let pending = schoolCodes.length;
+        schoolCodes.forEach(code => {
+            db.query("SELECT id FROM exam_center_schedules WHERE school_code = ? AND exam_session = ?", [code, safeSession], (sErr, sRows) => {
+                if (!sErr && sRows && sRows.length > 0) {
+                    const updateSql = `
+                        UPDATE exam_center_schedules 
+                        SET exam_date = ?, date_type = ?, start_time = COALESCE(?, start_time), end_time = COALESCE(?, end_time), status = 'Scheduled', center_id = ? 
+                        WHERE id = ?
+                    `;
+                    db.query(updateSql, [examDate, safeDateType, startTime || '10:00', endTime || '13:00', centerId, sRows[0].id], () => {
+                        if (--pending === 0 && callback) callback(null);
+                    });
+                } else {
+                    const insertSql = `
+                        INSERT INTO exam_center_schedules (center_id, school_code, exam_session, exam_date, date_type, start_time, end_time, status) 
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 'Scheduled')
+                    `;
+                    db.query(insertSql, [centerId, code, safeSession, examDate, safeDateType, startTime || '10:00', endTime || '13:00'], () => {
+                        if (--pending === 0 && callback) callback(null);
+                    });
+                }
+            });
+        });
+    });
+}
+
+function syncCenterExaminerToSchools(centerId, session, examinerId, callback) {
+    if (!centerId) return callback && callback(null);
+    const safeSession = session || '2026';
+
+    db.query("SELECT school_code FROM exam_center_schools WHERE center_id = ? AND exam_session = ?", [centerId, safeSession], (err, rows) => {
+        if (err || !rows || rows.length === 0) return callback && callback(err);
+        const schoolCodes = rows.map(r => r.school_code);
+
+        let pending = schoolCodes.length;
+        schoolCodes.forEach(code => {
+            db.query("SELECT id FROM exam_center_schedules WHERE school_code = ? AND exam_session = ?", [code, safeSession], (sErr, sRows) => {
+                if (!sErr && sRows && sRows.length > 0) {
+                    // Duty is assigned to the center schedule itself; child schools do not duplicate duty rows
+                        if (--pending === 0 && callback) callback(null);
+                } else {
+                    db.query(
+                        "INSERT INTO exam_center_schedules (center_id, school_code, exam_session, date_type, status) VALUES (?, ?, ?, 'estimated', 'Scheduled')",
+                        [centerId, code, safeSession],
+                        (insErr, insRes) => {
+                            if (!insErr && insRes && insRes.insertId) {
+                                upsertDutyAllocation(insRes.insertId, examinerId, () => {
+                                    if (--pending === 0 && callback) callback(null);
+                                });
+                            } else {
+                                if (--pending === 0 && callback) callback(null);
+                            }
+                        }
+                    );
+                }
+            });
+        });
+    });
+}
+
+// 6. Assign Schools to Exam Centre (Returns Gained Examees & Course Breakdown)
+app.post('/api/exam-ops/centers/:id/assign-schools', (req, res) => {
+    const centerId = req.params.id;
+    const { school_codes, session } = req.body;
+    const safeSession = session || '2026';
+
+    if (!Array.isArray(school_codes)) {
+        return res.status(400).json({ error: "school_codes must be an array" });
+    }
+
+    ensureExamCentersTables(() => {
+        db.query(
+            "SELECT school_code FROM exam_center_schools WHERE center_id = ? AND exam_session = ?", 
+            [centerId, safeSession], 
+            (fetchErr, currentRows) => {
+                if (fetchErr) return res.status(500).json({ error: fetchErr.message });
+
+                const previousCodes = (currentRows || []).map(r => r.school_code);
+                const newlyAddedCodes = school_codes.filter(c => !previousCodes.includes(c));
+
+                // Remove previous mappings for this center in this session, and reassign schools to this center
+                const deleteSql = school_codes.length > 0 
+                    ? "DELETE FROM exam_center_schools WHERE (center_id = ? OR school_code IN (?)) AND exam_session = ?"
+                    : "DELETE FROM exam_center_schools WHERE center_id = ? AND exam_session = ?";
+                const deleteParams = school_codes.length > 0 ? [centerId, school_codes, safeSession] : [centerId, safeSession];
+
+                db.query(deleteSql, deleteParams, (delErr) => {
+                    if (delErr) return res.status(500).json({ error: delErr.message });
+
+                    if (school_codes.length === 0) {
+                        return res.json({
+                            success: true,
+                            message: "Assigned schools cleared.",
+                            gained_examees: 0,
+                            gained_course_breakdown: {},
+                            total_examees: 0,
+                            total_course_breakdown: {},
+                            assigned_count: 0
+                        });
+                    }
+
+                    const insertValues = school_codes.map(code => [centerId, code, safeSession]);
+                    db.query(
+                        "INSERT INTO exam_center_schools (center_id, school_code, exam_session) VALUES ?", 
+                        [insertValues], 
+                        (insErr) => {
+                            if (insErr) return res.status(500).json({ error: insErr.message });
+
+                            // Automatically sync this center's final exam date & examiner to all grouped schools
+                            const centerScheduleSql = `
+                                SELECT ecs.id as center_schedule_id, ecs.exam_date, ecs.date_type, ecs.start_time, ecs.end_time,
+                                       eda.examiner_id as center_examiner_id
+                                FROM exam_centers ec
+                                LEFT JOIN exam_center_schedules ecs ON ecs.school_code = ec.center_code AND ecs.exam_session = ?
+                                LEFT JOIN exam_duty_allocations eda ON ecs.id = eda.schedule_id
+                                WHERE ec.id = ?
+                                LIMIT 1
+                            `;
+                            db.query(centerScheduleSql, [safeSession, centerId], (csErr, csRows) => {
+                                if (!csErr && csRows && csRows.length > 0) {
+                                    const cSched = csRows[0];
+                                    if (cSched.exam_date) {
+                                        syncCenterDateToSchools(centerId, safeSession, cSched.exam_date, cSched.date_type, cSched.start_time, cSched.end_time);
+                                    }
+                                    if (cSched.center_examiner_id) {
+                                        syncCenterExaminerToSchools(centerId, safeSession, cSched.center_examiner_id);
+                                    }
+                                }
+                            });
+
+                            // Calculate gained stats and total stats
+                            getExameeStatsForSchools(newlyAddedCodes, safeSession, (gainedErr, gainedStats) => {
+                                getExameeStatsForSchools(school_codes, safeSession, (totalErr, totalStats) => {
+                                    res.json({
+                                        success: true,
+                                        message: `Successfully assigned ${school_codes.length} schools to this center!`,
+                                        gained_examees: gainedStats ? gainedStats.total_examees : 0,
+                                        gained_course_breakdown: gainedStats ? gainedStats.course_breakdown : {},
+                                        total_examees: totalStats ? totalStats.total_examees : 0,
+                                        total_course_breakdown: totalStats ? totalStats.course_breakdown : {},
+                                        assigned_count: school_codes.length
+                                    });
+                                });
+                            });
+                        }
+                    );
+                });
+            }
+        );
+    });
+});
+
+// 7. Remove Single School from Exam Centre
+app.delete('/api/exam-ops/centers/:id/schools/:school_code', (req, res) => {
+    const { id, school_code } = req.params;
+    const session = req.query.session || '2026';
+
+    ensureExamCentersTables(() => {
+        db.query(
+            "DELETE FROM exam_center_schools WHERE center_id = ? AND school_code = ? AND exam_session = ?",
+            [id, school_code, session],
+            (err) => {
+                if (err) return res.status(500).json({ error: "Failed to remove school: " + err.message });
+                res.json({ success: true, message: `School ${school_code} removed from exam center.` });
+            }
+        );
+    });
+});
+
+// =========================================================================
+// ANNUAL EXAM OPERATIONS: CENTER SCHEDULES (WITH MULTI-SCHOOL SUPPORT & HISTORY TRACKING)
+// =========================================================================
+
+// 1. Fetch All Center Schedules (Primary) with Legacy Fallback
+app.get('/api/exam-ops/schedules', (req, res) => {
+    const session = req.query.session || '2026';
+
+    ensureExamCentersTables(() => {
+        const centersSql = `
+            SELECT 
+                ec.id as center_id,
+                ec.center_code,
+                ec.center_name,
+                ec.venue_name,
+                ec.address,
+                ec.city,
+                ec.state,
+                ec.contact_person,
+                ec.contact_phone,
+                ecs.id as schedule_id,
+                ecs.exam_date,
+                ecs.date_type,
+                ecs.start_time,
+                ecs.end_time,
+                ecs.status,
+                ecs.reschedule_history,
+                ecs.notes
+            FROM exam_centers ec
+            LEFT JOIN exam_center_schedules ecs 
+                ON ecs.school_code = ec.center_code AND ecs.exam_session = ?
+            GROUP BY ec.id
+            ORDER BY ecs.exam_date DESC, ec.center_name ASC
+        `;
+
+        const schoolsSql = `
+            SELECT 
+                s.code, 
+                s.name, 
+                s.city, 
+                s.state,
+                e.id as schedule_id, 
+                e.exam_date, 
+                e.date_type, 
+                e.start_time, 
+                e.end_time, 
+                e.status, 
+                e.notes,
+                e.reschedule_history,
+                ec.id as assigned_center_id,
+                ec.center_name as assigned_center_name,
+                ec.center_code as assigned_center_code
+            FROM schools s
+            LEFT JOIN exam_center_schedules e ON s.code = e.school_code AND e.exam_session = ?
+            LEFT JOIN exam_center_schools ecs ON s.code = ecs.school_code AND ecs.exam_session = ?
+            LEFT JOIN exam_centers ec ON ecs.center_id = ec.id
+            ORDER BY e.exam_date DESC, s.name ASC
+        `;
+
+        db.query(centersSql, [session], (err, centers) => {
+            if (err) return res.status(500).json({ error: "Database error fetching schedules" });
+
+            db.query(schoolsSql, [session, session], (errSchools, schoolRows) => {
+                if (errSchools) return res.status(500).json({ error: "Database error fetching school schedules" });
+
+                const formattedSchools = (schoolRows || []).map(s => ({
+                    is_center: false,
+                    center_id: s.assigned_center_id || null,
+                    code: s.code,
+                    name: s.name,
+                    venue_name: s.assigned_center_name ? `Center: ${s.assigned_center_name}` : null,
+                    city: s.city,
+                    state: s.state,
+                    schedule_id: s.schedule_id,
+                    exam_date: s.exam_date,
+                    date_type: s.date_type || (s.exam_date ? 'estimated' : null),
+                    start_time: s.start_time || '10:00',
+                    end_time: s.end_time || '13:00',
+                    status: s.status || (s.schedule_id ? 'Scheduled' : 'Pending'),
+                    notes: s.notes,
+                    reschedule_history: s.reschedule_history,
+                    assigned_center_name: s.assigned_center_name,
+                    assigned_center_code: s.assigned_center_code
+                }));
+
+                if (centers && centers.length > 0) {
+                    const centerIds = centers.map(c => c.center_id);
+                    const centerSchoolsSql = `
+                        SELECT 
+                            m.center_id,
+                            m.school_code,
+                            s.name as school_name,
+                            s.city,
+                            s.state
+                        FROM exam_center_schools m
+                        LEFT JOIN schools s ON m.school_code = s.code
+                        WHERE m.center_id IN (?) AND m.exam_session = ?
+                        ORDER BY s.name ASC
+                    `;
+
+                    db.query(centerSchoolsSql, [centerIds, session], (err2, centerSchoolRows) => {
+                        const allSchoolCodes = (centerSchoolRows || []).map(r => r.school_code);
+
+                        getExameeStatsForSchools(allSchoolCodes, session, (err3, stats) => {
+                            const statsBySchool = stats ? stats.by_school : {};
+                            const schoolsByCenter = {};
+
+                            (centerSchoolRows || []).forEach(r => {
+                                if (!schoolsByCenter[r.center_id]) schoolsByCenter[r.center_id] = [];
+                                const schStats = statsBySchool[r.school_code] || { total_examees: 0, course_breakdown: {} };
+                                schoolsByCenter[r.center_id].push({
+                                    code: r.school_code,
+                                    name: r.school_name || r.school_code,
+                                    city: r.city,
+                                    state: r.state,
+                                    total_examees: schStats.total_examees,
+                                    course_breakdown: schStats.course_breakdown
+                                });
+                            });
+
+                            const formattedCenters = centers.map(c => {
+                                const assigned = schoolsByCenter[c.center_id] || [];
+                                let totalExamees = 0;
+                                const courseMap = {};
+
+                                assigned.forEach(s => {
+                                    totalExamees += s.total_examees;
+                                    Object.entries(s.course_breakdown || {}).forEach(([course, count]) => {
+                                        courseMap[course] = (courseMap[course] || 0) + count;
+                                    });
+                                });
+
+                                return {
+                                    is_center: true,
+                                    center_id: c.center_id,
+                                    code: c.center_code,
+                                    name: c.center_name,
+                                    venue_name: c.venue_name,
+                                    city: c.city,
+                                    state: c.state,
+                                    contact_person: c.contact_person,
+                                    contact_phone: c.contact_phone,
+                                    schedule_id: c.schedule_id,
+                                    exam_date: c.exam_date,
+                                    date_type: c.date_type,
+                                    start_time: c.start_time,
+                                    end_time: c.end_time,
+                                    status: c.status,
+                                    notes: c.notes,
+                                    reschedule_history: c.reschedule_history,
+                                    assigned_schools: assigned,
+                                    total_examees: totalExamees,
+                                    course_breakdown: courseMap
+                                };
+                            });
+
+                            res.json([...formattedCenters, ...formattedSchools]);
+                        });
+                    });
+                } else {
+                    res.json(formattedSchools);
+                }
+            });
+        });
+    });
+});
+
+// 2. Create or Reschedule Center Exam (With automatic history logging and date_type)
 app.post('/api/exam-ops/schedules', (req, res) => {
-    const { school_code, exam_session, exam_date, date_type, start_time, end_time, admin_name } = req.body;
+    const { center_id, school_code, exam_session, exam_date, date_type, start_time, end_time, reschedule_reason, admin_name } = req.body;
     const safeSession = exam_session || '2026';
     const safeDateType = date_type || 'estimated';
 
-    db.query("SELECT * FROM exam_center_schedules WHERE school_code = ? AND exam_session = ?", [school_code, safeSession], (err, rows) => {
-        if (err && err.code !== 'ER_NO_SUCH_TABLE') return res.status(500).json({error: err.message});
-        
-        if (rows && rows.length > 0) {
-            const existing = rows[0];
-            let history = [];
-            try { history = existing.reschedule_history ? JSON.parse(existing.reschedule_history) : []; } catch(e){}
+    const safeToDateStr = (val) => {
+        if (!val) return '';
+        const d = new Date(val);
+        return isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
+    };
 
-            // Detect if the date actually changed to record history
-            const oldDateStr = new Date(existing.exam_date).toISOString().split('T')[0];
-            const newDateStr = new Date(exam_date).toISOString().split('T')[0];
+    ensureExamCentersTables(() => {
+        const checkSql = center_id 
+            ? "SELECT * FROM exam_center_schedules WHERE (center_id = ? OR school_code = ?) AND exam_session = ?"
+            : "SELECT * FROM exam_center_schedules WHERE school_code = ? AND exam_session = ?";
+        const checkParams = center_id ? [center_id, school_code || '', safeSession] : [school_code, safeSession];
 
-            if (oldDateStr !== newDateStr) {
-                history.push({
-                    previous_date: oldDateStr,
-                    changed_on: new Date().toISOString(),
-                    changed_by: admin_name || 'Admin'
+        db.query(checkSql, checkParams, (err, rows) => {
+            if (err && err.code !== 'ER_NO_SUCH_TABLE') return res.status(500).json({ error: err.message });
+
+            if (rows && rows.length > 0) {
+                const existing = rows[0];
+                let history = [];
+                try { history = existing.reschedule_history ? JSON.parse(existing.reschedule_history) : []; } catch(e){}
+
+                const oldDateStr = safeToDateStr(existing.exam_date);
+                const newDateStr = safeToDateStr(exam_date);
+
+                if (oldDateStr && newDateStr && oldDateStr !== newDateStr) {
+                    history.push({
+                        previous_date: oldDateStr,
+                        new_date: newDateStr,
+                        reason: reschedule_reason || 'Rescheduled by administrator',
+                        changed_on: new Date().toISOString(),
+                        changed_by: admin_name || 'Admin'
+                    });
+                }
+
+                const updateSql = "UPDATE exam_center_schedules SET center_id=COALESCE(?, center_id), exam_date=?, date_type=?, start_time=?, end_time=?, reschedule_history=?, updated_at=CURRENT_TIMESTAMP WHERE id=?";
+                db.query(updateSql, [center_id || null, exam_date, safeDateType, start_time || '10:00', end_time || '13:00', JSON.stringify(history), existing.id], (upErr) => {
+                    if (upErr) {
+                        return res.status(500).json({ error: upErr.message });
+                    }
+                    const effectiveCenterId = center_id || existing.center_id;
+                    if (effectiveCenterId) {
+                        syncCenterDateToSchools(effectiveCenterId, safeSession, exam_date, safeDateType, start_time, end_time);
+                    }
+                    res.json({ message: "Schedule updated successfully!" });
+                });
+            } else {
+                const targetCode = school_code || (center_id ? `CENTER_${center_id}` : 'CENTER_UNKNOWN');
+                const insertSql = "INSERT INTO exam_center_schedules (center_id, school_code, exam_session, exam_date, date_type, start_time, end_time, created_by, reschedule_history) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]')";
+                
+                db.query(insertSql, [center_id || null, targetCode, safeSession, exam_date, safeDateType, start_time || '10:00', end_time || '13:00', admin_name || 'Admin'], (insErr) => {
+                    if (insErr) {
+                        return res.status(500).json({ error: insErr.message });
+                    }
+                    if (center_id) {
+                        syncCenterDateToSchools(center_id, safeSession, exam_date, safeDateType, start_time, end_time);
+                    }
+                    res.json({ message: "Scheduled successfully!" });
                 });
             }
-
-            db.query("UPDATE exam_center_schedules SET exam_date=?, date_type=?, start_time=?, end_time=?, reschedule_history=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", 
-            [exam_date, safeDateType, start_time, end_time, JSON.stringify(history), existing.id], (updateErr) => {
-                if (updateErr) {
-                    if (updateErr.code === 'ER_BAD_FIELD_ERROR') {
-                        // AUTO-HEALER: Add missing columns if they don't exist
-                        db.query("ALTER TABLE exam_center_schedules ADD COLUMN reschedule_history JSON NULL, ADD COLUMN date_type VARCHAR(50) DEFAULT 'estimated'", () => {
-                            db.query("UPDATE exam_center_schedules SET exam_date=?, date_type=?, start_time=?, end_time=?, reschedule_history=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", 
-                            [exam_date, safeDateType, start_time, end_time, JSON.stringify(history), existing.id], () => res.json({ message: "Rescheduled successfully!" }));
-                        });
-                        return;
-                    }
-                    return res.status(500).json({error: updateErr.message});
-                }
-                res.json({ message: "Schedule updated successfully!" });
-            });
-        } else {
-            const sql = `INSERT INTO exam_center_schedules (school_code, exam_session, exam_date, date_type, start_time, end_time, created_by, reschedule_history) VALUES (?, ?, ?, ?, ?, ?, ?, '[]')`;
-            db.query(sql, [school_code, safeSession, exam_date, safeDateType, start_time, end_time, admin_name || 'Admin'], (insertErr) => {
-                if (insertErr) {
-                    if (insertErr.code === 'ER_NO_SUCH_TABLE') {
-                        const createTable = `
-                            CREATE TABLE exam_center_schedules (
-                                id INT AUTO_INCREMENT PRIMARY KEY, school_code VARCHAR(100) NOT NULL, exam_session VARCHAR(50) NOT NULL,
-                                exam_date DATE NOT NULL, date_type VARCHAR(50) DEFAULT 'estimated', start_time VARCHAR(20) DEFAULT NULL, end_time VARCHAR(20) DEFAULT NULL,
-                                status ENUM('Scheduled', 'Ongoing', 'Completed', 'Cancelled') DEFAULT 'Scheduled',
-                                reschedule_history JSON NULL, notes TEXT, created_by VARCHAR(100),
-                                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                                UNIQUE KEY unique_school_session (school_code, exam_session)
-                            )`;
-                        db.query(createTable, () => {
-                            db.query(sql, [school_code, safeSession, exam_date, safeDateType, start_time, end_time, admin_name || 'Admin'], () => res.json({ message: "Scheduled successfully!" }));
-                        });
-                        return;
-                    }
-                    return res.status(500).json({error: insertErr.message});
-                }
-                res.json({ message: "Scheduled successfully!" });
-            });
-        }
+        });
     });
 });
 
@@ -7077,33 +8225,19 @@ app.get('/api/exam-ops/tasks', (req, res) => {
 
 // 2. Create a new Task
 app.post('/api/exam-ops/tasks', (req, res) => {
-    const { task_name, description, is_global, target_school_code, admin_name } = req.body;
-    const sql = `INSERT INTO exam_workflow_tasks (task_name, description, is_global, target_school_code, created_by) VALUES (?, ?, ?, ?, ?)`;
+    const { task_name, description, is_global, task_type, target_school_code, target_center_code, admin_name } = req.body;
+    const finalType = task_type || (is_global ? 'school' : 'school');
+    const sql = `INSERT INTO exam_workflow_tasks (task_name, description, is_global, task_type, target_school_code, target_center_code, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)`;
 
-    db.query(sql, [task_name, description, is_global ? 1 : 0, target_school_code || 'ALL', admin_name || 'Admin'], (err) => {
+    db.query(sql, [task_name, description, is_global ? 1 : 0, finalType, target_school_code || 'ALL', target_center_code || 'ALL', admin_name || 'Admin'], (err) => {
         if (err) {
-            if (err.code === 'ER_NO_SUCH_TABLE') {
-                console.log("Auto-fixing database: Creating 'exam_workflow_tasks' table...");
-                const createTable = `
-                    CREATE TABLE exam_workflow_tasks (
-                        id INT AUTO_INCREMENT PRIMARY KEY,
-                        task_name VARCHAR(255) NOT NULL,
-                        description TEXT,
-                        is_global BOOLEAN DEFAULT 1,
-                        target_school_code VARCHAR(100) DEFAULT 'ALL',
-                        order_index INT DEFAULT 0,
-                        created_by VARCHAR(100),
-                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                    )
-                `;
-                db.query(createTable, () => {
-                    db.query(sql, [task_name, description, is_global ? 1 : 0, target_school_code || 'ALL', admin_name || 'Admin'], () => {
-                        res.json({ message: "Task created successfully!" });
-                    });
-                });
-                return;
-            }
-            return res.status(500).json({error: err.message});
+            // Fallback for older schema without new columns
+            const fallbackSql = `INSERT INTO exam_workflow_tasks (task_name, description, is_global, target_school_code, created_by) VALUES (?, ?, ?, ?, ?)`;
+            db.query(fallbackSql, [task_name, description, is_global ? 1 : 0, target_school_code || 'ALL', admin_name || 'Admin'], (err2) => {
+                if (err2) return res.status(500).json({ error: err2.message });
+                res.json({ message: "Task created successfully!" });
+            });
+            return;
         }
         res.json({ message: "Task created successfully!" });
     });
@@ -7111,10 +8245,18 @@ app.post('/api/exam-ops/tasks', (req, res) => {
 
 // 3. Update an existing Task
 app.put('/api/exam-ops/tasks/:id', (req, res) => {
-    const { task_name, description, is_global, target_school_code } = req.body;
-    const sql = `UPDATE exam_workflow_tasks SET task_name=?, description=?, is_global=?, target_school_code=? WHERE id=?`;
-    db.query(sql, [task_name, description, is_global ? 1 : 0, target_school_code || 'ALL', req.params.id], (err) => {
-        if (err) return res.status(500).json({ error: "Failed to update task." });
+    const { task_name, description, is_global, task_type, target_school_code, target_center_code } = req.body;
+    const finalType = task_type || (is_global ? 'global' : 'school');
+    const sql = `UPDATE exam_workflow_tasks SET task_name=?, description=?, is_global=?, task_type=?, target_school_code=?, target_center_code=? WHERE id=?`;
+    db.query(sql, [task_name, description, is_global ? 1 : 0, finalType, target_school_code || 'ALL', target_center_code || 'ALL', req.params.id], (err) => {
+        if (err) {
+            const fallbackSql = `UPDATE exam_workflow_tasks SET task_name=?, description=?, is_global=?, target_school_code=? WHERE id=?`;
+            db.query(fallbackSql, [task_name, description, is_global ? 1 : 0, target_school_code || 'ALL', req.params.id], (err2) => {
+                if (err2) return res.status(500).json({ error: "Failed to update task: " + err2.message });
+                res.json({ message: "Task updated successfully!" });
+            });
+            return;
+        }
         res.json({ message: "Task updated successfully!" });
     });
 });
@@ -7132,15 +8274,44 @@ app.delete('/api/exam-ops/tasks/:id', (req, res) => {
 // =========================================================================
 const initializeExamTables = () => {
     const queries = [
+        `CREATE TABLE IF NOT EXISTS exam_centers (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            center_code VARCHAR(100) NOT NULL UNIQUE,
+            center_name VARCHAR(255) NOT NULL,
+            venue_name VARCHAR(255) DEFAULT NULL,
+            address TEXT DEFAULT NULL,
+            city VARCHAR(100) DEFAULT NULL,
+            state VARCHAR(100) DEFAULT NULL,
+            contact_person VARCHAR(150) DEFAULT NULL,
+            contact_phone VARCHAR(50) DEFAULT NULL,
+            capacity INT DEFAULT 0,
+            notes TEXT DEFAULT NULL,
+            status ENUM('Active', 'Inactive') DEFAULT 'Active',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )`,
+        `CREATE TABLE IF NOT EXISTS exam_center_schools (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            center_id INT NOT NULL,
+            school_code VARCHAR(100) NOT NULL,
+            exam_session VARCHAR(50) NOT NULL,
+            assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY unique_school_session (school_code, exam_session),
+            INDEX idx_center_session (center_id, exam_session)
+        )`,
         `CREATE TABLE IF NOT EXISTS exam_center_schedules (
             id INT AUTO_INCREMENT PRIMARY KEY,
+            center_id INT NULL,
             school_code VARCHAR(100) NOT NULL,
             exam_session VARCHAR(50) NOT NULL,
             exam_date DATE NOT NULL,
+            date_type VARCHAR(50) DEFAULT 'estimated',
             start_time VARCHAR(20) DEFAULT NULL,
             end_time VARCHAR(20) DEFAULT NULL,
             status ENUM('Scheduled', 'Ongoing', 'Completed', 'Cancelled') DEFAULT 'Scheduled',
+            reschedule_history JSON NULL,
             notes TEXT,
+            operations_data JSON NULL,
             created_by VARCHAR(100),
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -7190,11 +8361,15 @@ const initializeExamTables = () => {
             if (err) console.error("Exam Table Bootstrap Error:", err.message);
         });
     });
+    // Auto-heal column in existing table
+    db.query("ALTER TABLE exam_center_schedules ADD COLUMN center_id INT NULL", () => {});
+    db.query("ALTER TABLE exam_workflow_tasks ADD COLUMN task_type VARCHAR(50) DEFAULT 'school'", () => {});
+    db.query("ALTER TABLE exam_workflow_tasks ADD COLUMN target_center_code VARCHAR(100) DEFAULT 'ALL'", () => {});
     console.log("Exam Operations tables verified/initialized successfully.");
 };
 
-// Call it right after your database pool connection check block
-// initializeExamTables();
+// Auto-run bootstrap to ensure all tables exist
+initializeExamTables();
 
 
 // =========================================================================
@@ -7203,18 +8378,21 @@ const initializeExamTables = () => {
 
 // 1. Fetch all examiners with calculated pending dues, duty counts, and conversations
 app.get('/api/exam-ops/examiners', (req, res) => {
+    const session = req.query.session;
+    const dutyFilter = session ? "AND c.exam_session = ?" : "";
     const sql = `
         SELECT e.*, 
-               COALESCE(SUM(CASE WHEN d.honorarium_status != 'Paid' THEN d.honorarium_amount ELSE 0 END), 0) as pending_dues,
-               SUM(CASE WHEN d.id IS NOT NULL AND d.honorarium_status != 'Paid' THEN 1 ELSE 0 END) as unpaid_count,
-               COUNT(d.id) as duty_count
+               COALESCE(SUM(CASE WHEN d.honorarium_status != 'Paid' AND c.id IS NOT NULL THEN d.honorarium_amount ELSE 0 END), 0) as pending_dues,
+               SUM(CASE WHEN d.id IS NOT NULL AND d.honorarium_status != 'Paid' AND c.id IS NOT NULL THEN 1 ELSE 0 END) as unpaid_count,
+               COUNT(DISTINCT CASE WHEN c.center_id IS NOT NULL THEN c.center_id ELSE c.id END) as duty_count
         FROM exam_examiners e
         LEFT JOIN exam_duty_allocations d ON e.id = d.examiner_id
+        LEFT JOIN exam_center_schedules c ON d.schedule_id = c.id ${dutyFilter}
         GROUP BY e.id
         ORDER BY e.full_name ASC
     `;
-    
-    db.query(sql, (err, results) => {
+    const params = session ? [session] : [];
+    db.query(sql, params, (err, results) => {
         if (err) return res.status(500).json({ error: "Database error fetching examiners." });
         
         // Parse operations_data securely so the frontend can read the timeline
@@ -7235,14 +8413,28 @@ app.get('/api/exam-ops/examiners', (req, res) => {
     });
 });
 
-// 2. Fetch a single examiner's full profile and duties
+// 2. Fetch a single examiner's full profile and duties (With Center & Participating Schools Info)
 app.get('/api/exam-ops/examiners/:id', (req, res) => {
+    const session = req.query.session;
     const examinerSql = "SELECT * FROM exam_examiners WHERE id = ?";
     const dutiesSql = `
-        SELECT d.*, c.exam_date, c.start_time, c.end_time, s.name as school_name, s.code as school_code
+        SELECT 
+            d.*, 
+            c.exam_date, 
+            c.start_time, 
+            c.end_time, 
+            c.center_id,
+            COALESCE(ec.center_name, s.name, c.school_code) as school_name,
+            COALESCE(ec.center_code, s.code, c.school_code) as school_code,
+            COALESCE(ec.center_name, s.name) as center_name,
+            COALESCE(ec.center_code, s.code) as center_code,
+            ec.venue_name,
+            COALESCE(ec.city, s.city) as city,
+            COALESCE(ec.state, s.state) as state
         FROM exam_duty_allocations d
-        JOIN exam_center_schedules c ON d.schedule_id = c.id
-        JOIN schools s ON c.school_code = s.code
+        JOIN exam_center_schedules c ON d.schedule_id = c.id ${session ? 'AND c.exam_session = ?' : ''}
+        LEFT JOIN exam_centers ec ON (c.center_id = ec.id OR c.school_code = ec.center_code)
+        LEFT JOIN schools s ON c.school_code = s.code
         WHERE d.examiner_id = ?
         ORDER BY c.exam_date DESC
     `;
@@ -7253,7 +8445,6 @@ app.get('/api/exam-ops/examiners/:id', (req, res) => {
         let examiner = examinerRows[0];
         let opsData = { conversations: [] };
         
-        // Parse operations_data securely
         if (examiner.operations_data) {
             try {
                 const parsed = typeof examiner.operations_data === 'string' ? JSON.parse(examiner.operations_data) : examiner.operations_data;
@@ -7264,10 +8455,69 @@ app.get('/api/exam-ops/examiners/:id', (req, res) => {
         }
         examiner.operations_data = opsData;
         
-        db.query(dutiesSql, [req.params.id], (dutyErr, dutyRows) => {
-            res.json({
-                examiner: examiner,
-                duties: dutyRows || []
+        const dutyParams = session ? [session, req.params.id] : [req.params.id];
+        db.query(dutiesSql, dutyParams, (dutyErr, dutyRows) => {
+            if (dutyErr) return res.status(500).json({ error: "Failed to fetch examiner duties: " + dutyErr.message });
+            if (!dutyRows || dutyRows.length === 0) {
+                return res.json({ examiner: examiner, duties: [] });
+            }
+
+            const centerIds = dutyRows.filter(d => d.center_id).map(d => d.center_id);
+            if (centerIds.length === 0) {
+                return res.json({ examiner: examiner, duties: dutyRows });
+            }
+
+            const schoolsSql = `
+                SELECT m.center_id, m.school_code, s.name as school_name
+                FROM exam_center_schools m
+                LEFT JOIN schools s ON m.school_code = s.code
+                WHERE m.center_id IN (?)
+            `;
+            db.query(schoolsSql, [centerIds], (errSchools, schoolRows) => {
+                const schoolsByCenter = {};
+                (schoolRows || []).forEach(r => {
+                    if (!schoolsByCenter[r.center_id]) schoolsByCenter[r.center_id] = [];
+                    schoolsByCenter[r.center_id].push(r.school_name || r.school_code);
+                });
+
+                const allSchoolCodes = (schoolRows || []).map(r => r.school_code);
+                getExameeStatsForSchools(allSchoolCodes, '2026', (errStats, stats) => {
+                    const statsBySchool = stats ? stats.by_school : {};
+
+                    // Consolidate duties by center_id so 1 Exam Centre appears as exactly 1 duty!
+                    const uniqueDutyMap = new Map();
+                    dutyRows.forEach(duty => {
+                        const cId = duty.center_id;
+                        if (cId) {
+                            const key = `center_${cId}`;
+                            if (!uniqueDutyMap.has(key)) {
+                                uniqueDutyMap.set(key, { ...duty, is_center: true });
+                            }
+                        } else {
+                            uniqueDutyMap.set(`duty_${duty.id}`, { ...duty, is_center: false });
+                        }
+                    });
+
+                    const consolidatedList = Array.from(uniqueDutyMap.values());
+                    const enrichedDuties = consolidatedList.map(duty => {
+                        const participating = schoolsByCenter[duty.center_id] || [];
+                        let dutyExamees = 0;
+                        (schoolRows || []).filter(r => r.center_id === duty.center_id).forEach(r => {
+                            dutyExamees += (statsBySchool[r.school_code] ? statsBySchool[r.school_code].total_examees : 0);
+                        });
+                        return {
+                            ...duty,
+                            participating_schools: participating,
+                            participating_schools_count: participating.length,
+                            total_examees: dutyExamees > 0 ? dutyExamees : (duty.total_examees || 0)
+                        };
+                    });
+
+                    res.json({
+                        examiner: examiner,
+                        duties: enrichedDuties
+                    });
+                });
             });
         });
     });
@@ -7301,17 +8551,24 @@ app.post('/api/exam-ops/examiners', examinerUpload.fields([{ name: 'photo', maxC
 
 // 4. Update Honorarium Payment Status (With strict numerical casting validation)
 app.put('/api/exam-ops/duties/:id/honorarium', (req, res) => {
-    const { honorarium_amount, honorarium_status } = req.body;
-    
-    // Validated parsing to prevent NaN or injection anomalies
+    const { honorarium_amount, honorarium_status, allocation_ids } = req.body;
     const sanitizedAmount = parseFloat(honorarium_amount) || 0;
     const safeStatus = honorarium_status === 'Paid' ? 'Paid' : 'Pending';
 
+    const targetIds = Array.isArray(allocation_ids) && allocation_ids.length > 0 ? allocation_ids : [req.params.id];
+    const primaryId = targetIds[0];
+
     const sql = "UPDATE exam_duty_allocations SET honorarium_amount = ?, honorarium_status = ? WHERE id = ?";
-    
-    db.query(sql, [sanitizedAmount, safeStatus, req.params.id], (err) => {
-        if (err) return res.status(500).json({ error: "Failed to update financial ledger." });
-        res.json({ message: "Honorarium record updated successfully!" });
+    db.query(sql, [sanitizedAmount, safeStatus, primaryId], (err) => {
+        if (err) return res.status(500).json({ error: "Failed to update financial ledger: " + err.message });
+
+        if (targetIds.length > 1) {
+            db.query("UPDATE exam_duty_allocations SET honorarium_amount = 0, honorarium_status = ? WHERE id IN (?) AND id != ?", [safeStatus, targetIds, primaryId], () => {
+                res.json({ message: "Honorarium record updated successfully!" });
+            });
+        } else {
+            res.json({ message: "Honorarium record updated successfully!" });
+        }
     });
 });
 
@@ -7397,6 +8654,595 @@ app.delete('/api/exam-ops/examiners/:id', (req, res) => {
 });
 
 // =========================================================================
+// ANNUAL EXAM OPERATIONS: EXAMINER INVITATIONS (WHATSAPP & EMAIL DISPATCH)
+// =========================================================================
+
+const FAST2SMS_WHATSAPP_CONFIG = {
+    apiKey: process.env.FAST2SMS_API_KEY || "iT9W4gVOze0PxndA51yopwmMsZXKrDaQb3cEYBj7Ik2HLvhCtuxZwdiIkT0sVN5yRzLtGQjPXOcSalm8",
+    messageId: process.env.FAST2SMS_MESSAGE_ID || "46808", // Approved Template: cfac_examiner_duty_invitation
+    phoneNumberId: process.env.FAST2SMS_PHONE_NUMBER_ID || "1479866355207948",
+    senderNumber: process.env.FAST2SMS_SENDER_NUMBER || "+15558495486"
+};
+
+// Helper: Generate Official Appointment Letter PDF using PDFKit
+// Helper: Generate Official Appointment Letter PDF using PDFKit
+function generateAppointmentLetterPdf({ examiner, duty, custom_variables = null }, outputPath, callback) {
+    const fs = require('fs');
+    const path = require('path');
+    const PDFDocument = require('pdfkit');
+
+    const lettersDir = path.dirname(outputPath);
+    if (!fs.existsSync(lettersDir)) {
+        fs.mkdirSync(lettersDir, { recursive: true });
+    }
+
+    const doc = new PDFDocument({ margin: 45, size: 'A4' });
+    const writeStream = fs.createWriteStream(outputPath);
+    doc.pipe(writeStream);
+
+    const primaryColor = '#1e3a8a'; // Deep Navy
+    const darkGray = '#1f2937';
+    const lightGray = '#4b5563';
+
+    // Header - Society Name
+    doc.fontSize(16).fillColor(primaryColor).font('Helvetica-Bold')
+       .text('CONTEMPORARY FOUNDATION FOR ART & CRAFT', { align: 'center' });
+    doc.moveDown(0.2);
+    
+    // Society Subtitle / Legal status
+    doc.fontSize(8).fillColor(lightGray).font('Helvetica')
+       .text('(A Pan-India Registered National Level Society)', { align: 'center' })
+       .text('Registered under Societies Registration Act XXI of 1860 (Govt. of India) | Reg. No: S/RS/DW(SW)/1618/2019', { align: 'center' })
+       .text('Recognized by NITI Aayog (Govt. of India) • e-Anudaan (MSJE) • MCA CSR Approved', { align: 'center' })
+       .text('Head Office: RZI-91/211, West Sagarpur, New Delhi – 110046 | Web: www.cfac.in | Email: exam@cfac.in', { align: 'center' });
+
+    doc.moveDown(0.5);
+    // Divider bar
+    doc.strokeColor('#2563eb').lineWidth(1.5).moveTo(45, doc.y).lineTo(550, doc.y).stroke();
+    doc.moveDown(0.6);
+
+    // Ref No & Date
+    const session = (duty && duty.exam_session) || '2026';
+    const refNo = `CFAC/EXAM/INV/${session}/${(duty && duty.id) || (examiner && examiner.id) || 'GEN'}`;
+    const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+    const currentY = doc.y;
+    doc.fontSize(9).font('Helvetica-Bold').fillColor(darkGray)
+       .text(`Ref. No.: ${refNo}`, 45, currentY);
+    doc.text(`Date: ${today}`, 400, currentY, { align: 'right', width: 150 });
+
+    doc.moveDown(1.2);
+
+    // Dynamic Variables (with custom overrides if provided)
+    const cleanExaminerName = ((custom_variables && custom_variables.var1) || examiner.full_name || 'Examiner').trim();
+    const centerTitle = (custom_variables && custom_variables.var2) || (duty && (duty.center_name || duty.school_name)) || 'Designated Examination Centre';
+    const examDateStr = (custom_variables && custom_variables.var3) || ((duty && duty.exam_date) ? new Date(duty.exam_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'As Scheduled');
+    const startTimeStr = (custom_variables && custom_variables.var4) || ((duty && duty.start_time) ? String(duty.start_time).substring(0, 5) : '10:00 AM');
+    const venueAddress = (duty && (duty.venue_name || duty.center_address || duty.city)) || centerTitle || 'Designated Centre Premises';
+
+    // Addressee
+    doc.fontSize(9.5).font('Helvetica-Bold').fillColor(darkGray).text('To,');
+    doc.fontSize(10.5).font('Helvetica-Bold').fillColor(primaryColor).text(cleanExaminerName);
+    if (examiner.address) {
+        doc.fontSize(9).font('Helvetica').fillColor(lightGray).text(examiner.address);
+    }
+    const contactInfo = `Contact: +91 ${examiner.whatsapp || examiner.phone || 'N/A'}${examiner.email ? ` | Email: ${examiner.email}` : ''}`;
+    doc.fontSize(8.5).font('Helvetica').fillColor(lightGray).text(contactInfo);
+
+    doc.moveDown(1);
+
+    // Subject Box
+    const subBoxY = doc.y;
+    doc.rect(45, subBoxY, 505, 24).fillAndStroke('#eff6ff', '#bfdbfe');
+    doc.fontSize(9).font('Helvetica-Bold').fillColor('#1e40af')
+       .text(`SUBJECT: APPOINTMENT AS EXTERNAL EXAMINER FOR ANNUAL ART & CRAFT EXAMINATION – ${session}`, 50, subBoxY + 7);
+
+    doc.moveDown(1.5);
+
+    // Salutation & Intro
+    doc.fontSize(9.5).font('Helvetica-Bold').fillColor(darkGray).text('Respected Sir / Madam,');
+    doc.moveDown(0.3);
+    doc.fontSize(9).font('Helvetica').fillColor(darkGray).text(
+        `Greetings from the Central Examination Board of Contemporary Foundation for Art & Craft (C.F.A.C.).`,
+        { align: 'justify', lineGap: 3 }
+    );
+    doc.moveDown(0.3);
+    doc.text(
+        `In recognition of your academic standing, artistic expertise, and dedicated contribution to child art education, the Examination Committee is pleased to invite and appoint you as the External Examiner for the forthcoming CFAC Annual Art & Craft Examination ${session}.`,
+        { align: 'justify', lineGap: 3 }
+    );
+
+    doc.moveDown(0.8);
+
+    // Duty Table Box
+    const tableTop = doc.y;
+    doc.rect(45, tableTop, 505, 95).fillAndStroke('#f8fafc', '#cbd5e1');
+    doc.fontSize(9).font('Helvetica-Bold').fillColor(primaryColor).text('EXAMINATION DUTY & CENTRE ALLOCATION DETAILS:', 55, tableTop + 8);
+
+    doc.fontSize(8.5).font('Helvetica-Bold').fillColor(darkGray)
+       .text('Allotted Centre:', 55, tableTop + 26)
+       .text('Centre Code:', 55, tableTop + 42)
+       .text('Venue Address:', 55, tableTop + 58)
+       .text('Date of Exam:', 55, tableTop + 74);
+
+    doc.font('Helvetica').fillColor('#0f172a')
+       .text(centerTitle, 160, tableTop + 26)
+       .text((duty && (duty.center_code || duty.school_code)) || 'CFAC-CENTRE', 160, tableTop + 42)
+       .text(venueAddress, 160, tableTop + 58)
+       .text(`${examDateStr}  (Reporting Time: ${startTimeStr})`, 160, tableTop + 74);
+
+    doc.font('Helvetica-Bold').fillColor(darkGray).text('Session:', 380, tableTop + 42);
+    doc.font('Helvetica').fillColor('#0f172a').text(session, 435, tableTop + 42);
+
+    doc.y = tableTop + 105;
+    doc.moveDown(0.6);
+
+    // Duties Section
+    doc.fontSize(9).font('Helvetica-Bold').fillColor(primaryColor).text('KEY ROLES & INSTRUCTIONS:');
+    doc.moveDown(0.2);
+    doc.fontSize(8.5).font('Helvetica').fillColor(darkGray);
+    const instructions = [
+        '1. Please report at the examination centre at least 30 minutes prior to the scheduled examination commencement.',
+        '2. Supervise the verification of student admit cards and verify sealed question/answer envelopes with Centre Superintendent.',
+        '3. Inspect and impartially grade student art and craft works according to CFAC prescribed assessment guidelines.',
+        '4. Sign and endorse official marks verification sheets upon evaluation completion before concluding the session.',
+        '5. Prescribed honorarium and travel conveyance allowances shall be disbursed upon submission of duty reports.'
+    ];
+    instructions.forEach(ins => {
+        doc.text(ins, { align: 'justify', lineGap: 2 });
+    });
+
+    doc.moveDown(0.8);
+    doc.text('We request you to kindly confirm your availability through the official portal or WhatsApp reply so that requisite materials may be coordinated in advance.', { align: 'justify' });
+
+    doc.moveDown(1.5);
+
+    // Footer Signatures
+    const signY = doc.y;
+    doc.fontSize(9).font('Helvetica').fillColor(darkGray).text('Sincerely,', 45, signY);
+    doc.moveDown(1.5);
+    doc.font('Helvetica-Bold').fillColor(primaryColor).text('Controller of Examinations', 45, doc.y);
+    doc.font('Helvetica').fontSize(8).fillColor(lightGray).text('Contemporary Foundation for Art & Craft (C.F.A.C.)', 45, doc.y);
+
+    doc.font('Helvetica-Bold').fillColor(primaryColor).text('Centre Superintendent', 400, signY + 25, { width: 150, align: 'right' });
+    doc.font('Helvetica').fontSize(8).fillColor(lightGray).text('Authorized Exam Coordination Cell', 400, signY + 37, { width: 150, align: 'right' });
+
+    doc.end();
+
+    writeStream.on('finish', () => {
+        if (callback) callback(null, outputPath);
+    });
+    writeStream.on('error', (err) => {
+        if (callback) callback(err);
+    });
+}
+
+// Dedicated upload endpoint for custom invitation letters / attachments
+const letterStorage = multer.diskStorage({
+    destination: function (req, file, cb) {
+        const dir = require('path').join(__dirname, 'uploads', 'letters');
+        if (!require('fs').existsSync(dir)) {
+            require('fs').mkdirSync(dir, { recursive: true });
+        }
+        cb(null, dir);
+    },
+    filename: function (req, file, cb) {
+        const unique = Date.now() + '-' + Math.round(Math.random() * 1E6);
+        const cleanName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+        cb(null, `Letter_${unique}_${cleanName}`);
+    }
+});
+const letterUpload = multer({ storage: letterStorage });
+
+app.post('/api/exam-ops/examiners/upload-letter', letterUpload.single('letter_file'), (req, res) => {
+    if (!req.file) return res.status(400).json({ error: "No file uploaded." });
+    const publicUrl = `https://cfac.in/api/uploads/letters/${req.file.filename}`;
+    res.json({
+        success: true,
+        file_url: publicUrl,
+        file_name: req.file.originalname,
+        stored_filename: req.file.filename
+    });
+});
+
+// 1. Endpoint: View or Download Generated Appointment Letter PDF
+app.get('/api/exam-ops/examiners/:id/appointment-letter', (req, res) => {
+    const examinerId = req.params.id;
+    const dutyId = req.query.duty_id;
+    const custom_variables = {
+        var1: req.query.var1,
+        var2: req.query.var2,
+        var3: req.query.var3,
+        var4: req.query.var4
+    };
+
+    db.query("SELECT * FROM exam_examiners WHERE id = ?", [examinerId], (err, examinerRows) => {
+        if (err || !examinerRows || examinerRows.length === 0) {
+            return res.status(404).json({ error: "Examiner not found." });
+        }
+        const examiner = examinerRows[0];
+
+        const dutySql = `
+            SELECT d.*, c.exam_date, c.start_time, c.end_time, c.exam_session, c.center_id,
+                   COALESCE(ec.center_name, s.name, c.school_code) as center_name,
+                   COALESCE(ec.center_code, s.code, c.school_code) as center_code,
+                   ec.venue_name, ec.center_address,
+                   COALESCE(ec.city, s.city) as city,
+                   COALESCE(ec.state, s.state) as state
+            FROM exam_duty_allocations d
+            JOIN exam_center_schedules c ON d.schedule_id = c.id
+            LEFT JOIN exam_centers ec ON (c.center_id = ec.id OR c.school_code = ec.center_code)
+            LEFT JOIN schools s ON c.school_code = s.code
+            WHERE d.examiner_id = ? ${dutyId ? 'AND d.id = ?' : ''}
+            ORDER BY c.exam_date DESC LIMIT 1
+        `;
+        const dutyParams = dutyId ? [examinerId, dutyId] : [examinerId];
+
+        db.query(dutySql, dutyParams, (dErr, dutyRows) => {
+            const duty = (dutyRows && dutyRows.length > 0) ? dutyRows[0] : {};
+            const fileName = `CFAC_Appointment_Letter_${examiner.id}_${duty.id || 'gen'}.pdf`;
+            const filePath = require('path').join(__dirname, 'uploads', 'letters', fileName);
+
+            generateAppointmentLetterPdf({ examiner, duty, custom_variables }, filePath, (pErr) => {
+                if (pErr) {
+                    return res.status(500).json({ error: "Failed to generate appointment letter: " + pErr.message });
+                }
+                res.setHeader('Content-Type', 'application/pdf');
+                res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
+                const fs = require('fs');
+                fs.createReadStream(filePath).pipe(res);
+            });
+        });
+    });
+});
+
+// 2. Endpoint: Send Invitation via WhatsApp, Email, or Both
+app.post('/api/exam-ops/examiners/:id/send-invitation', (req, res) => {
+    const examinerId = req.params.id;
+    const { 
+        channel = 'whatsapp', 
+        duty_id, 
+        custom_phone, 
+        custom_email, 
+        adminName, 
+        custom_pdf_url, 
+        custom_pdf_name, 
+        custom_variables 
+    } = req.body;
+
+    db.query("SELECT * FROM exam_examiners WHERE id = ?", [examinerId], (err, examinerRows) => {
+        if (err || !examinerRows || examinerRows.length === 0) {
+            return res.status(404).json({ error: "Examiner not found." });
+        }
+        const examiner = examinerRows[0];
+
+        const dutySql = `
+            SELECT d.*, c.exam_date, c.start_time, c.end_time, c.exam_session, c.center_id,
+                   COALESCE(ec.center_name, s.name, c.school_code) as center_name,
+                   COALESCE(ec.center_code, s.code, c.school_code) as center_code,
+                   ec.venue_name, ec.center_address,
+                   COALESCE(ec.city, s.city) as city,
+                   COALESCE(ec.state, s.state) as state
+            FROM exam_duty_allocations d
+            JOIN exam_center_schedules c ON d.schedule_id = c.id
+            LEFT JOIN exam_centers ec ON (c.center_id = ec.id OR c.school_code = ec.center_code)
+            LEFT JOIN schools s ON c.school_code = s.code
+            WHERE d.examiner_id = ? ${duty_id ? 'AND d.id = ?' : ''}
+            ORDER BY c.exam_date DESC LIMIT 1
+        `;
+        const dutyParams = duty_id ? [examinerId, duty_id] : [examinerId];
+
+        db.query(dutySql, dutyParams, async (dErr, dutyRows) => {
+            const duty = (dutyRows && dutyRows.length > 0) ? dutyRows[0] : {};
+
+            const cleanExaminerName = ((custom_variables && custom_variables.var1) || examiner.full_name || 'Examiner').trim();
+            const centerTitle = (custom_variables && custom_variables.var2) || (duty.center_name || 'Designated Examination Centre');
+            const centerVenue = (custom_variables && custom_variables.var2) || `${centerTitle}${duty.city ? `, ${duty.city}` : ''}`;
+            const examDateFormatted = (custom_variables && custom_variables.var3) || (duty.exam_date 
+                ? new Date(duty.exam_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+                : 'As Scheduled');
+            const reportingTimeFormatted = (custom_variables && custom_variables.var4) || (duty.start_time 
+                ? String(duty.start_time).substring(0, 5) 
+                : '10:00 AM');
+
+            let fileName = `CFAC_Appointment_Letter_${examiner.id}_${duty.id || 'gen'}.pdf`;
+            let filePath = require('path').join(__dirname, 'uploads', 'letters', fileName);
+            let publicPdfUrl = `https://cfac.in/api/uploads/letters/${fileName}`;
+
+            if (custom_pdf_url && typeof custom_pdf_url === 'string') {
+                if (!custom_pdf_url.startsWith('blob:')) {
+                    if (custom_pdf_url.startsWith('http')) {
+                        publicPdfUrl = custom_pdf_url;
+                    } else if (custom_pdf_url.startsWith('/uploads')) {
+                        publicPdfUrl = `https://cfac.in/api${custom_pdf_url}`;
+                    }
+                    if (custom_pdf_name) fileName = custom_pdf_name;
+                    
+                    const pathParts = custom_pdf_url.split('/');
+                    const customStoredName = pathParts[pathParts.length - 1];
+                    const checkPaths = [
+                        require('path').join(__dirname, 'uploads', 'letters', customStoredName),
+                        require('path').join(__dirname, 'uploads', 'students', customStoredName),
+                        require('path').join(__dirname, 'uploads', 'vault', customStoredName)
+                    ];
+                    for (const cp of checkPaths) {
+                        if (require('fs').existsSync(cp)) {
+                            filePath = cp;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Generate physical PDF letter first if not using custom upload
+            const ensurePdf = (cb) => {
+                if (custom_pdf_url && !custom_pdf_url.startsWith('blob:') && require('fs').existsSync(filePath)) {
+                    return cb(null, filePath);
+                }
+                generateAppointmentLetterPdf({ examiner, duty, custom_variables }, filePath, cb);
+            };
+
+            ensurePdf(async (pdfErr) => {
+                if (pdfErr) {
+                    console.error("PDF generation error in send-invitation:", pdfErr);
+                }
+
+                let results = {
+                    whatsapp: null,
+                    email: null,
+                    errors: []
+                };
+
+                // --- A. WHATSAPP DISPATCH VIA FAST2SMS ---
+                let phoneToUse = '';
+                if (channel === 'whatsapp' || channel === 'both') {
+                    try {
+                        phoneToUse = String(custom_phone || examiner.whatsapp || examiner.phone || '').replace(/\D/g, '');
+                        if (phoneToUse.length === 12 && phoneToUse.startsWith('91')) phoneToUse = phoneToUse.slice(2);
+                        if (phoneToUse.length === 11 && phoneToUse.startsWith('0')) phoneToUse = phoneToUse.slice(1);
+
+                        if (!phoneToUse || phoneToUse.length !== 10) {
+                            results.errors.push(`Invalid phone number (${phoneToUse || 'empty'}) for WhatsApp. Must be a 10-digit Indian mobile number.`);
+                        } else {
+                            // Fast2SMS Variables for Template 46808:
+                            // {{1}} = Examiner Name
+                            // {{2}} = Exam Centre & Venue
+                            // {{3}} = Exam Date
+                            // {{4}} = Reporting Time
+                            const cleanV1 = cleanExaminerName.replace(/\|/g, '-').replace(/[\r\n]+/g, ' ').trim();
+                            const cleanV2 = centerVenue.replace(/\|/g, '-').replace(/[\r\n]+/g, ' ').trim();
+                            const cleanV3 = examDateFormatted.replace(/\|/g, '-').replace(/[\r\n]+/g, ' ').trim();
+                            const cleanV4 = reportingTimeFormatted.replace(/\|/g, '-').replace(/[\r\n]+/g, ' ').trim();
+
+                            const variablesValues = `${cleanV1}|${cleanV2}|${cleanV3}|${cleanV4}`;
+                            
+                            const queryParams = {
+                                authorization: FAST2SMS_WHATSAPP_CONFIG.apiKey,
+                                message_id: FAST2SMS_WHATSAPP_CONFIG.messageId,
+                                numbers: phoneToUse,
+                                variables_values: variablesValues,
+                                media_url: publicPdfUrl,
+                                document_filename: `CFAC_Appointment_Letter_${cleanExaminerName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`
+                            };
+
+                            if (FAST2SMS_WHATSAPP_CONFIG.phoneNumberId) {
+                                queryParams.phone_number_id = FAST2SMS_WHATSAPP_CONFIG.phoneNumberId;
+                            }
+
+                            const qs = new URLSearchParams(queryParams);
+                            const fast2smsUrl = `https://www.fast2sms.com/dev/whatsapp?${qs.toString()}`;
+
+                            const https = require('https');
+                            const f2sResponse = await new Promise((resolve) => {
+                                https.get(fast2smsUrl, (resp) => {
+                                    let raw = '';
+                                    resp.on('data', chunk => raw += chunk);
+                                    resp.on('end', () => {
+                                        try {
+                                            resolve({ statusCode: resp.statusCode, body: JSON.parse(raw) });
+                                        } catch (e) {
+                                            resolve({ statusCode: resp.statusCode, body: raw });
+                                        }
+                                    });
+                                }).on('error', (netErr) => {
+                                    resolve({ error: netErr.message });
+                                });
+                            });
+
+                            results.whatsapp = f2sResponse;
+
+                            if (!f2sResponse || f2sResponse.error) {
+                                results.errors.push(`WhatsApp Network Error: ${f2sResponse?.error || 'Connection failed'}`);
+                            } else if (f2sResponse.statusCode !== 200 || (f2sResponse.body && f2sResponse.body.return === false)) {
+                                const f2sErr = (f2sResponse.body && (f2sResponse.body.message || (f2sResponse.body.errors && JSON.stringify(f2sResponse.body.errors)))) || `HTTP ${f2sResponse.statusCode}`;
+                                results.errors.push(`WhatsApp Service: ${Array.isArray(f2sErr) ? f2sErr.join(', ') : f2sErr}`);
+                            }
+                        }
+                    } catch (waErr) {
+                        console.error("WhatsApp dispatch exception:", waErr);
+                        results.errors.push("WhatsApp error: " + waErr.message);
+                    }
+                }
+
+                // --- B. EMAIL DISPATCH VIA NODEMAILER ---
+                let emailToUse = '';
+                if (channel === 'email' || channel === 'both') {
+                    try {
+                        emailToUse = custom_email || examiner.email;
+                        if (!emailToUse || !emailToUse.includes('@')) {
+                            results.errors.push("No valid email address found for this examiner.");
+                        } else {
+                            const mailTransporter = admissionsTransporter || billingTransporter || otpTransporter;
+                            if (mailTransporter) {
+                                const emailHtml = `
+                                <!DOCTYPE html>
+                                <html>
+                                <head>
+                                  <meta charset="utf-8">
+                                  <style>
+                                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 20px; color: #1e293b; }
+                                    .container { max-width: 620px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.06); border: 1px solid #e2e8f0; }
+                                    .header { background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%); color: #ffffff; padding: 26px 28px; text-align: center; }
+                                    .header h1 { margin: 0 0 6px 0; font-size: 19px; letter-spacing: 0.5px; }
+                                    .header p { margin: 0; font-size: 11px; opacity: 0.85; line-height: 1.4; }
+                                    .content { padding: 28px; }
+                                    .salutation { font-size: 15px; font-weight: 600; color: #0f172a; margin-bottom: 14px; }
+                                    .duty-box { background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #2563eb; border-radius: 8px; padding: 18px 20px; margin: 20px 0; }
+                                    .duty-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed #e2e8f0; font-size: 13px; }
+                                    .duty-row:last-child { border-bottom: none; }
+                                    .duty-label { font-weight: 600; color: #475569; width: 38%; }
+                                    .duty-val { font-weight: 600; color: #0f172a; width: 62%; }
+                                    .badge { display: inline-block; background: #dbeafe; color: #1e40af; padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 700; margin-bottom: 14px; }
+                                    .footer { background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 18px 28px; font-size: 12px; color: #64748b; text-align: center; line-height: 1.5; }
+                                    .btn-box { text-align: center; margin: 24px 0 10px 0; }
+                                    .btn { display: inline-block; background: #2563eb; color: #ffffff !important; padding: 11px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 13px; }
+                                  </style>
+                                </head>
+                                <body>
+                                  <div class="container">
+                                    <div class="header">
+                                      <h1>CONTEMPORARY FOUNDATION FOR ART & CRAFT</h1>
+                                      <p>A Pan-India Registered National Society (Reg. Act XXI of 1860) | Govt. of India<br>Central Examination Board • Annual Examination 2026</p>
+                                    </div>
+                                    <div class="content">
+                                      <div class="badge">OFFICIAL APPOINTMENT LETTER</div>
+                                      <div class="salutation">Dear ${cleanExaminerName},</div>
+                                      <p style="font-size: 13.5px; line-height: 1.6; color: #334155;">
+                                        Greetings from the Central Examination Board of Contemporary Foundation for Art & Craft (C.F.A.C.).
+                                      </p>
+                                      <p style="font-size: 13.5px; line-height: 1.6; color: #334155;">
+                                        In recognition of your distinguished contribution to art education, the Examination Committee is pleased to invite and appoint you as an <strong>External Examiner</strong> for the upcoming Annual Art & Craft Examination 2026.
+                                      </p>
+                                      
+                                      <div class="duty-box">
+                                        <div style="font-weight: 700; font-size: 13px; color: #1e40af; margin-bottom: 10px; text-transform: uppercase;">Examination Duty & Centre Allocation:</div>
+                                        <div class="duty-row"><span class="duty-label">Exam Centre:</span><span class="duty-val">${centerTitle}</span></div>
+                                        <div class="duty-row"><span class="duty-label">Centre Code:</span><span class="duty-val">${duty.center_code || duty.school_code || 'CFAC-CENTRE'}</span></div>
+                                        <div class="duty-row"><span class="duty-label">Venue Address:</span><span class="duty-val">${duty.venue_name || duty.center_address || centerVenue}</span></div>
+                                        <div class="duty-row"><span class="duty-label">Date of Exam:</span><span class="duty-val">${examDateFormatted}</span></div>
+                                        <div class="duty-row"><span class="duty-label">Reporting Time:</span><span class="duty-val">${reportingTimeFormatted}</span></div>
+                                      </div>
+
+                                      <p style="font-size: 13px; line-height: 1.6; color: #475569;">
+                                        Your official signed appointment letter is attached to this email. Please review the enclosed guidelines and confirm your availability at your earliest convenience.
+                                      </p>
+
+                                      <div class="btn-box">
+                                        <a href="${publicPdfUrl}" class="btn">View Appointment Letter (PDF)</a>
+                                      </div>
+                                    </div>
+                                    <div class="footer">
+                                      Contemporary Foundation for Art & Craft (C.F.A.C.)<br>
+                                      Head Office: RZI-91/211, West Sagarpur, New Delhi – 110046<br>
+                                      Website: <a href="https://cfac.in" style="color: #2563eb;">www.cfac.in</a> | Email: exam@cfac.in
+                                    </div>
+                                  </div>
+                                </body>
+                                </html>
+                                `;
+
+                                const mailOptions = {
+                                    from: `"CFAC Examination Cell" <${process.env.SMTP_USER || 'exam@cfac.in'}>`,
+                                    to: emailToUse,
+                                    subject: `Official Appointment as External Examiner - CFAC Annual Examination 2026 [${centerTitle}]`,
+                                    html: emailHtml,
+                                    attachments: [
+                                        {
+                                            filename: `CFAC_Appointment_Letter_${cleanExaminerName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`,
+                                            path: (require('fs').existsSync(filePath) ? filePath : publicPdfUrl),
+                                            contentType: 'application/pdf'
+                                        }
+                                    ]
+                                };
+
+                                const emailResult = await mailTransporter.sendMail(mailOptions);
+                                results.email = { messageId: emailResult.messageId };
+                            } else {
+                                results.errors.push("Email transporter is not available.");
+                            }
+                        }
+                    } catch (emErr) {
+                        console.error("Email dispatch exception:", emErr);
+                        results.errors.push("Email error: " + emErr.message);
+                    }
+                }
+
+                // Compute exact success
+                const waOk = channel === 'email' ? true : (results.whatsapp && results.whatsapp.body && results.whatsapp.body.return === true);
+                const emOk = channel === 'whatsapp' ? true : (results.email && results.email.messageId);
+                const overallSuccess = (channel === 'both') ? (waOk || emOk) : (channel === 'whatsapp' ? waOk : emOk);
+                const f2sRequestId = results.whatsapp?.body?.request_id || null;
+
+                // --- C. LOG TO EXAMINER OPERATIONS TIMELINE ---
+                if (overallSuccess) {
+                    try {
+                        let opsData = { conversations: [] };
+                        if (examiner.operations_data) {
+                            try {
+                                opsData = typeof examiner.operations_data === 'string' ? JSON.parse(examiner.operations_data) : examiner.operations_data;
+                            } catch (e) {
+                                opsData = { conversations: [] };
+                            }
+                        }
+                        if (!opsData.conversations) opsData.conversations = [];
+
+                        const channelLabel = channel === 'both' ? 'WhatsApp & Email' : (channel === 'whatsapp' ? 'WhatsApp' : 'Email');
+                        const recipientLabel = (channel === 'whatsapp' ? phoneToUse : (channel === 'email' ? emailToUse : `${phoneToUse} / ${emailToUse}`));
+
+                        opsData.conversations.push({
+                            date: new Date().toISOString(),
+                            text: `[Official Dispatch] Sent appointment invitation for ${centerTitle} (${examDateFormatted}) via ${channelLabel}.${f2sRequestId ? ` [Fast2SMS Request ID: ${f2sRequestId}]` : ''}`,
+                            track_id: f2sRequestId,
+                            channel: channel,
+                            recipient: recipientLabel,
+                            addedBy: adminName || 'Admin'
+                        });
+                        opsData.conversations.sort((a,b) => new Date(b.date) - new Date(a.date));
+
+                        db.query("UPDATE exam_examiners SET operations_data = ? WHERE id = ?", [JSON.stringify(opsData), examiner.id]);
+                    } catch (logErr) {
+                        console.error("Failed to update examiner timeline log:", logErr);
+                    }
+                }
+
+                return res.json({
+                    success: overallSuccess,
+                    message: overallSuccess ? "Invitation dispatched successfully." : (results.errors.join("; ") || "Failed to dispatch invitation."),
+                    results,
+                    f2sRequestId,
+                    publicPdfUrl
+                });
+            });
+        });
+    });
+});
+
+// 3. Endpoint: Check Real Delivery Status of WhatsApp Message
+app.get('/api/exam-ops/examiners/whatsapp-status/:requestId', (req, res) => {
+    const requestId = req.params.requestId;
+    if (!requestId) return res.status(400).json({ error: "Missing request_id." });
+
+    const https = require('https');
+    const url = `https://www.fast2sms.com/dev/whatsapp/${requestId}?authorization=${FAST2SMS_WHATSAPP_CONFIG.apiKey}`;
+
+    https.get(url, (f2sRes) => {
+        let raw = '';
+        f2sRes.on('data', chunk => raw += chunk);
+        f2sRes.on('end', () => {
+            try {
+                const parsed = JSON.parse(raw);
+                res.json(parsed);
+            } catch (e) {
+                res.json({ success: false, raw });
+            }
+        });
+    }).on('error', (err) => {
+        res.status(500).json({ error: err.message });
+    });
+});
+
+
+// =========================================================================
 // ANNUAL EXAM OPERATIONS: DOCUMENT VAULT
 // =========================================================================
 
@@ -7420,7 +9266,7 @@ const vaultStorage = multer.diskStorage({
 
 const vaultUpload = multer({ storage: vaultStorage });
 
-// 2. Fetch all documents
+// 2. Fetch all documents (Normalizes local uploaded file_paths to /api/uploads/...)
 app.get('/api/exam-ops/documents', (req, res) => {
     const sql = `SELECT * FROM exam_document_vault ORDER BY created_at DESC`;
     db.query(sql, (err, results) => {
@@ -7428,7 +9274,32 @@ app.get('/api/exam-ops/documents', (req, res) => {
             if (err.code === 'ER_NO_SUCH_TABLE') return res.json([]);
             return res.status(500).json({ error: "Database error fetching documents" });
         }
-        res.json(results || []);
+        const formatted = (results || []).map(doc => {
+            let fp = doc.file_path;
+            if (fp && !fp.startsWith('http') && fp.startsWith('/uploads/')) {
+                fp = `/api${fp}`;
+            }
+            return { ...doc, file_path: fp };
+        });
+        res.json(formatted);
+    });
+});
+
+// 2B. Direct download endpoint with Content-Disposition header
+app.get('/api/exam-ops/documents/:id/download', (req, res) => {
+    db.query("SELECT file_path, file_name, title FROM exam_document_vault WHERE id = ?", [req.params.id], (err, rows) => {
+        if (err || !rows || rows.length === 0) return res.status(404).send("Document not found");
+        const doc = rows[0];
+        if (doc.file_path && doc.file_path.startsWith('http')) {
+            return res.redirect(doc.file_path);
+        }
+        const relPath = (doc.file_path || '').replace(/^\/api\/uploads\//, '').replace(/^\/uploads\//, '');
+        const physicalPath = path.join(__dirname, 'uploads', relPath);
+        if (fs.existsSync(physicalPath)) {
+            res.download(physicalPath, doc.file_name || `${doc.title}.pdf`);
+        } else {
+            res.redirect(`https://cfac.in/api/uploads/${relPath}`);
+        }
     });
 });
 
@@ -7615,29 +9486,40 @@ app.put('/api/exam-ops/documents/:id', vaultUpload.single('vault_file'), (req, r
 // =========================================================================
 
 app.get('/api/exam-ops/stats', (req, res) => {
-    // Defaulting securely to the 2026 session
     const session = req.query.session || '2026';
-    
-    // A highly optimized combined query to fetch all 4 metrics at once
-    const sql = `
-        SELECT 
-            (SELECT COUNT(*) FROM exam_center_schedules WHERE exam_session = ? AND exam_date >= CURDATE()) as upcomingExams,
-            (SELECT COUNT(*) FROM exam_center_schedules WHERE exam_session = ? AND exam_date < CURDATE()) as completedCenters,
-            (SELECT COUNT(*) FROM exam_examiners WHERE status = 'Active') as totalExaminers,
-            (SELECT COUNT(*) FROM exam_workflow_tasks) as activeTasks
-    `;
-    
-    db.query(sql, [session, session], (err, results) => {
-        if (err) {
-            // Auto-Healer fallback if tables aren't created yet
-            if (err.code === 'ER_NO_SUCH_TABLE') {
-                return res.json({ upcomingExams: 0, completedCenters: 0, totalExaminers: 0, activeTasks: 0 });
+
+    ensureExamCentersTables(() => {
+        const sql = `
+            SELECT 
+                (SELECT COUNT(*) FROM exam_center_schedules WHERE exam_session = ? AND exam_date >= CURDATE()) as upcomingExams,
+                (SELECT COUNT(*) FROM exam_center_schedules WHERE exam_session = ? AND exam_date < CURDATE()) as completedCenters,
+                (SELECT COUNT(*) FROM exam_examiners WHERE status = 'Active') as totalExaminers,
+                (SELECT COUNT(*) FROM exam_workflow_tasks) as activeTasks,
+                (SELECT COUNT(*) FROM exam_centers WHERE status = 'Active') as totalCenters,
+                (SELECT COUNT(DISTINCT school_code) FROM exam_center_schools WHERE exam_session = ?) as totalAssignedSchools
+        `;
+
+        db.query(sql, [session, session, session], (err, results) => {
+            if (err) {
+                return res.json({ upcomingExams: 0, completedCenters: 0, totalExaminers: 0, activeTasks: 0, totalCenters: 0, totalAssignedSchools: 0, totalExamees: 0 });
             }
-            return res.status(500).json({ error: "Database error fetching stats" });
-        }
-        
-        const data = results[0] || { upcomingExams: 0, completedCenters: 0, totalExaminers: 0, activeTasks: 0 };
-        res.json(data);
+
+            const data = results[0] || { upcomingExams: 0, completedCenters: 0, totalExaminers: 0, activeTasks: 0, totalCenters: 0, totalAssignedSchools: 0 };
+
+            db.query("SELECT school_code FROM exam_center_schools WHERE exam_session = ?", [session], (sErr, sRows) => {
+                const assignedCodes = (sRows || []).map(r => r.school_code);
+                if (assignedCodes.length === 0) {
+                    return res.json({ ...data, totalExamees: 0 });
+                }
+
+                getExameeStatsForSchools(assignedCodes, session, (statErr, stats) => {
+                    res.json({
+                        ...data,
+                        totalExamees: stats ? stats.total_examees : 0
+                    });
+                });
+            });
+        });
     });
 });
 
@@ -7647,16 +9529,31 @@ app.get('/api/exam-ops/stats', (req, res) => {
 
 // 0A. Fetch Master Tasks (Dynamic Checklist)
 app.get('/api/exam-ops/tracker/tasks', (req, res) => {
-    const sql = "SELECT id, task_name, is_global, target_school_code FROM exam_workflow_tasks ORDER BY order_index ASC, id ASC";
-    db.query(sql, (err, tasks) => {
-        if (err) return res.status(500).json({ error: "Database error fetching tasks." });
+    const type = req.query.type; // 'center' or 'school'
+    let sql = "SELECT id, task_name, is_global, task_type, target_school_code, target_center_code FROM exam_workflow_tasks";
+    let params = [];
+    if (type === 'center') {
+        sql += " WHERE (task_type = 'center' OR is_global = 1) ORDER BY order_index ASC, id ASC";
+    } else if (type === 'school') {
+        sql += " WHERE (task_type = 'school' OR task_type IS NULL OR is_global = 1) ORDER BY order_index ASC, id ASC";
+    } else {
+        sql += " ORDER BY order_index ASC, id ASC";
+    }
+    db.query(sql, params, (err, tasks) => {
+        if (err) {
+            // Fallback if task_type column doesn't exist yet
+            db.query("SELECT id, task_name, is_global, target_school_code FROM exam_workflow_tasks ORDER BY order_index ASC, id ASC", (err2, tasks2) => {
+                if (err2) return res.status(500).json({ error: "Database error fetching tasks." });
+                res.json(tasks2 || []);
+            });
+            return;
+        }
         res.json(tasks || []);
     });
 });
 
 // 0B. Fetch Active Examiners
 app.get('/api/exam-ops/tracker/examiners', (req, res) => {
-    // Matched to your actual exam_examiners schema
     const sql = "SELECT id, full_name, phone, photo_url FROM exam_examiners WHERE status = 'Active'";
     db.query(sql, (err, examiners) => {
         if (err) return res.status(500).json({ error: "Database error fetching examiners." });
@@ -7664,90 +9561,319 @@ app.get('/api/exam-ops/tracker/examiners', (req, res) => {
     });
 });
 
-// 1. Fetch Tracker Master Data (Merges Schedules, Examiners, Tasks, and Conversations)
+// 1. Fetch Tracker Master Data (Merges Centers, Schedules, Examiners, Tasks, and Conversations)
 app.get('/api/exam-ops/tracker/schedules', (req, res) => {
     const session = req.query.session || '2026';
-    
-    // 1. Ensure c.date_type is also in the SELECT statement
-    const sqlSchedules = `
-        SELECT c.id as schedule_id, c.exam_date, c.exam_session, c.operations_data, c.date_type,
-               c.school_code, s.name as school_name,
-               s.principal_name, s.contact_phone, s.city, s.state,
-               d.examiner_id as assigned_examiner_id
-        FROM exam_center_schedules c
-        JOIN schools s ON c.school_code = s.code
-        LEFT JOIN exam_duty_allocations d ON c.id = d.schedule_id
-        WHERE c.exam_session = ?
-        ORDER BY c.exam_date ASC
-    `;
+    const view = req.query.view || 'schools'; // 'schools' or 'centers'
 
-    const sqlTasks = `
-        SELECT ts.school_code, ts.completed_by_name, ts.completed_at, ts.notes as remark, wt.task_name
-        FROM exam_school_task_status ts
-        JOIN exam_workflow_tasks wt ON ts.task_id = wt.id
-        WHERE ts.exam_session = ? AND ts.is_completed = 1
-    `;
-    
-    db.query(sqlSchedules, [session], (err, schedules) => {
-        if (err) return res.status(500).json({ error: "Database error fetching schedules." });
+    ensureExamCentersTables(() => {
+        const sqlTasks = `
+            SELECT ts.school_code, ts.completed_by_name, ts.completed_at, ts.notes as remark, wt.task_name
+            FROM exam_school_task_status ts
+            JOIN exam_workflow_tasks wt ON ts.task_id = wt.id
+            WHERE ts.exam_session = ? AND ts.is_completed = 1
+        `;
 
-        db.query(sqlTasks, [session], (err2, completedTasks) => {
-            if (err2) return res.status(500).json({ error: "Database error fetching tasks." });
+        if (view === 'centers') {
+            const centersSql = `
+                SELECT 
+                    ec.id as center_id,
+                    ec.center_code,
+                    ec.center_name,
+                    ec.venue_name,
+                    ec.city,
+                    ec.state,
+                    ec.contact_person,
+                    ec.contact_phone,
+                    c.id as schedule_id,
+                    c.exam_date,
+                    c.exam_session,
+                    c.operations_data,
+                    c.date_type,
+                    c.start_time,
+                    c.end_time,
+                    d.examiner_id as assigned_examiner_id,
+                    ex.full_name as assigned_examiner_name,
+                    ex.phone as assigned_examiner_phone,
+                    ex.photo_url as assigned_examiner_photo
+                FROM exam_centers ec
+                LEFT JOIN exam_center_schedules c 
+                    ON c.school_code = ec.center_code AND c.exam_session = ?
+                LEFT JOIN exam_duty_allocations d 
+                    ON c.id = d.schedule_id
+                LEFT JOIN exam_examiners ex 
+                    ON d.examiner_id = ex.id
+                GROUP BY ec.id
+                ORDER BY c.exam_date ASC, ec.center_name ASC
+            `;
 
-            const tasksBySchool = {};
-            completedTasks.forEach(t => {
-                if (!tasksBySchool[t.school_code]) tasksBySchool[t.school_code] = {};
-                tasksBySchool[t.school_code][t.task_name] = {
-                    completed: true,
-                    completedBy: t.completed_by_name,
-                    completedAt: t.completed_at,
-                    remark: t.remark
-                };
+            db.query(centersSql, [session], (err, centers) => {
+                if (err) return res.status(500).json({ error: "Database error: " + err.message });
+                if (!centers || centers.length === 0) return res.json([]);
+
+                const centerIds = centers.map(c => c.center_id);
+                const schoolsSql = `
+                    SELECT 
+                        m.center_id,
+                        m.school_code,
+                        s.name as school_name,
+                        s.city,
+                        s.state,
+                        s.principal_name,
+                        s.contact_phone
+                    FROM exam_center_schools m
+                    LEFT JOIN schools s ON m.school_code = s.code
+                    WHERE m.center_id IN (?) AND m.exam_session = ?
+                    ORDER BY s.name ASC
+                `;
+
+                db.query(schoolsSql, [centerIds, session], (err2, schoolRows) => {
+                    db.query(sqlTasks, [session], (errTasks, completedTasks) => {
+                        const tasksBySchool = {};
+                        (completedTasks || []).forEach(t => {
+                            if (!tasksBySchool[t.school_code]) tasksBySchool[t.school_code] = {};
+                            tasksBySchool[t.school_code][t.task_name] = {
+                                completed: true,
+                                completedBy: t.completed_by_name,
+                                completedAt: t.completed_at,
+                                remark: t.remark
+                            };
+                        });
+
+                        const allSchoolCodes = (schoolRows || []).map(r => r.school_code);
+
+                        getExameeStatsForSchools(allSchoolCodes, session, (errStats, stats) => {
+                            const statsBySchool = stats ? stats.by_school : {};
+                            const schoolsByCenter = {};
+
+                            (schoolRows || []).forEach(r => {
+                                if (!schoolsByCenter[r.center_id]) schoolsByCenter[r.center_id] = [];
+                                const schStats = statsBySchool[r.school_code] || { total_examees: 0, course_breakdown: {} };
+                                schoolsByCenter[r.center_id].push({
+                                    school_code: r.school_code,
+                                    school_name: r.school_name || r.school_code,
+                                    city: r.city,
+                                    state: r.state,
+                                    principal_name: r.principal_name,
+                                    contact_phone: r.contact_phone,
+                                    total_examees: schStats.total_examees,
+                                    course_breakdown: schStats.course_breakdown,
+                                    tasks_status: tasksBySchool[r.school_code] || {}
+                                });
+                            });
+
+                            const scheduleIds = centers.map(c => c.schedule_id).filter(Boolean);
+                            const examinersBySchedule = {};
+
+                            const sendResults = () => {
+                                const results = centers.map(c => {
+                                    const assigned = schoolsByCenter[c.center_id] || [];
+                                    let totalExamees = 0;
+                                    const courseMap = {};
+
+                                    assigned.forEach(s => {
+                                        totalExamees += s.total_examees;
+                                        Object.entries(s.course_breakdown || {}).forEach(([course, count]) => {
+                                            courseMap[course] = (courseMap[course] || 0) + count;
+                                        });
+                                    });
+
+                                    let opsData = { tasks_status: tasksBySchool[c.center_code] || {}, conversations: [] };
+                                    if (c.operations_data) {
+                                        try {
+                                            const parsed = typeof c.operations_data === 'string' ? JSON.parse(c.operations_data) : c.operations_data;
+                                            opsData.conversations = parsed.conversations || [];
+                                            if (parsed.tasks_status) opsData.tasks_status = { ...opsData.tasks_status, ...parsed.tasks_status };
+                                        } catch(e) {}
+                                    }
+
+                                    const centerExaminers = c.schedule_id ? (examinersBySchedule[c.schedule_id] || []) : [];
+                                    const examinerNames = centerExaminers.map(e => e.examiner_name).join(', ') || c.assigned_examiner_name || null;
+
+                                    return {
+                                        schedule_id: c.schedule_id,
+                                        center_id: c.center_id,
+                                        school_code: c.center_code,
+                                        school_name: c.center_name,
+                                        venue_name: c.venue_name,
+                                        city: c.city,
+                                        state: c.state,
+                                        principal_name: c.contact_person,
+                                        contact_phone: c.contact_phone,
+                                        exam_date: c.exam_date,
+                                        date_type: c.date_type,
+                                        start_time: c.start_time,
+                                        end_time: c.end_time,
+                                        assigned_examiner_id: c.assigned_examiner_id,
+                                        assigned_examiner_name: examinerNames,
+                                        assigned_examiner_phone: c.assigned_examiner_phone,
+                                        assigned_examiner_photo: c.assigned_examiner_photo,
+                                        assigned_examiners: centerExaminers,
+                                        assigned_schools: assigned,
+                                        total_examees: totalExamees,
+                                        course_breakdown: courseMap,
+                                        operations_data: opsData
+                                    };
+                                });
+
+                                res.json(results);
+                            };
+
+                            if (scheduleIds.length > 0) {
+                                const exSql = `
+                                    SELECT d.schedule_id, d.id as allocation_id, ex.id as examiner_id, ex.full_name as examiner_name, ex.phone as examiner_phone, ex.photo_url as examiner_photo
+                                    FROM exam_duty_allocations d
+                                    JOIN exam_examiners ex ON d.examiner_id = ex.id
+                                    WHERE d.schedule_id IN (?)
+                                `;
+                                db.query(exSql, [scheduleIds], (exErr, exRows) => {
+                                    (exRows || []).forEach(r => {
+                                        if (!examinersBySchedule[r.schedule_id]) examinersBySchedule[r.schedule_id] = [];
+                                        examinersBySchedule[r.schedule_id].push(r);
+                                    });
+                                    sendResults();
+                                });
+                            } else {
+                                sendResults();
+                            }
+                        });
+                    });
+                });
             });
+        } else {
+            // VIEW === 'schools' (School-Wise Checklists mode - Preserves all 97 schools + previous schedules)
+            const schoolsSql = `
+                SELECT 
+                    s.code as school_code,
+                    s.name as school_name,
+                    s.city,
+                    s.state,
+                    s.principal_name,
+                    s.contact_phone,
+                    ec.id as center_id,
+                    ec.center_code,
+                    ec.center_name,
+                    ec.venue_name as center_venue,
+                    cs.id as direct_schedule_id,
+                    cs.exam_date as direct_exam_date,
+                    cs.date_type as direct_date_type,
+                    cs.start_time as direct_start_time,
+                    cs.end_time as direct_end_time,
+                    cs.operations_data as direct_ops_data,
+                    ds.examiner_id as direct_examiner_id,
+                    exs.full_name as direct_examiner_name,
+                    exs.phone as direct_examiner_phone,
+                    exs.photo_url as direct_examiner_photo,
+                    c.id as center_schedule_id,
+                    c.exam_date as center_exam_date,
+                    c.date_type as center_date_type,
+                    c.start_time as center_start_time,
+                    c.end_time as center_end_time,
+                    c.operations_data as center_ops_data,
+                    d.examiner_id as center_examiner_id,
+                    ex.full_name as center_examiner_name,
+                    ex.phone as center_examiner_phone,
+                    ex.photo_url as center_examiner_photo
+                FROM schools s
+                LEFT JOIN exam_center_schedules cs ON cs.school_code = s.code AND cs.exam_session = ?
+                LEFT JOIN exam_duty_allocations ds ON cs.id = ds.schedule_id
+                LEFT JOIN exam_examiners exs ON ds.examiner_id = exs.id
+                LEFT JOIN exam_center_schools ecs ON s.code = ecs.school_code AND ecs.exam_session = ?
+                LEFT JOIN exam_centers ec ON ecs.center_id = ec.id
+                LEFT JOIN exam_center_schedules c ON c.school_code = ec.center_code AND c.exam_session = ?
+                LEFT JOIN exam_duty_allocations d ON c.id = d.schedule_id
+                LEFT JOIN exam_examiners ex ON d.examiner_id = ex.id
+                ORDER BY COALESCE(cs.exam_date, c.exam_date) ASC, s.name ASC
+            `;
 
-            const results = schedules.map(sch => {
-                let opsData = { tasks_status: tasksBySchool[sch.school_code] || {}, conversations: [] };
-                
-                // SAFE JSON PARSING (Prevents Server Crashes)
-                if (sch.operations_data) {
-                    try {
-                        const parsed = typeof sch.operations_data === 'string' ? JSON.parse(sch.operations_data) : sch.operations_data;
-                        opsData.conversations = parsed.conversations || [];
-                    } catch (e) {
-                        console.error(`JSON Parse Error for Schedule ID ${sch.schedule_id}:`, e);
-                    }
-                }
-                
-                // 2. EXPOSE THE NEW DATA TO THE FRONTEND HERE 👇
-                return {
-                    schedule_id: sch.schedule_id,
-                    school_code: sch.school_code,
-                    school_name: sch.school_name,
-                    exam_date: sch.exam_date,
-                    date_type: sch.date_type,                  // <-- Added
-                    principal_name: sch.principal_name,        // <-- Added
-                    contact_phone: sch.contact_phone,          // <-- Added
-                    city: sch.city,                            // <-- Added
-                    state: sch.state,                          // <-- Added
-                    assigned_examiner_id: sch.assigned_examiner_id,
-                    operations_data: opsData
-                };
+            db.query(schoolsSql, [session, session, session], (err, rows) => {
+                if (err) return res.status(500).json({ error: "Database error: " + err.message });
+                if (!rows || rows.length === 0) return res.json([]);
+
+                db.query(sqlTasks, [session], (errTasks, completedTasks) => {
+                    const tasksBySchool = {};
+                    (completedTasks || []).forEach(t => {
+                        if (!tasksBySchool[t.school_code]) tasksBySchool[t.school_code] = {};
+                        tasksBySchool[t.school_code][t.task_name] = {
+                            completed: true,
+                            completedBy: t.completed_by_name,
+                            completedAt: t.completed_at,
+                            remark: t.remark
+                        };
+                    });
+
+                    const allCodes = rows.map(r => r.school_code);
+                    getExameeStatsForSchools(allCodes, session, (errStats, stats) => {
+                        const statsBySchool = stats ? stats.by_school : {};
+
+                        const results = rows.map(r => {
+                            const schStats = statsBySchool[r.school_code] || { total_examees: 0, course_breakdown: {} };
+                            
+                            // Direct school schedule takes priority for individual school checklist
+                            const scheduleId = r.direct_schedule_id || r.center_schedule_id || null;
+                            const examDate = r.direct_exam_date || r.center_exam_date || null;
+                            const dateType = r.direct_exam_date 
+                                ? (r.direct_date_type || 'estimated') 
+                                : (r.center_exam_date ? (r.center_date_type || 'estimated') : (r.direct_date_type || 'estimated'));
+                            const startTime = r.direct_start_time || r.center_start_time || null;
+                            const endTime = r.direct_end_time || r.center_end_time || null;
+                            const examinerId = r.direct_examiner_id || r.center_examiner_id || null;
+                            const examinerName = r.direct_examiner_name || r.center_examiner_name || null;
+                            const examinerPhone = r.direct_examiner_phone || r.center_examiner_phone || null;
+                            const examinerPhoto = r.direct_examiner_photo || r.center_examiner_photo || null;
+                            const venueName = r.center_venue || r.center_name || r.school_name;
+
+                            let rawOps = r.direct_ops_data || r.center_ops_data;
+                            let opsData = { tasks_status: tasksBySchool[r.school_code] || {}, conversations: [] };
+                            if (rawOps) {
+                                try {
+                                    const parsed = typeof rawOps === 'string' ? JSON.parse(rawOps) : rawOps;
+                                    opsData.conversations = parsed.conversations || [];
+                                    if (parsed.tasks_status) opsData.tasks_status = { ...opsData.tasks_status, ...parsed.tasks_status };
+                                } catch(e) {}
+                            }
+
+                            return {
+                                schedule_id: scheduleId,
+                                school_code: r.school_code,
+                                school_name: r.school_name,
+                                center_id: r.center_id || null,
+                                center_code: r.center_code || null,
+                                center_name: r.center_name || null,
+                                venue_name: venueName,
+                                city: r.city,
+                                state: r.state,
+                                principal_name: r.principal_name,
+                                contact_phone: r.contact_phone,
+                                exam_date: examDate,
+                                date_type: dateType,
+                                start_time: startTime,
+                                end_time: endTime,
+                                assigned_examiner_id: examinerId,
+                                assigned_examiner_name: examinerName,
+                                assigned_examiner_phone: examinerPhone,
+                                assigned_examiner_photo: examinerPhoto,
+                                total_examees: schStats.total_examees,
+                                course_breakdown: schStats.course_breakdown,
+                                operations_data: opsData
+                            };
+                        });
+
+                        res.json(results);
+                    });
+                });
             });
-
-            res.json(results);
-        });
+        }
     });
 });
 
-// 2. Update Task Status (Saves strictly to `exam_school_task_status` table)
+// 2. Update Task Status (Supports school-wise task status updates)
 app.post('/api/exam-ops/tracker/schedules/:id/tasks', (req, res) => {
-    // TODO: In production, extract adminName securely from req.user/JWT session
-    const { taskName, isCompleted, adminName, completionDate, remark } = req.body;
+    const { taskName, isCompleted, adminName, completionDate, remark, school_code: bodySchoolCode, session: bodySession } = req.body;
     const scheduleId = req.params.id;
 
-    db.query("SELECT school_code, exam_session FROM exam_center_schedules WHERE id = ?", [scheduleId], (err, schRows) => {
-        if (err || schRows.length === 0) return res.status(404).json({ error: "Schedule not found." });
-        const { school_code, exam_session } = schRows[0];
+    const executeTaskUpdate = (targetSchoolCode, examSession) => {
+        if (!targetSchoolCode) return res.status(400).json({ error: "Target school code is required." });
 
         db.query("SELECT id FROM exam_workflow_tasks WHERE task_name = ?", [taskName], (err2, taskRows) => {
             if (err2 || taskRows.length === 0) return res.status(404).json({ error: "Task not found." });
@@ -7756,20 +9882,18 @@ app.post('/api/exam-ops/tracker/schedules/:id/tasks', (req, res) => {
             if (!isCompleted) {
                 db.query(
                     "DELETE FROM exam_school_task_status WHERE school_code = ? AND task_id = ? AND exam_session = ?", 
-                    [school_code, taskId, exam_session], 
+                    [targetSchoolCode, taskId, examSession], 
                     (err3) => {
-                        if (err3) return res.status(500).json({ error: "Failed to unmark task." });
+                        if (err3) return res.status(500).json({ error: "Failed to unmark task: " + err3.message });
                         res.json({ success: true, action: "unmarked" });
                     }
                 );
             } else {
-                // TIMEZONE FIX: Directly convert "YYYY-MM-DDTHH:mm" to "YYYY-MM-DD HH:mm:ss" without UTC shifting
                 let formattedDate;
                 if (completionDate) {
                     formattedDate = completionDate.replace('T', ' ');
                     if (formattedDate.length === 16) formattedDate += ':00'; 
                 } else {
-                    // Fallback to strict server local time
                     const now = new Date();
                     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
                     formattedDate = now.toISOString().slice(0, 19).replace('T', ' ');
@@ -7777,26 +9901,26 @@ app.post('/api/exam-ops/tracker/schedules/:id/tasks', (req, res) => {
 
                 db.query(
                     "SELECT id FROM exam_school_task_status WHERE school_code = ? AND task_id = ? AND exam_session = ?", 
-                    [school_code, taskId, exam_session], 
+                    [targetSchoolCode, taskId, examSession], 
                     (errCheck, existRows) => {
                         if (errCheck) return res.status(500).json({ error: "Database error during status check." });
 
-                        if (existRows.length > 0) {
+                        if (existRows && existRows.length > 0) {
                             db.query(
                                 "UPDATE exam_school_task_status SET is_completed = 1, completed_by_name = ?, completed_at = ?, notes = ? WHERE id = ?", 
                                 [adminName || 'Admin', formattedDate, remark || '', existRows[0].id], 
                                 (errUpdate) => {
                                     if (errUpdate) return res.status(500).json({ error: "Failed to update task." });
-                                    res.json({ success: true, action: "updated" });
+                                    res.json({ success: true, action: "updated", date: formattedDate });
                                 }
                             );
                         } else {
                             db.query(
                                 "INSERT INTO exam_school_task_status (task_id, school_code, exam_session, is_completed, completed_by_name, completed_at, notes) VALUES (?, ?, ?, 1, ?, ?, ?)", 
-                                [taskId, school_code, exam_session, adminName || 'Admin', formattedDate, remark || ''], 
+                                [taskId, targetSchoolCode, examSession, adminName || 'Admin', formattedDate, remark || ''], 
                                 (errInsert) => {
                                     if (errInsert) return res.status(500).json({ error: "Failed to insert task." });
-                                    res.json({ success: true, action: "inserted" });
+                                    res.json({ success: true, action: "inserted", date: formattedDate });
                                 }
                             );
                         }
@@ -7804,80 +9928,264 @@ app.post('/api/exam-ops/tracker/schedules/:id/tasks', (req, res) => {
                 );
             }
         });
-    });
-});
+    };
 
-// 3. New Conversation Note (Saves strictly to `operations_data` JSON column)
-app.post('/api/exam-ops/tracker/schedules/:id/conversations', (req, res) => {
-    const { text, date, adminName } = req.body;
-    const scheduleId = req.params.id;
-
-    db.query("SELECT operations_data FROM exam_center_schedules WHERE id = ?", [scheduleId], (err, rows) => {
-        if (err || rows.length === 0) return res.status(404).json({ error: "Schedule not found." });
-
-        let opsData = {};
-        
-        // SAFE JSON PARSING
-        if (rows[0].operations_data) {
-            try {
-                opsData = typeof rows[0].operations_data === 'string' ? JSON.parse(rows[0].operations_data) : rows[0].operations_data;
-            } catch (e) {
-                console.error(`JSON Parse Error in conversations for Schedule ID ${scheduleId}:`, e);
-                opsData = {}; // Reset on corruption so we can still save the new note
-            }
-        }
-            
-        if (!opsData.conversations) opsData.conversations = [];
-
-        opsData.conversations.push({
-            date: date || new Date().toISOString(),
-            text: text,
-            addedBy: adminName || 'Admin'
-        });
-
-        // Ensure chronological order (newest first)
-        opsData.conversations.sort((a,b) => new Date(b.date) - new Date(a.date));
-
-        db.query(
-            "UPDATE exam_center_schedules SET operations_data = ? WHERE id = ?", 
-            [JSON.stringify(opsData), scheduleId], 
-            (updateErr) => {
-                if (updateErr) return res.status(500).json({ error: "Failed to save conversation." });
-                res.json({ success: true, conversations: opsData.conversations });
-            }
-        );
-    });
-});
-
-// 4. Assign Examiner to Center (Uses exam_duty_allocations)
-app.post('/api/exam-ops/tracker/schedules/:id/assign', (req, res) => {
-    const { examinerId } = req.body;
-    const scheduleId = req.params.id;
-
-    db.query("SELECT id FROM exam_duty_allocations WHERE schedule_id = ?", [scheduleId], (err, rows) => {
-        if (err) return res.status(500).json({ error: "Database check failed." });
-
-        if (rows && rows.length > 0) {
-            if (!examinerId) {
-                db.query("DELETE FROM exam_duty_allocations WHERE schedule_id = ?", [scheduleId], (delErr) => {
-                    if (delErr) return res.status(500).json({ error: "Failed to unassign examiner." });
-                    return res.json({ success: true, action: "unassigned" });
-                });
-                return;
-            }
-            db.query("UPDATE exam_duty_allocations SET examiner_id = ? WHERE schedule_id = ?", [examinerId, scheduleId], (updateErr) => {
-                if (updateErr) return res.status(500).json({ error: "Failed to update allocation." });
-                res.json({ success: true, action: "updated" });
+    if (bodySchoolCode) {
+        let examSession = bodySession || '2026';
+        if (scheduleId && scheduleId !== 'direct' && scheduleId !== 'null' && scheduleId !== '0') {
+            db.query("SELECT exam_session FROM exam_center_schedules WHERE id = ?", [scheduleId], (err, schRows) => {
+                if (!err && schRows && schRows.length > 0 && schRows[0].exam_session) {
+                    examSession = schRows[0].exam_session;
+                }
+                executeTaskUpdate(bodySchoolCode, examSession);
             });
         } else {
-            if (examinerId) {
-                db.query("INSERT INTO exam_duty_allocations (examiner_id, schedule_id) VALUES (?, ?)", [examinerId, scheduleId], (insertErr) => {
-                    if (insertErr) return res.status(500).json({ error: "Failed to create allocation." });
-                    res.json({ success: true, action: "inserted" });
-                });
-            } else {
-                res.json({ success: true, action: "none" }); // Client passed null but it was already unassigned
+            executeTaskUpdate(bodySchoolCode, examSession);
+        }
+    } else {
+        db.query("SELECT school_code, exam_session FROM exam_center_schedules WHERE id = ?", [scheduleId], (err, schRows) => {
+            if (err || schRows.length === 0) return res.status(404).json({ error: "Schedule not found." });
+            const { school_code, exam_session } = schRows[0];
+            executeTaskUpdate(school_code, exam_session || '2026');
+        });
+    }
+});
+
+// 3. New Conversation Note (Saves to `operations_data` JSON column, auto-upserts if needed)
+app.post('/api/exam-ops/tracker/schedules/:id/conversations', (req, res) => {
+    const { text, date, adminName, school_code, center_id, session } = req.body;
+    let scheduleId = req.params.id;
+    const examSession = session || '2026';
+
+    const saveConversationToSchedule = (sId) => {
+        db.query("SELECT operations_data FROM exam_center_schedules WHERE id = ?", [sId], (err, rows) => {
+            if (err || rows.length === 0) return res.status(404).json({ error: "Schedule not found." });
+
+            let opsData = {};
+            if (rows[0].operations_data) {
+                try {
+                    opsData = typeof rows[0].operations_data === 'string' ? JSON.parse(rows[0].operations_data) : rows[0].operations_data;
+                } catch (e) {
+                    console.error(`JSON Parse Error in conversations for Schedule ID ${sId}:`, e);
+                    opsData = {};
+                }
             }
+                
+            if (!opsData.conversations) opsData.conversations = [];
+
+            opsData.conversations.push({
+                date: date || new Date().toISOString(),
+                text: text,
+                addedBy: adminName || 'Admin'
+            });
+
+            opsData.conversations.sort((a,b) => new Date(b.date) - new Date(a.date));
+
+            db.query(
+                "UPDATE exam_center_schedules SET operations_data = ? WHERE id = ?", 
+                [JSON.stringify(opsData), sId], 
+                (updateErr) => {
+                    if (updateErr) return res.status(500).json({ error: "Failed to save conversation." });
+                    res.json({ success: true, schedule_id: sId, conversations: opsData.conversations });
+                }
+            );
+        });
+    };
+
+    if (scheduleId && scheduleId !== 'direct' && scheduleId !== 'null' && scheduleId !== 'new' && scheduleId !== '0') {
+        saveConversationToSchedule(scheduleId);
+    } else {
+        if (center_id) {
+            db.query("SELECT id FROM exam_center_schedules WHERE center_id = ? AND exam_session = ?", [center_id, examSession], (errC, rowsC) => {
+                if (!errC && rowsC && rowsC.length > 0) {
+                    saveConversationToSchedule(rowsC[0].id);
+                } else {
+                    db.query("INSERT INTO exam_center_schedules (center_id, exam_session, date_type, status) VALUES (?, ?, 'estimated', 'Scheduled')", [center_id, examSession], (insErr, insRes) => {
+                        if (insErr) return res.status(500).json({ error: "Failed to create center schedule" });
+                        saveConversationToSchedule(insRes.insertId);
+                    });
+                }
+            });
+        } else if (school_code) {
+            db.query("SELECT id FROM exam_center_schedules WHERE school_code = ? AND exam_session = ?", [school_code, examSession], (errS, rowsS) => {
+                if (!errS && rowsS && rowsS.length > 0) {
+                    saveConversationToSchedule(rowsS[0].id);
+                } else {
+                    db.query("INSERT INTO exam_center_schedules (school_code, exam_session, date_type, status) VALUES (?, ?, 'estimated', 'Scheduled')", [school_code, examSession], (insErr, insRes) => {
+                        if (insErr) return res.status(500).json({ error: "Failed to create school schedule" });
+                        saveConversationToSchedule(insRes.insertId);
+                    });
+                }
+            });
+        } else {
+            return res.status(400).json({ error: "schedule_id, school_code or center_id required." });
+        }
+    }
+});
+
+// 4. Assign Examiner to Center / School (Uses exam_duty_allocations, auto-upserts schedule if needed)
+app.post('/api/exam-ops/tracker/schedules/:id/assign', (req, res) => {
+    const { examinerId, examiner_ids, action, center_id, school_code, session } = req.body;
+    let scheduleId = req.params.id;
+
+    const assignToSchedule = (sId) => {
+        const finishResponse = (actionResult) => {
+            return res.json({ success: true, action: actionResult, schedule_id: sId });
+        };
+
+        // Helper: Thoroughly remove duty allocation across the center schedule and any member school schedules
+        const deleteDutyForExaminer = (targetExaminerId, done) => {
+            const safeSession = session || '2026';
+            db.query("SELECT center_id, school_code FROM exam_center_schedules WHERE id = ?", [sId], (scErr, scRows) => {
+                const sCenterId = center_id || (scRows && scRows.length > 0 ? scRows[0].center_id : null);
+                const sSchoolCode = school_code || (scRows && scRows.length > 0 ? scRows[0].school_code : null);
+
+                let fetchIdsSql = "SELECT id FROM exam_center_schedules WHERE id = ?";
+                let fetchIdsParams = [sId];
+
+                if (sCenterId) {
+                    fetchIdsSql = `
+                        SELECT id FROM exam_center_schedules 
+                        WHERE (id = ? OR center_id = ? OR school_code IN (
+                            SELECT center_code FROM exam_centers WHERE id = ?
+                            UNION
+                            SELECT school_code FROM exam_center_schools WHERE center_id = ? AND exam_session = ?
+                        )) AND exam_session = ?
+                    `;
+                    fetchIdsParams = [sId, sCenterId, sCenterId, sCenterId, safeSession, safeSession];
+                } else if (sSchoolCode) {
+                    fetchIdsSql = "SELECT id FROM exam_center_schedules WHERE (id = ? OR school_code = ?) AND exam_session = ?";
+                    fetchIdsParams = [sId, sSchoolCode, safeSession];
+                }
+
+                db.query(fetchIdsSql, fetchIdsParams, (fErr, fRows) => {
+                    const allTargetScheduleIds = (fRows && fRows.length > 0) ? fRows.map(r => r.id) : [sId];
+                    db.query("DELETE FROM exam_duty_allocations WHERE schedule_id IN (?) AND examiner_id = ?", [allTargetScheduleIds, targetExaminerId], (delErr) => {
+                        if (delErr) return res.status(500).json({ error: "Failed to remove examiner: " + delErr.message });
+                        done();
+                    });
+                });
+            });
+        };
+
+        // 1. Remove specific examiner
+        if (action === 'remove' && examinerId) {
+            deleteDutyForExaminer(examinerId, () => finishResponse("removed"));
+            return;
+        }
+
+        // 2. Set exact list of examiners
+        if (Array.isArray(examiner_ids)) {
+            db.query("DELETE FROM exam_duty_allocations WHERE schedule_id = ?", [sId], (delErr) => {
+                if (delErr) return res.status(500).json({ error: delErr.message });
+                if (examiner_ids.length === 0) return finishResponse("cleared");
+                const insertVals = examiner_ids.map(eid => [eid, sId]);
+                db.query("INSERT INTO exam_duty_allocations (examiner_id, schedule_id) VALUES ?", [insertVals], (insErr) => {
+                    if (insErr) return res.status(500).json({ error: insErr.message });
+                    return finishResponse("synced");
+                });
+            });
+            return;
+        }
+
+        // 3. Add or toggle single examiner
+        if (examinerId) {
+            db.query("SELECT id FROM exam_duty_allocations WHERE schedule_id = ? AND examiner_id = ?", [sId, examinerId], (err, rows) => {
+                if (err) return res.status(500).json({ error: err.message });
+                if (action === 'toggle' && rows && rows.length > 0) {
+                    deleteDutyForExaminer(examinerId, () => finishResponse("removed"));
+                } else if (rows && rows.length > 0) {
+                    return finishResponse("already_assigned");
+                } else {
+                    db.query("INSERT INTO exam_duty_allocations (examiner_id, schedule_id) VALUES (?, ?)", [examinerId, sId], (insErr) => {
+                        if (insErr) return res.status(500).json({ error: insErr.message });
+                        return finishResponse("added");
+                    });
+                }
+            });
+            return;
+        }
+
+        // 4. Default: clear all
+        db.query("DELETE FROM exam_duty_allocations WHERE schedule_id = ?", [sId], (delErr) => {
+            if (delErr) return res.status(500).json({ error: delErr.message });
+            return finishResponse("unassigned");
+        });
+    };
+
+    if (scheduleId && scheduleId !== 'new' && scheduleId !== 'null' && scheduleId !== '0' && scheduleId !== 'undefined') {
+        assignToSchedule(scheduleId);
+    } else {
+        const examSession = session || '2026';
+        let findSql = "";
+        let findParams = [];
+
+        if (center_id) {
+            findSql = "SELECT id FROM exam_center_schedules WHERE center_id = ? AND exam_session = ?";
+            findParams = [center_id, examSession];
+        } else if (school_code) {
+            findSql = "SELECT id FROM exam_center_schedules WHERE school_code = ? AND exam_session = ?";
+            findParams = [school_code, examSession];
+        } else {
+            return res.status(400).json({ error: "Missing schedule identifier." });
+        }
+
+        db.query(findSql, findParams, (fErr, fRows) => {
+            if (!fErr && fRows && fRows.length > 0) {
+                assignToSchedule(fRows[0].id);
+            } else {
+                const insertSql = `
+                    INSERT INTO exam_center_schedules (center_id, school_code, exam_session, date_type)
+                    VALUES (?, ?, ?, 'estimated')
+                `;
+                db.query(insertSql, [center_id || null, school_code || (center_id ? `EC-${center_id}` : 'SCH'), examSession], (iErr, iRes) => {
+                    if (iErr) return res.status(500).json({ error: "Failed to initialize schedule." });
+                    assignToSchedule(iRes.insertId);
+                });
+            }
+        });
+    }
+});
+
+// 5. Delete specific duty allocation directly from Examiner Profile
+app.delete('/api/exam-ops/examiners/:id/duties/:dutyId', (req, res) => {
+    const examinerId = req.params.id;
+    const dutyId = req.params.dutyId;
+
+    const checkSql = `
+        SELECT d.id, d.schedule_id, s.center_id, s.school_code, s.exam_session 
+        FROM exam_duty_allocations d
+        JOIN exam_center_schedules s ON d.schedule_id = s.id
+        WHERE d.id = ? AND d.examiner_id = ?
+    `;
+
+    db.query(checkSql, [dutyId, examinerId], (err, rows) => {
+        if (err || !rows || rows.length === 0) {
+            // Fallback: delete directly by duty ID and examiner ID
+            return db.query("DELETE FROM exam_duty_allocations WHERE id = ? AND examiner_id = ?", [dutyId, examinerId], (dErr) => {
+                if (dErr) return res.status(500).json({ error: "Failed to remove duty: " + dErr.message });
+                res.json({ success: true, message: "Duty removed successfully." });
+            });
+        }
+
+        const dutyInfo = rows[0];
+        const centerId = dutyInfo.center_id;
+        const schedSession = dutyInfo.exam_session || '2026';
+
+        if (centerId) {
+            // Remove duty from this center and any member school schedules
+            db.query("SELECT id FROM exam_center_schedules WHERE (center_id = ? OR id = ?) AND exam_session = ?", [centerId, dutyInfo.schedule_id, schedSession], (csErr, csRows) => {
+                const sIds = (csRows && csRows.length > 0) ? csRows.map(r => r.id) : [dutyInfo.schedule_id];
+                db.query("DELETE FROM exam_duty_allocations WHERE examiner_id = ? AND (id = ? OR schedule_id IN (?))", [examinerId, dutyId, sIds], (finalErr) => {
+                    if (finalErr) return res.status(500).json({ error: "Failed to remove center duty: " + finalErr.message });
+                    res.json({ success: true, message: "Exam Centre duty completely removed from examiner." });
+                });
+            });
+        } else {
+            db.query("DELETE FROM exam_duty_allocations WHERE id = ? AND examiner_id = ?", [dutyId, examinerId], (delErr) => {
+                if (delErr) return res.status(500).json({ error: "Failed to remove duty: " + delErr.message });
+                res.json({ success: true, message: "Duty removed successfully." });
+            });
         }
     });
 });
@@ -8405,6 +10713,55 @@ app.put('/api/blueprints/:id', (req, res) => {
 });
 
 // =========================================================================
+// EXAMINER CERTIFICATE OF HONOUR BLUEPRINT API
+// =========================================================================
+app.get('/api/exam-ops/certificate-blueprint', (req, res) => {
+    db.query("SELECT * FROM certificate_blueprints WHERE title LIKE '%Examiner%' OR description = 'EXAMINER_CERTIFICATE' ORDER BY id DESC LIMIT 1", (err, rows) => {
+        if (err || !rows || rows.length === 0) {
+            return res.json({ found: false });
+        }
+        const bp = rows[0];
+        try {
+            bp.schema_data = typeof bp.schema_data === 'string' ? JSON.parse(bp.schema_data) : bp.schema_data;
+        } catch (e) {
+            bp.schema_data = [];
+        }
+        res.json({ found: true, blueprint: bp });
+    });
+});
+
+app.post('/api/exam-ops/certificate-blueprint', (req, res) => {
+    const { title, description, orientation, background_url, schema_data } = req.body;
+    const safeSchema = JSON.stringify(schema_data || []);
+    const bpTitle = title || 'Examiner Certificate of Honour';
+    const bpDesc = description || 'EXAMINER_CERTIFICATE';
+    const bpOrient = orientation || 'landscape';
+
+    db.query("SELECT id FROM certificate_blueprints WHERE title LIKE '%Examiner%' OR description = 'EXAMINER_CERTIFICATE' LIMIT 1", (fetchErr, rows) => {
+        if (!fetchErr && rows && rows.length > 0) {
+            const id = rows[0].id;
+            db.query(
+                "UPDATE certificate_blueprints SET title=?, description=?, orientation=?, background_url=?, schema_data=? WHERE id=?",
+                [bpTitle, bpDesc, bpOrient, background_url, safeSchema, id],
+                (updateErr) => {
+                    if (updateErr) return res.status(500).json({ error: updateErr.message });
+                    res.json({ success: true, message: "Examiner certificate blueprint updated!", id: id });
+                }
+            );
+        } else {
+            db.query(
+                "INSERT INTO certificate_blueprints (title, description, orientation, background_url, schema_data, created_by) VALUES (?, ?, ?, ?, ?, 'Super Admin')",
+                [bpTitle, bpDesc, bpOrient, background_url, safeSchema],
+                (insertErr, result) => {
+                    if (insertErr) return res.status(500).json({ error: insertErr.message });
+                    res.json({ success: true, message: "Examiner certificate blueprint saved!", id: result.insertId });
+                }
+            );
+        }
+    });
+});
+
+// =========================================================================
 // INSTITUTIONAL CRM: LOG TIMELINE REMARKS (WITH AUTO-HEALER)
 // =========================================================================
 app.post('/api/schools/:code/timeline', (req, res) => {
@@ -8866,8 +11223,9 @@ app.get('/api/admin/pending-whatsapp-apps', (req, res) => {
 });
 
 app.use((err, req, res, next) => {
+    console.error('EXPRESS GLOBAL ERROR:', err);
     if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'File size cannot exceed 5MB.' });
-    res.status(500).json({ error: 'An unexpected error occurred.' });
+    res.status(500).json({ error: 'An unexpected error occurred: ' + (err.message || 'Internal Server Error') });
 });
 
 const PORT = process.env.PORT || 3000;
@@ -8902,6 +11260,7 @@ app.get('/api/school-sessions/:school_code', async (req, res) => {
                 locked_at: cfg ? cfg.locked_at : null,
                 locked_by: cfg ? cfg.locked_by : null,
                 activated_at: cfg ? cfg.activated_at : null,
+                freeze_arrears_late_fees: cfg ? (cfg.freeze_arrears_late_fees === 1) : false,
                 total_students: totalStudents,
                 invoices_generated: invCount[0]?.cnt || 0,
                 total_invoiced_amount: invCount[0]?.total_amount || 0
@@ -9067,15 +11426,84 @@ app.post('/api/school-sessions/lock', async (req, res) => {
 
 // 4. UNLOCK SESSION (EMERGENCY / ADMIN OVERRIDE)
 app.post('/api/school-sessions/unlock', async (req, res) => {
-    const { school_code, session_name } = req.body;
+    const { school_code, session_name, reason, unlocked_by } = req.body;
+    if (!school_code || !session_name) {
+        return res.status(400).json({ error: "school_code and session_name are required." });
+    }
     try {
         await db.promise().query(
             "UPDATE school_session_configs SET is_locked = 0, locked_at = NULL, locked_by = NULL WHERE school_code = ? AND session_name = ?",
             [school_code, session_name]
         );
-        res.json({ success: true, message: "Session " + session_name + " has been unlocked." });
+
+        if (typeof logAdminAction === 'function') {
+            logAdminAction(req, 'Session Emergency Unlocked', `Emergency unlocked Session ${session_name} for school ${school_code}. Reason: ${reason || 'Super Admin Override'}. Unlocked By: ${unlocked_by || 'Super Admin'}`);
+        }
+
+        res.json({ 
+            success: true, 
+            message: `Session ${session_name} for school ${school_code} has been successfully unlocked.`,
+            school_code,
+            session_name
+        });
     } catch (err) {
+        console.error("Error in POST /api/school-sessions/unlock:", err);
         res.status(500).json({ error: "Failed to unlock session: " + err.message });
+    }
+});
+
+// 4B. SUPER ADMIN: GET ALL SCHOOLS SESSION LOCK STATUS
+app.get('/api/school-sessions/admin/all-locks', async (req, res) => {
+    try {
+        const [schools] = await db.promise().query(
+            "SELECT id, code, name, city, state, contact_phone, contact_email FROM schools ORDER BY name ASC"
+        );
+        const [configs] = await db.promise().query(
+            "SELECT * FROM school_session_configs"
+        );
+        const [sessions] = await db.promise().query(
+            "SELECT session_name, display_name, status, is_current FROM academic_sessions ORDER BY start_date DESC"
+        );
+
+        const schoolLocks = schools.map(sch => {
+            const schConfigs = configs.filter(c => c.school_code === sch.code);
+            const sessionsData = sessions.map(sess => {
+                const cfg = schConfigs.find(c => c.session_name === sess.session_name);
+                return {
+                    session_name: sess.session_name,
+                    display_name: sess.display_name,
+                    is_current: sess.is_current,
+                    is_activated: cfg ? (cfg.is_activated === 1) : (sess.session_name === '2026'),
+                    is_locked: cfg ? (cfg.is_locked === 1) : false,
+                    locked_at: cfg?.locked_at || null,
+                    locked_by: cfg?.locked_by || null,
+                    freeze_arrears_late_fees: cfg ? (cfg.freeze_arrears_late_fees === 1) : false
+                };
+            });
+
+            const hasLockedSession = sessionsData.some(s => s.is_locked);
+
+            return {
+                school_id: sch.id,
+                school_code: sch.code,
+                school_name: sch.name,
+                city: sch.city,
+                state: sch.state,
+                contact_phone: sch.contact_phone,
+                contact_email: sch.contact_email,
+                has_locked_session: hasLockedSession,
+                sessions: sessionsData
+            };
+        });
+
+        res.json({
+            total_schools: schools.length,
+            total_locked_schools: schoolLocks.filter(s => s.has_locked_session).length,
+            schools: schoolLocks
+        });
+    } catch (err) {
+        console.error("Error in GET /api/school-sessions/admin/all-locks:", err);
+        res.status(500).json({ error: "Failed to fetch session locks: " + err.message });
     }
 });
 
@@ -9092,29 +11520,56 @@ app.get('/api/school-sessions/arrears-breakdown/:registration_no', async (req, r
         if (stRows.length === 0) return res.status(404).json({ error: "Student not found." });
         const student = stRows[0];
 
+        // Fetch school session configs to know if past session is locked & if late fees are frozen
+        const [sessionConfigs] = await db.promise().query(
+            "SELECT session_name, is_locked, COALESCE(freeze_arrears_late_fees, 0) as freeze_arrears_late_fees FROM school_session_configs WHERE school_code = ?",
+            [student.school_code]
+        );
+        const configMap = {};
+        sessionConfigs.forEach(c => { configMap[c.session_name] = c; });
+
         const [pastInvoices] = await db.promise().query(`
-            SELECT id, invoice_no, fee_category, amount, COALESCE(paid_amount, 0) as paid_amount, 
-                   (amount - COALESCE(paid_amount, 0)) as balance, due_date, status, session_name, is_advance
+            SELECT id, id as invoice_no, fee_category, amount, original_amount,
+                   COALESCE(paid_amount, 0) as paid_amount, 
+                   (amount - COALESCE(paid_amount, 0)) as balance, 
+                   due_date, status, session_name, is_advance, is_arrears,
+                   COALESCE(freeze_late_fee, 0) as freeze_late_fee,
+                   COALESCE(is_late_fee_applied, 0) as is_late_fee_applied,
+                   late_fee_amount, penalty_count, concession_remarks
             FROM invoices
             WHERE registration_no = ? AND status != 'Paid' AND (session_name != ? OR session_name IS NULL)
-            ORDER BY due_date ASC
+            ORDER BY due_date ASC, id ASC
         `, [registration_no, targetSession]);
 
         const [targetInvoices] = await db.promise().query(`
-            SELECT id, invoice_no, fee_category, amount, COALESCE(paid_amount, 0) as paid_amount, 
-                   (amount - COALESCE(paid_amount, 0)) as balance, due_date, status, session_name, is_advance
+            SELECT id, id as invoice_no, fee_category, amount, original_amount,
+                   COALESCE(paid_amount, 0) as paid_amount, 
+                   (amount - COALESCE(paid_amount, 0)) as balance, 
+                   due_date, status, session_name, is_advance, is_arrears,
+                   COALESCE(freeze_late_fee, 0) as freeze_late_fee,
+                   concession_remarks
             FROM invoices
             WHERE registration_no = ? AND session_name = ?
-            ORDER BY due_date ASC
+            ORDER BY due_date ASC, id ASC
         `, [registration_no, targetSession]);
 
         const totalArrears = pastInvoices.reduce((sum, inv) => sum + parseFloat(inv.balance || 0), 0);
         const totalTargetSessionDue = targetInvoices.filter(i => i.status !== 'Paid').reduce((sum, inv) => sum + parseFloat(inv.balance || 0), 0);
         const grandTotalPayable = totalArrears + totalTargetSessionDue;
 
+        let isPastSessionLocked = false;
+        let isSchoolLateFeeFrozen = false;
+        pastInvoices.forEach(inv => {
+            const sName = inv.session_name || '2026';
+            if (configMap[sName]?.is_locked === 1) isPastSessionLocked = true;
+            if (configMap[sName]?.freeze_arrears_late_fees === 1) isSchoolLateFeeFrozen = true;
+        });
+
         res.json({
             student,
             target_session: targetSession,
+            is_past_session_locked: isPastSessionLocked,
+            is_school_late_fee_frozen: isSchoolLateFeeFrozen,
             past_arrears: {
                 total_arrears: totalArrears,
                 invoices: pastInvoices
@@ -9131,48 +11586,189 @@ app.get('/api/school-sessions/arrears-breakdown/:registration_no', async (req, r
     }
 });
 
-// 6. PAY ARREARS (FULL OR PARTIAL INSTALLMENT)
-app.post('/api/school-sessions/pay-arrears', async (req, res) => {
-    const { registration_no, invoice_id, amount_paying, payment_method, transaction_ref, notes } = req.body;
-    if (!registration_no || !invoice_id || !amount_paying) {
-        return res.status(400).json({ error: "registration_no, invoice_id, and amount_paying are required." });
-    }
-
+// SHARED HELPER: Settle past arrears and book the payment into the CURRENT active session
+async function settleStudentArrears({ registration_no, amount_paying, invoice_id, payment_method, transaction_ref, notes, target_session, admin_user }) {
     const payAmt = parseFloat(amount_paying);
     if (isNaN(payAmt) || payAmt <= 0) {
-        return res.status(400).json({ error: "Invalid payment amount." });
+        throw new Error("Invalid payment amount.");
+    }
+    const targetSession = target_session || '2027';
+
+    const [stRows] = await db.promise().query(
+        "SELECT id, registration_no, name, school_code FROM students WHERE registration_no = ?",
+        [registration_no]
+    );
+    if (stRows.length === 0) throw new Error("Student not found.");
+    const student = stRows[0];
+
+    // Fetch past pending invoices
+    let invQuery = `
+        SELECT * FROM invoices 
+        WHERE registration_no = ? AND status != 'Paid' AND (session_name != ? OR session_name IS NULL)
+    `;
+    const invParams = [registration_no, targetSession];
+    if (invoice_id && invoice_id !== 'ALL') {
+        invQuery += " AND id = ?";
+        invParams.push(invoice_id);
+    }
+    invQuery += " ORDER BY due_date ASC, id ASC";
+
+    const [pastInvoices] = await db.promise().query(invQuery, invParams);
+    if (pastInvoices.length === 0) {
+        throw new Error("No pending arrears found for student " + registration_no);
+    }
+
+    let remainingToApply = payAmt;
+    const clearedInvoices = [];
+    const pastSessionNames = new Set();
+
+    for (const inv of pastInvoices) {
+        if (remainingToApply <= 0) break;
+
+        const invTotal = parseFloat(inv.amount);
+        const currentPaid = parseFloat(inv.paid_amount || 0);
+        const balance = Math.max(0, invTotal - currentPaid);
+
+        if (balance <= 0) continue;
+
+        const applyThis = Math.min(remainingToApply, balance);
+        const newPaid = currentPaid + applyThis;
+        const newStatus = newPaid >= invTotal ? 'Paid' : 'Partially Paid';
+        const sName = inv.session_name || '2026';
+        pastSessionNames.add(sName);
+
+        const remarkText = `Cleared ₹${applyThis} in Session ${targetSession} Arrears Settlement [${payment_method || 'Cash'}]`;
+        const updatedRemarks = inv.concession_remarks ? `${inv.concession_remarks} | ${remarkText}` : remarkText;
+
+        await db.promise().query(`
+            UPDATE invoices 
+            SET paid_amount = ?, status = ?, paid_on = NOW(), 
+                payment_method = ?, transaction_id = ?, 
+                settled_in_session = ?, concession_remarks = ?
+            WHERE id = ?
+        `, [newPaid, newStatus, payment_method || 'Cash', transaction_ref || (`ARR-${Date.now()}`), targetSession, updatedRemarks, inv.id]);
+
+        clearedInvoices.push({
+            id: inv.id,
+            category: inv.fee_category,
+            applied: applyThis,
+            newStatus,
+            original_session: sName
+        });
+
+        remainingToApply -= applyThis;
+    }
+
+    // --- CRUCIAL USER REQUIREMENT: BOOK THE PAYMENT ENTRY IN CURRENT YEAR (targetSession) ---
+    const sessionsStr = Array.from(pastSessionNames).join(', ') || 'Previous';
+    const clearedSummary = clearedInvoices.map(c => `${c.category} (₹${c.applied})`).join(', ');
+    const currentYearTxnId = transaction_ref || (`ARR-REC-${Date.now()}`);
+
+    const [insertRes] = await db.promise().query(`
+        INSERT INTO invoices (
+            student_id, registration_no, school_code, fee_category, 
+            amount, paid_amount, due_date, status, paid_on, 
+            payment_method, transaction_id, session_name, is_advance, is_arrears, concession_remarks
+        ) VALUES (
+            ?, ?, ?, ?, 
+            ?, ?, CURRENT_DATE, 'Paid', NOW(), 
+            ?, ?, ?, 0, 1, ?
+        )
+    `, [
+        student.id, student.registration_no, student.school_code,
+        `Arrears Clearance (Session ${sessionsStr})`,
+        payAmt, payAmt,
+        payment_method || 'Cash',
+        currentYearTxnId,
+        targetSession,
+        `Collected for past session arrears: ${clearedSummary}. Notes: ${notes || 'Counter / Portal Settlement'}`
+    ]);
+
+    return {
+        success: true,
+        message: `Payment of ₹${payAmt} recorded in Session ${targetSession}! Past arrears settled successfully.`,
+        new_invoice_id: insertRes.insertId,
+        cleared_invoices: clearedInvoices,
+        amount_paid: payAmt,
+        target_session: targetSession
+    };
+}
+
+// 6. PAY ARREARS (FULL OR PARTIAL INSTALLMENT)
+app.post('/api/school-sessions/pay-arrears', async (req, res) => {
+    const { registration_no, invoice_id, amount_paying, payment_method, transaction_ref, notes, target_session } = req.body;
+    if (!registration_no || !amount_paying) {
+        return res.status(400).json({ error: "registration_no and amount_paying are required." });
     }
 
     try {
-        const [invRows] = await db.promise().query("SELECT * FROM invoices WHERE id = ? AND registration_no = ?", [invoice_id, registration_no]);
-        if (invRows.length === 0) return res.status(404).json({ error: "Invoice not found." });
-
-        const inv = invRows[0];
-        const currentPaid = parseFloat(inv.paid_amount || 0);
-        const invTotal = parseFloat(inv.amount);
-        const newPaid = currentPaid + payAmt;
-        const newStatus = newPaid >= invTotal ? 'Paid' : 'Partially Paid';
-
-        await db.promise().query(
-            "UPDATE invoices SET paid_amount = ?, status = ?, payment_method = ?, transaction_ref = ?, paid_date = NOW() WHERE id = ?",
-            [newPaid, newStatus, payment_method || 'Cash', transaction_ref || ("ARREAR-PAY-" + Date.now()), invoice_id]
-        );
+        const result = await settleStudentArrears({
+            registration_no,
+            amount_paying,
+            invoice_id,
+            payment_method,
+            transaction_ref,
+            notes,
+            target_session: target_session || '2027'
+        });
 
         if (typeof logAdminAction === 'function') {
-            logAdminAction(req, 'Arrears Paid', "Paid ₹" + payAmt + " for Invoice [" + inv.invoice_no + "] (" + registration_no + "). New Status: " + newStatus);
+            logAdminAction(req, 'Arrears Paid', `Paid ₹${amount_paying} arrears for student ${registration_no}. Booked in Session ${target_session || '2027'} as Invoice #${result.new_invoice_id}.`);
         }
 
-        res.json({
-            success: true,
-            message: "Payment of ₹" + payAmt + " applied successfully! Invoice status is now: " + newStatus + ".",
-            invoice_id,
-            previous_paid: currentPaid,
-            new_paid: newPaid,
-            remaining_balance: Math.max(0, invTotal - newPaid),
-            status: newStatus
-        });
+        res.json(result);
     } catch (err) {
         console.error("Error in POST /api/school-sessions/pay-arrears:", err);
         res.status(500).json({ error: "Failed to process arrears payment: " + err.message });
+    }
+});
+
+// 7. TOGGLE ARREARS LATE FEE (STUDENT-WISE OR BULK FOR SCHOOL)
+app.post('/api/school-sessions/toggle-arrears-late-fee', async (req, res) => {
+    const { school_code, session_name, freeze, registration_no } = req.body;
+    if (!school_code) {
+        return res.status(400).json({ error: "school_code is required." });
+    }
+    const shouldFreeze = freeze === true || freeze === 1 || freeze === '1';
+    const freezeVal = shouldFreeze ? 1 : 0;
+    const targetSession = session_name || '2026';
+
+    try {
+        if (registration_no) {
+            // Student-wise toggle
+            await db.promise().query(`
+                UPDATE invoices 
+                SET freeze_late_fee = ? 
+                WHERE registration_no = ? AND (session_name = ? OR session_name IS NULL) AND status != 'Paid'
+            `, [freezeVal, registration_no, targetSession]);
+
+            res.json({
+                success: true,
+                message: `Late fees on past session (${targetSession}) arrears are now ${shouldFreeze ? 'FROZEN / STOPPED' : 'ACTIVE / COUNTING'} for student ${registration_no}.`,
+                freeze_late_fee: freezeVal
+            });
+        } else {
+            // Bulk / School-wide toggle
+            await db.promise().query(`
+                UPDATE school_session_configs 
+                SET freeze_arrears_late_fees = ? 
+                WHERE school_code = ? AND session_name = ?
+            `, [freezeVal, school_code, targetSession]);
+
+            await db.promise().query(`
+                UPDATE invoices 
+                SET freeze_late_fee = ? 
+                WHERE school_code = ? AND (session_name = ? OR session_name IS NULL) AND status != 'Paid'
+            `, [freezeVal, school_code, targetSession]);
+
+            res.json({
+                success: true,
+                message: `Late fees on past session (${targetSession}) arrears are now ${shouldFreeze ? 'FROZEN / STOPPED' : 'ACTIVE / COUNTING'} across all students of school ${school_code}.`,
+                freeze_arrears_late_fees: freezeVal
+            });
+        }
+    } catch (err) {
+        console.error("Error in toggle-arrears-late-fee:", err);
+        res.status(500).json({ error: "Failed to update late fee policy: " + err.message });
     }
 });

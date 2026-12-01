@@ -79,7 +79,7 @@ export default function ManageSchools() {
   const fetchSchools = async () => {
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:5000/api/schools');
+      const res = await fetch('https://cfac.in/api/schools');
       const data = await res.json();
       setSchools(data);
     } catch (err) {
@@ -92,7 +92,7 @@ export default function ManageSchools() {
 
   const fetchAdmins = async () => {
       try {
-          const res = await fetch('http://localhost:5000/api/admins');
+          const res = await fetch('https://cfac.in/api/admins');
           if (res.ok) {
               const data = await res.json();
               setAdmins(data);
@@ -102,7 +102,7 @@ export default function ManageSchools() {
 
   const fetchDynamicCourses = async () => {
       try {
-          const res = await fetch('http://localhost:5000/api/streams');
+          const res = await fetch('https://cfac.in/api/streams');
           if (res.ok) {
               const data = await res.json();
               setRawStreamsData(data); 
@@ -193,7 +193,7 @@ export default function ManageSchools() {
       uploadData.append('school_file', file); 
 
       try {
-          const res = await fetch('http://localhost:5000/api/upload/school', {
+          const res = await fetch('https://cfac.in/api/upload/school', {
               method: 'POST',
               body: uploadData
           });
@@ -283,7 +283,7 @@ export default function ManageSchools() {
 
   const performDatabaseSave = async () => {
       setMessage("Saving school profile...");
-      const url = isEditing ? `http://localhost:5000/api/schools/${formData.id}` : 'http://localhost:5000/api/schools';
+      const url = isEditing ? `https://cfac.in/api/schools/${formData.id}` : 'https://cfac.in/api/schools';
       const method = isEditing ? 'PUT' : 'POST';
 
       const payloadToSave = { ...formData };
@@ -376,7 +376,7 @@ export default function ManageSchools() {
       else if (formData.payment_mode === 'Razorpay') paymentDetailString = formData.razorpay_key;
 
       try {
-          const res = await fetch('http://localhost:5000/api/schools/send-otp', {
+          const res = await fetch('https://cfac.in/api/schools/send-otp', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -408,7 +408,7 @@ export default function ManageSchools() {
       setMessage("Verifying code securely...");
 
       try {
-          const verifyRes = await fetch('http://localhost:5000/api/schools/verify-otp', {
+          const verifyRes = await fetch('https://cfac.in/api/schools/verify-otp', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ email: formData.contact_email, otp: otpModal.otpInput })
@@ -434,7 +434,7 @@ export default function ManageSchools() {
     if (!isChiefAdmin) return alert("Security Block: Only the Chief Admin can delete institutions.");
     if (!confirm("Are you sure you want to permanently delete this school?")) return;
     try {
-        await fetch(`http://localhost:5000/api/schools/${id}`, { method: 'DELETE' });
+        await fetch(`https://cfac.in/api/schools/${id}`, { method: 'DELETE' });
         fetchSchools();
     } catch(e) { console.error(e); }
   };
@@ -449,7 +449,7 @@ export default function ManageSchools() {
       
       setLoading(true);
       try {
-          const res = await fetch(`http://localhost:5000/api/schools/${id}/${endpoint}`, { method: 'PUT' });
+          const res = await fetch(`https://cfac.in/api/schools/${id}/${endpoint}`, { method: 'PUT' });
           if (res.ok) {
               setMessage(`Institution ${currentStatus === 'Active' ? 'Suspended' : 'Reactivated'} successfully.`);
               fetchSchools();
@@ -518,14 +518,14 @@ export default function ManageSchools() {
       setRemarkForm({ category: 'Conversation', text: '', conversedWith: '', otherCategory: '' });
       
       try {
-          const res = await fetch(`http://localhost:5000/api/schools/${school.code}/master-timeline`);
+          const res = await fetch(`https://cfac.in/api/schools/${school.code}/master-timeline`);
           if (res.ok) setSchoolTimeline(await res.json());
           else setSchoolTimeline([]);
 
           // FETCH TRACKER TASKS FOR CHECKLIST
           const [tasksRes, schedulesRes] = await Promise.all([
-              fetch('http://localhost:5000/api/exam-ops/tracker/tasks'),
-              fetch('http://localhost:5000/api/exam-ops/tracker/schedules?session=2026')
+              fetch('https://cfac.in/api/exam-ops/tracker/tasks'),
+              fetch('https://cfac.in/api/exam-ops/tracker/schedules?session=2026')
           ]);
           
           if (tasksRes.ok) setGlobalTasks(await tasksRes.json());
@@ -549,7 +549,7 @@ export default function ManageSchools() {
       const completionDate = new Date().toISOString();
       
       try {
-          const response = await fetch(`http://localhost:5000/api/exam-ops/tracker/schedules/${scheduleId}/tasks`, {
+          const response = await fetch(`https://cfac.in/api/exam-ops/tracker/schedules/${scheduleId}/tasks`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ taskName, isCompleted, adminName: currentAdminName, completionDate, remark: '' })
@@ -575,7 +575,7 @@ export default function ManageSchools() {
               });
 
               // Fetch fresh timeline so the "Timeline Feed" immediately shows the update
-              const freshRes = await fetch(`http://localhost:5000/api/schools/${activeTimelineSchool.code}/master-timeline`);
+              const freshRes = await fetch(`https://cfac.in/api/schools/${activeTimelineSchool.code}/master-timeline`);
               if (freshRes.ok) setSchoolTimeline(await freshRes.json());
           } else {
               alert("Failed to update task.");
@@ -587,7 +587,7 @@ export default function ManageSchools() {
 
   const togglePinRemark = async (logId, isCurrentlyPinned) => {
       try {
-          const res = await fetch(`http://localhost:5000/api/schools/timeline/${logId}/pin`, {
+          const res = await fetch(`https://cfac.in/api/schools/timeline/${logId}/pin`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ school_code: activeTimelineSchool.code, is_pinned: !isCurrentlyPinned })
@@ -621,14 +621,14 @@ export default function ManageSchools() {
       };
 
       try {
-          const res = await fetch(`http://localhost:5000/api/schools/${activeTimelineSchool.code}/timeline`, {
+          const res = await fetch(`https://cfac.in/api/schools/${activeTimelineSchool.code}/timeline`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload)
           });
           
           if (res.ok) {
-              const freshRes = await fetch(`http://localhost:5000/api/schools/${activeTimelineSchool.code}/master-timeline`);
+              const freshRes = await fetch(`https://cfac.in/api/schools/${activeTimelineSchool.code}/master-timeline`);
               if (freshRes.ok) setSchoolTimeline(await freshRes.json());
               
               setRemarkForm({ category: 'Conversation', text: '', conversedWith: '', otherCategory: '' });
@@ -642,7 +642,7 @@ export default function ManageSchools() {
       }
   };
 
-  const getImageUrl = (url) => url ? (url.startsWith('http') ? url : `http://localhost:5000/api${url}`) : null;
+  const getImageUrl = (url) => url ? (url.startsWith('http') ? url : `https://cfac.in/api${url}`) : null;
 
   const filteredSchools = schools.filter(school => {
       let config = {};

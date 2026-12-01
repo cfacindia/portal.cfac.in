@@ -392,7 +392,7 @@ export default function AdminMasterSyllabus() {
         setIsClient(true); 
         const fetchAllSyllabuses = async () => {
             try {
-                const res = await fetch(`http://localhost:5000/api/syllabus/all`);
+                const res = await fetch(`https://cfac.in/api/syllabus/all`);
                 const data = await res.json();
                 if (res.ok && data.length > 0) {
                     setAllSyllabuses(data);
@@ -410,7 +410,7 @@ export default function AdminMasterSyllabus() {
 
         const fetchStreams = async () => {
             try {
-                const res = await fetch(`http://localhost:5000/api/streams`);
+                const res = await fetch(`https://cfac.in/api/streams`);
                 const data = await res.json();
                 if (res.ok) setStreamsList(data);
             } catch (e) {
@@ -558,7 +558,7 @@ export default function AdminMasterSyllabus() {
         setIsSaving(true);
         try {
             const isNew = !formData.id;
-            const url = isNew ? `http://localhost:5000/api/syllabus/create` : `http://localhost:5000/api/syllabus/update/${formData.id}`;
+            const url = isNew ? `https://cfac.in/api/syllabus/create` : `https://cfac.in/api/syllabus/update/${formData.id}`;
             const res = await fetch(url, {
                 method: isNew ? 'POST' : 'PUT',
                 headers: { 'Content-Type': 'application/json' },

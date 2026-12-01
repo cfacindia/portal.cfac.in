@@ -29,7 +29,7 @@ export default function LessonPlanCreator() {
   useEffect(() => {
     const fetchStreams = async () => {
       try {
-        const response = await fetch('http://localhost:5000/api/streams');
+        const response = await fetch('https://cfac.in/api/streams');
         if (response.ok) {
           const data = await response.json();
           const courseNames = data.map(stream => stream.name);
@@ -147,7 +147,7 @@ export default function LessonPlanCreator() {
     });
 
     try {
-      const response = await fetch('http://localhost:5000/api/lesson-plans', {
+      const response = await fetch('https://cfac.in/api/lesson-plans', {
         method: 'POST', body: submitData,
       });
 

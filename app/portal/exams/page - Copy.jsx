@@ -19,7 +19,7 @@ export default function StudentExaminations() {
 
   const fetchMyResults = async (regNo) => {
       try {
-          const res = await fetch(`http://localhost:5000/api/student/results/${encodeURIComponent(regNo)}`);
+          const res = await fetch(`https://cfac.in/api/student/results/${encodeURIComponent(regNo)}`);
           if (res.ok) setResults(await res.json());
       } catch (err) {
           console.error("Failed to load results", err);

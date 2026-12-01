@@ -45,7 +45,7 @@ export default function SchoolFinancialStatement() {
 
     const fetchLedgerData = async (schoolId) => {
         try {
-            const res = await fetch(`http://localhost:5000/api/school/${schoolId}/financial-statement`);
+            const res = await fetch(`https://cfac.in/api/school/${schoolId}/financial-statement`);
             if (res.ok) {
                 const data = await res.json();
                 setLedgerData(data);

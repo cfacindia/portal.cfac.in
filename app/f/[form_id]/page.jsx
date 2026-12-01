@@ -23,7 +23,7 @@ export default function DynamicFormViewer() {
 
     // Fetch the Form Schema created in the Admin Dashboard
     useEffect(() => {
-        fetch(`http://localhost:5000/api/forms/schemas/${formId}`)
+        fetch(`https://cfac.in/api/forms/schemas/${formId}`)
             .then(res => res.json())
             .then(data => {
                 setSchema(data);
@@ -65,7 +65,7 @@ export default function DynamicFormViewer() {
             for (const [key, fileArray] of Object.entries(files)) {
                 if (fileArray.length > 0) {
                     const fd = new FormData(); fd.append('photo', fileArray[0]);
-                    const upRes = await fetch('http://localhost:5000/api/upload', { method: 'POST', body: fd });
+                    const upRes = await fetch('https://cfac.in/api/upload', { method: 'POST', body: fd });
                     if (upRes.ok) uploadedUrls[key] = (await upRes.json()).photo_url;
                 }
             }
@@ -79,7 +79,7 @@ export default function DynamicFormViewer() {
             };
 
             // 2. Submit to the universal backend we built earlier
-            const response = await fetch('http://localhost:5000/api/applications/submit', {
+            const response = await fetch('https://cfac.in/api/applications/submit', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(finalPayload)
             });
@@ -92,7 +92,7 @@ export default function DynamicFormViewer() {
                 const options = {
                     key: result.key_id, amount: result.amount, currency: result.currency, name: "CFAC Foundation", description: schema.title, order_id: result.order_id,
                     handler: async (resp) => {
-                        await fetch('http://localhost:5000/api/applications/verify-payment', {
+                        await fetch('https://cfac.in/api/applications/verify-payment', {
                             method: 'POST', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ razorpay_payment_id: resp.razorpay_payment_id, razorpay_order_id: resp.razorpay_order_id, razorpay_signature: resp.razorpay_signature, application_id: result.applicationId, form_type: schema.title })
                         });

@@ -7,6 +7,9 @@ export default function SchoolFeatures() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [copied, setCopied] = useState(false);
+  const [schoolSessions, setSchoolSessions] = useState([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [unlockModal, setUnlockModal] = useState({ isOpen: false, session: null, reason: '', isSubmitting: false });
 
   // Advanced Deep-Nested Feature Configuration Schema
   const defaultFeatures = { 
@@ -25,7 +28,7 @@ export default function SchoolFeatures() {
       certificates: { enabled: true },
       payment_gateway: { enabled: true },
       academic_syllabus: { enabled: false },
-      session_transition: { enabled: true },
+      session_transition: { enabled: false },
       financial_statement: { enabled: false }, // ADDED: Disabled by default for all schools
       whatsapp_crm: { enabled: false }, // WhatsApp API & Fee Reminders: Disabled by default for all schools
       national_art_olympiad: { 
@@ -44,7 +47,7 @@ export default function SchoolFeatures() {
   const fetchSchools = async () => {
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:5000/api/schools');
+      const res = await fetch('https://cfac.in/api/schools');
       const data = await res.json();
       setSchools(data);
     } catch (err) {
@@ -130,7 +133,7 @@ export default function SchoolFeatures() {
               delete payload.password;
           }
 
-          const res = await fetch(`http://localhost:5000/api/schools/${formData.id}`, {
+          const res = await fetch(`https://cfac.in/api/schools/${formData.id}`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload) // Send the modified payload instead of formData

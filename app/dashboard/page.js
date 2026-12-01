@@ -22,8 +22,8 @@ export default function DashboardHome() {
     try {
       // Fetching from the actual endpoints present in your app.js
       const [schoolsRes, studentsRes] = await Promise.all([
-        fetch('http://localhost:5000/api/schools'),
-        fetch('http://localhost:5000/api/students')
+        fetch('https://cfac.in/api/schools'),
+        fetch('https://cfac.in/api/students')
       ]);
 
       let sCount = 0;

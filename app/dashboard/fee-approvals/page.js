@@ -15,13 +15,13 @@ export default function FeeManagementDashboard() {
   const fetchInvoices = async () => {
     setLoading(true);
     try {
-      const studentsRes = await fetch('http://localhost:5000/api/students');
+      const studentsRes = await fetch('https://cfac.in/api/students');
       const studentsData = await studentsRes.json();
       
       let allInvoices = [];
       
       for (const student of studentsData) {
-          const invRes = await fetch(`http://localhost:5000/api/invoices/${student.registration_no}`);
+          const invRes = await fetch(`https://cfac.in/api/invoices/${student.registration_no}`);
           if (invRes.ok) {
               const invData = await invRes.json();
               const enrichedInvoices = invData.map(inv => ({
@@ -47,7 +47,7 @@ export default function FeeManagementDashboard() {
       
       setApprovingId(invoiceId);
       try {
-          const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/approve`, {
+          const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/approve`, {
               method: 'PUT'
           });
           
@@ -70,7 +70,7 @@ export default function FeeManagementDashboard() {
       
       setRejectingId(invoiceId);
       try {
-          const res = await fetch(`http://localhost:5000/api/invoices/${invoiceId}/reject`, {
+          const res = await fetch(`https://cfac.in/api/invoices/${invoiceId}/reject`, {
               method: 'PUT'
           });
           

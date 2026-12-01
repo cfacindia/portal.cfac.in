@@ -27,6 +27,14 @@ export default function SystemOperations() {
     const [showNewSessionModal, setShowNewSessionModal] = useState(false);
     const [newSessionForm, setNewSessionForm] = useState({ session_name: '', display_name: '', start_date: '', end_date: '', status: 'Upcoming' });
 
+    // --- Session Locks & Emergency Access State ---
+    const [locksData, setLocksData] = useState({ total_schools: 0, total_locked_schools: 0, schools: [] });
+    const [isLoadingLocks, setIsLoadingLocks] = useState(false);
+    const [locksSearch, setLocksSearch] = useState('');
+    const [locksFilterStatus, setLocksFilterStatus] = useState('ALL'); // 'ALL' | 'LOCKED' | 'OPEN'
+    const [locksFilterSession, setLocksFilterSession] = useState('ALL'); // 'ALL' | '2026' | '2027'
+    const [unlockModal, setUnlockModal] = useState({ isOpen: false, school: null, session: null, reason: '', isSubmitting: false });
+
     // --- Advance Fees Generator State ---
     const [showAdvanceFeeModal, setShowAdvanceFeeModal] = useState(false);
     const [advanceFeeForm, setAdvanceFeeForm] = useState({ session_name: '', fee_category: 'Re-admission & Annual Session Fee', amount: 1500, due_date: '' });
@@ -34,12 +42,13 @@ export default function SystemOperations() {
 
     // --- Promotion Triage Board State ---
     const [triageData, setTriageData] = useState({
-        counts: { total_students: 0, eligible: 0, failed: 0, pending_exams: 0, absent: 0, non_examees: 0 },
+        counts: { total_students: 0, eligible: 0, failed: 0, pending_exams: 0, absent: 0, non_examees: 0, promoted: 0 },
         eligible: [],
         failed: [],
         pending_exams: [],
         absent: [],
-        non_examees: []
+        non_examees: [],
+        promoted_history: []
     });
     const [triageSubTab, setTriageSubTab] = useState('pending_exams');
     const [triageSearch, setTriageSearch] = useState('');
@@ -48,6 +57,7 @@ export default function SystemOperations() {
     const [isLoadingTriage, setIsLoadingTriage] = useState(false);
     const [selectedSchoolFilter, setSelectedSchoolFilter] = useState('ALL');
     const [schoolsList, setSchoolsList] = useState([]);
+    const [selectedEligibleIds, setSelectedEligibleIds] = useState([]);
 
     // --- Unpromoted Management State ---
     const [skippedStudents, setSkippedStudents] = useState([]);
@@ -99,6 +109,30 @@ export default function SystemOperations() {
         setTriagePage(1);
     }, [triageSubTab, triageSearch, triagePageSize, triageData]);
 
+    // Keep selected eligible IDs synced with current eligible list
+    useEffect(() => {
+        if (triageData.eligible && triageData.eligible.length > 0) {
+            setSelectedEligibleIds(triageData.eligible.map((s) => s.id));
+        } else {
+            setSelectedEligibleIds([]);
+        }
+    }, [triageData.eligible]);
+
+    const toggleSelectEligible = (id) => {
+        setSelectedEligibleIds((prev) =>
+            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+        );
+    };
+
+    const toggleSelectAllEligible = () => {
+        const allIds = (triageData.eligible || []).map((s) => s.id);
+        if (selectedEligibleIds.length === allIds.length) {
+            setSelectedEligibleIds([]);
+        } else {
+            setSelectedEligibleIds(allIds);
+        }
+    };
+
     useEffect(() => {
         setProgressionPage(1);
     }, [selectedProgressionStream, progressionTypeFilter, progressionSearch, progressionPageSize]);
@@ -106,7 +140,7 @@ export default function SystemOperations() {
     useEffect(() => {
         const fetchRealTelemetry = async () => {
             try {
-                const res = await fetch('http://localhost:5000/api/telemetry/translation-usage');
+                const res = await fetch('https://cfac.in/api/telemetry/translation-usage');
                 if (res.ok) {
                     const data = await res.json();
                     const actualDbChars = data.real_char_count || 0;
@@ -135,12 +169,63 @@ export default function SystemOperations() {
         fetchAcademicSessions();
         fetchSchoolsMaster();
         fetchCourseProgressions();
+        fetchSessionLocks();
     }, []);
+
+    const fetchSessionLocks = async () => {
+        setIsLoadingLocks(true);
+        try {
+            const res = await fetch('https://cfac.in/api/school-sessions/admin/all-locks');
+            if (res.ok) {
+                const data = await res.json();
+                setLocksData(data);
+            }
+        } catch (e) {
+            console.error("Failed to fetch session locks:", e);
+        } finally {
+            setIsLoadingLocks(false);
+        }
+    };
+
+    const handleEmergencyUnlock = async (e) => {
+        if (e) e.preventDefault();
+        if (!unlockModal.school || !unlockModal.session) return;
+        if (!unlockModal.reason.trim()) {
+            alert("Please provide an authorization reason for this emergency unlock.");
+            return;
+        }
+
+        setUnlockModal(prev => ({ ...prev, isSubmitting: true }));
+        try {
+            const res = await fetch('https://cfac.in/api/school-sessions/unlock', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    school_code: unlockModal.school.school_code,
+                    session_name: unlockModal.session.session_name,
+                    reason: unlockModal.reason.trim(),
+                    unlocked_by: 'Super Admin HQ'
+                })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                alert(`✅ Emergency Unlock Successful!\n\n${data.message}`);
+                setUnlockModal({ isOpen: false, school: null, session: null, reason: '', isSubmitting: false });
+                fetchSessionLocks();
+            } else {
+                alert(`❌ Unlock Failed: ${data.error || 'Server error'}`);
+                setUnlockModal(prev => ({ ...prev, isSubmitting: false }));
+            }
+        } catch (err) {
+            alert("Network error processing emergency unlock: " + err.message);
+            setUnlockModal(prev => ({ ...prev, isSubmitting: false }));
+        }
+    };
 
     const fetchAcademicSessions = async () => {
         setIsLoadingSessions(true);
         try {
-            const res = await fetch('http://localhost:5000/api/academic-sessions');
+            const res = await fetch('https://cfac.in/api/academic-sessions');
             if (res.ok) {
                 const data = await res.json();
                 setSessionsList(data);
@@ -154,7 +239,7 @@ export default function SystemOperations() {
 
     const fetchSchoolsMaster = async () => {
         try {
-            const res = await fetch('http://localhost:5000/api/schools');
+            const res = await fetch('https://cfac.in/api/schools');
             if (res.ok) {
                 const data = await res.json();
                 setSchoolsList(data);
@@ -165,7 +250,7 @@ export default function SystemOperations() {
     const fetchCourseProgressions = async () => {
         setIsLoadingProgressions(true);
         try {
-            const res = await fetch('http://localhost:5000/api/system/course-progressions');
+            const res = await fetch('https://cfac.in/api/system/course-progressions');
             if (res.ok) {
                 const data = await res.json();
                 setProgressionsList(data.rules || []);
@@ -191,7 +276,7 @@ export default function SystemOperations() {
         }
         setIsSavingProgression(true);
         try {
-            const res = await fetch('http://localhost:5000/api/system/course-progressions', {
+            const res = await fetch('https://cfac.in/api/system/course-progressions', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(progressionForm)
@@ -214,7 +299,7 @@ export default function SystemOperations() {
     const handleDeleteProgression = async (id, courseName) => {
         if (!window.confirm("Delete progression rule for " + courseName + "?")) return;
         try {
-            const res = await fetch('http://localhost:5000/api/system/course-progressions/' + id, {
+            const res = await fetch('https://cfac.in/api/system/course-progressions/' + id, {
                 method: 'DELETE'
             });
             if (res.ok) {
@@ -230,7 +315,7 @@ export default function SystemOperations() {
     const handleSeedDefaultProgressions = async () => {
         if (!window.confirm("Restore official CFAC standard course progression rules? This will configure Beginner-I through 7th Year, FAD, and ACCDC progressions with graduation stages.")) return;
         try {
-            const res = await fetch('http://localhost:5000/api/system/course-progressions/seed-defaults', {
+            const res = await fetch('https://cfac.in/api/system/course-progressions/seed-defaults', {
                 method: 'POST'
             });
             const data = await res.json();
@@ -272,7 +357,7 @@ export default function SystemOperations() {
     const handleCreateSession = async (e) => {
         e.preventDefault();
         try {
-            const res = await fetch('http://localhost:5000/api/academic-sessions', {
+            const res = await fetch('https://cfac.in/api/academic-sessions', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(newSessionForm)
@@ -295,7 +380,7 @@ export default function SystemOperations() {
         if (!window.confirm("Generate advance fees for Session " + advanceFeeForm.session_name + " for active students?")) return;
         setIsGeneratingAdvance(true);
         try {
-            const res = await fetch('http://localhost:5000/api/sessions/generate-advance-fees', {
+            const res = await fetch('https://cfac.in/api/sessions/generate-advance-fees', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -320,7 +405,7 @@ export default function SystemOperations() {
     const loadPromotionTriage = async () => {
         setIsLoadingTriage(true);
         try {
-            const res = await fetch("http://localhost:5000/api/system/promotion-triage?session=" + encodeURIComponent(currentSession) + "&school_code=" + encodeURIComponent(selectedSchoolFilter));
+            const res = await fetch("https://cfac.in/api/system/promotion-triage?session=" + encodeURIComponent(currentSession) + "&school_code=" + encodeURIComponent(selectedSchoolFilter));
             if (res.ok) {
                 const data = await res.json();
                 setTriageData(data);
@@ -337,7 +422,7 @@ export default function SystemOperations() {
     const handleDetainStudent = async (student) => {
         if (!window.confirm("Retain " + student.name + " in " + student.current_grade + " for Session " + nextSession + " (Repeat Year)?")) return;
         try {
-            const res = await fetch('http://localhost:5000/api/system/detain-student', {
+            const res = await fetch('https://cfac.in/api/system/detain-student', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -370,7 +455,7 @@ export default function SystemOperations() {
         if (!graceModalStudent) return;
         setIsSubmittingGrace(true);
         try {
-            const res = await fetch('http://localhost:5000/api/system/manual-promote', {
+            const res = await fetch('https://cfac.in/api/system/manual-promote', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -412,7 +497,7 @@ export default function SystemOperations() {
 
         setIsRollingOver(true);
         try {
-            const res = await fetch('http://localhost:5000/api/system/rollover-non-examees', {
+            const res = await fetch('https://cfac.in/api/system/rollover-non-examees', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -590,11 +675,11 @@ export default function SystemOperations() {
                         if (value !== undefined && value !== null && value !== '') formData.append(key, value);
                     });
 
-                    const res = await fetch('http://localhost:5000/api/students', { method: 'POST', body: formData });
+                    const res = await fetch('https://cfac.in/api/students', { method: 'POST', body: formData });
                     if (!res.ok) throw new Error('Failed to save student');
 
                     if (sendWelcomeEmails && payload.email && payload.email !== '') {
-                        await fetch('http://localhost:5000/api/email/welcome-student', {
+                        await fetch('https://cfac.in/api/email/welcome-student', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
@@ -609,7 +694,7 @@ export default function SystemOperations() {
                     successCount++;
                 } else if (uploadType === 'schools') {
                     Object.entries(item).forEach(([key, value]) => { if (value) formData.append(key, value); });
-                    const res = await fetch('http://localhost:5000/api/schools', { method: 'POST', body: formData });
+                    const res = await fetch('https://cfac.in/api/schools', { method: 'POST', body: formData });
                     if (!res.ok) throw new Error('Failed to save school');
                     successCount++;
                 }
@@ -632,24 +717,24 @@ export default function SystemOperations() {
         }
     };
 
-    // --- PROMOTION LOGIC ---
+    // --- PROMOTION LOGIC (SELECTIVE BULK & INDIVIDUAL) ---
     const executePromotion = async () => {
-        const isSingleSchool = selectedSchoolFilter && selectedSchoolFilter !== 'ALL';
-        const schoolLabel = isSingleSchool ? `School [${selectedSchoolFilter}]` : 'ALL Schools Nationally';
-        const count = triageData.counts.eligible || 0;
-
-        if (count === 0) {
-            alert("No students are currently eligible for promotion in this scope.");
+        const targetIds = selectedEligibleIds;
+        if (targetIds.length === 0) {
+            alert("Please select at least one student to promote using the checkboxes.");
             return;
         }
 
-        if (!window.confirm(`CONFIRMATION: Promote ${count} eligible students of ${schoolLabel} from Session ${currentSession} to ${nextSession}?`)) return;
+        const isSingleSchool = selectedSchoolFilter && selectedSchoolFilter !== 'ALL';
+        const schoolLabel = isSingleSchool ? `School [${selectedSchoolFilter}]` : 'ALL Schools Nationally';
+
+        if (!window.confirm(`CONFIRMATION: Promote ${targetIds.length} selected student(s) of ${schoolLabel} from Session ${currentSession} to ${nextSession}?`)) return;
 
         setIsPromoting(true);
-        setPromotionLog(`Initializing promotion engine...\nScope: ${schoolLabel}\nProcessing academic records, progression matrix, and fee schedules...`);
+        setPromotionLog(`Initializing selective promotion engine...\nSelected: ${targetIds.length} student(s)\nScope: ${schoolLabel}\nProcessing academic records, progression matrix, and fee schedules...`);
 
         try {
-            const res = await fetch('http://localhost:5000/api/system/promote-session', {
+            const res = await fetch('https://cfac.in/api/system/promote-session', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -657,14 +742,52 @@ export default function SystemOperations() {
                     next_session: nextSession,
                     promote_only_passed: true,
                     school_code: isSingleSchool ? selectedSchoolFilter : 'ALL',
-                    auto_generate_fees: true
+                    auto_generate_fees: true,
+                    selected_student_ids: targetIds
                 })
             });
             const data = await res.json();
             if (res.ok) {
                 setPromotionLog(data.log || `✅ Successfully promoted ${data.promoted_count || 0} students!`);
-                loadPromotionTriage();
+                await loadPromotionTriage();
                 fetchSkippedStudents();
+                setTriageSubTab('promoted_history');
+            } else {
+                setPromotionLog(`❌ Error: ${data.error || 'Server rejected the request.'}`);
+            }
+        } catch (error) {
+            setPromotionLog(`❌ Network Error: ${error.message}`);
+        } finally {
+            setIsPromoting(false);
+        }
+    };
+
+    const promoteSingleStudent = async (student) => {
+        const confirmMsg = `CONFIRMATION: Promote ${student.name} (${student.registration_no}) from ${student.current_grade} to ${student.next_grade} for Session ${nextSession}?`;
+        if (!window.confirm(confirmMsg)) return;
+
+        setIsPromoting(true);
+        setPromotionLog(`Promoting individual student: ${student.name} [${student.registration_no}]...\nAdvancing: ${student.current_grade} ➔ ${student.next_grade}\nEstablishing ${nextSession} academic records and fee schedules...`);
+
+        try {
+            const res = await fetch('https://cfac.in/api/system/promote-session', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    current_session: currentSession,
+                    next_session: nextSession,
+                    promote_only_passed: true,
+                    school_code: student.school_code || (selectedSchoolFilter !== 'ALL' ? selectedSchoolFilter : 'ALL'),
+                    auto_generate_fees: true,
+                    selected_student_ids: [student.id]
+                })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                setPromotionLog(data.log || `✅ Successfully promoted ${student.name}!`);
+                await loadPromotionTriage();
+                fetchSkippedStudents();
+                setTriageSubTab('promoted_history');
             } else {
                 setPromotionLog(`❌ Error: ${data.error || 'Server rejected the request.'}`);
             }
@@ -678,7 +801,7 @@ export default function SystemOperations() {
     const fetchSkippedStudents = async () => {
         setIsLoadingSkipped(true);
         try {
-            const res = await fetch(`http://localhost:5000/api/system/skipped-students?session=${currentSession}`);
+            const res = await fetch(`https://cfac.in/api/system/skipped-students?session=${currentSession}`);
             if (res.ok) setSkippedStudents(await res.json());
         } catch (e) {
             alert("Failed to fetch unpromoted students.");
@@ -700,7 +823,9 @@ export default function SystemOperations() {
             (st.name && st.name.toLowerCase().includes(q)) ||
             (st.registration_no && st.registration_no.toLowerCase().includes(q)) ||
             (st.school_code && st.school_code.toLowerCase().includes(q)) ||
-            (st.current_grade && st.current_grade.toLowerCase().includes(q))
+            (st.current_grade && st.current_grade.toLowerCase().includes(q)) ||
+            (st.previous_grade && st.previous_grade.toLowerCase().includes(q)) ||
+            (st.promoted_to_grade && st.promoted_to_grade.toLowerCase().includes(q))
         );
     }, [triageData, triageSubTab, triageSearch]);
 
@@ -740,7 +865,44 @@ export default function SystemOperations() {
     }, [progressionsList]);
 
     // Helper for Triage Row status badge & action buttons (reused by desktop table & mobile cards)
+    const filteredLockSchools = useMemo(() => {
+        if (!locksData.schools) return [];
+        return locksData.schools.filter(sch => {
+            if (locksSearch.trim()) {
+                const q = locksSearch.toLowerCase();
+                const matchName = sch.school_name.toLowerCase().includes(q);
+                const matchCode = sch.school_code.toLowerCase().includes(q);
+                const matchCity = (sch.city || '').toLowerCase().includes(q);
+                if (!matchName && !matchCode && !matchCity) return false;
+            }
+
+            if (locksFilterStatus === 'LOCKED' && !sch.has_locked_session) return false;
+            if (locksFilterStatus === 'OPEN' && sch.has_locked_session) return false;
+
+            if (locksFilterSession !== 'ALL') {
+                const sess = sch.sessions.find(s => s.session_name === locksFilterSession);
+                if (!sess) return false;
+                if (locksFilterStatus === 'LOCKED' && !sess.is_locked) return false;
+                if (locksFilterStatus === 'OPEN' && sess.is_locked) return false;
+            }
+
+            return true;
+        });
+    }, [locksData, locksSearch, locksFilterStatus, locksFilterSession]);
+
     const renderTriageStatus = (st) => {
+        if (triageSubTab === 'promoted_history') {
+            const isGrad = st.promotion_status === 'Graduated';
+            const dateStr = st.promoted_at ? new Date(st.promoted_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Session Record';
+            return (
+                <div className="min-w-0">
+                    <span className={`font-bold text-xs inline-flex items-center gap-1 ${isGrad ? 'text-purple-700' : 'text-emerald-700'}`}>
+                        {isGrad ? '🎓 Certified Graduate' : '✅ Promoted to ' + (st.promoted_to_grade || st.next_grade)}
+                    </span>
+                    <span className="text-[11px] text-slate-500 block mt-0.5">{dateStr}</span>
+                </div>
+            );
+        }
         if (triageSubTab === 'pending_exams') {
             return (
                 <div className="min-w-0">
@@ -778,6 +940,13 @@ export default function SystemOperations() {
     };
 
     const renderTriageAdvanceBadge = (st) => {
+        if (triageSubTab === 'promoted_history') {
+            return (
+                <span className="inline-block bg-purple-100 text-purple-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                    Completed
+                </span>
+            );
+        }
         if (triageSubTab === 'absent') return <span className="text-slate-400 text-xs">—</span>;
         if (triageSubTab === 'failed') {
             return st.advance_fee_paid
@@ -795,6 +964,18 @@ export default function SystemOperations() {
     };
 
     const renderTriageActions = (st) => {
+        if (triageSubTab === 'promoted_history') {
+            return (
+                <a
+                    href={`/dashboard/students/${st.student_id || st.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-slate-700 hover:text-emerald-700 bg-slate-100 hover:bg-slate-200 font-bold px-2.5 py-1.5 rounded-lg text-xs transition-colors"
+                >
+                    View Profile ➔
+                </a>
+            );
+        }
         if (triageSubTab === 'pending_exams') {
             return (
                 <button
@@ -823,7 +1004,17 @@ export default function SystemOperations() {
             );
         }
         if (triageSubTab === 'eligible') {
-            return <span className="text-emerald-600 font-bold text-xs">Auto-Included</span>;
+            return (
+                <button
+                    type="button"
+                    onClick={() => promoteSingleStudent(st)}
+                    disabled={isPromoting}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs shadow-xs transition-all active:scale-95 disabled:opacity-50 inline-flex items-center gap-1 shrink-0"
+                    title={`Promote only ${st.name}`}
+                >
+                    <span>⚡</span> Promote
+                </button>
+            );
         }
         if (triageSubTab === 'failed') {
             return (
@@ -859,47 +1050,62 @@ export default function SystemOperations() {
     return (
         <div className="w-full p-0 m-0 space-y-5 animate-fade-in font-sans">
             {/* TOP HERO & TAB BAR */}
-            <div className="bg-gradient-to-br from-slate-900 to-slate-800 p-5 sm:p-6 rounded-2xl shadow-lg relative overflow-hidden">
-                <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 p-5 sm:p-6 rounded-2xl shadow-lg relative overflow-hidden border border-slate-800 space-y-4">
+                {/* Background accent glow */}
+                <div className="absolute top-0 right-0 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20"></div>
+
+                {/* Hero Header Section */}
+                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-800/80">
                     <div>
-                        <p className="text-blue-400 font-bold uppercase tracking-widest text-[11px] mb-1">
-                            ⚙️ Super Admin Controls
-                        </p>
-                        <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-blue-500/15 text-blue-400 border border-blue-500/25 mb-1.5">
+                            <span>⚙️</span>
+                            <span>Super Admin Controls</span>
+                        </div>
+                        <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
                             System Operations
                         </h1>
+                        <p className="text-xs sm:text-sm text-slate-400 font-medium mt-1">
+                            Centralized master control for bulk data migrations, academic session progression, institution session security, and AI telemetry.
+                        </p>
                     </div>
+                </div>
 
-                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+                {/* Operations Navigation Tab Bar */}
+                <div className="relative z-10">
+                    <div className="flex flex-wrap items-center gap-2">
                         <button
                             type="button"
                             onClick={() => setActiveTab('migration')}
-                            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all ${
+                            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all inline-flex items-center gap-1.5 border ${
                                 activeTab === 'migration'
-                                    ? 'bg-blue-600 text-white shadow-md'
-                                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                                    ? 'bg-blue-600 text-white shadow-md border-blue-500'
+                                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white border-slate-700/60'
                             }`}
                         >
-                            Data Migration
+                            <span>📥</span>
+                            <span>Data Migration</span>
                         </button>
+
                         <button
                             type="button"
                             onClick={() => setActiveTab('promotion')}
-                            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all ${
+                            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all inline-flex items-center gap-1.5 border ${
                                 activeTab === 'promotion'
-                                    ? 'bg-emerald-600 text-white shadow-md'
-                                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                                    ? 'bg-emerald-600 text-white shadow-md border-emerald-500'
+                                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white border-slate-700/60'
                             }`}
                         >
-                            Yearly Promotion
+                            <span>🎓</span>
+                            <span>Yearly Promotion</span>
                         </button>
+
                         <button
                             type="button"
                             onClick={() => setActiveTab('progression')}
-                            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all inline-flex items-center justify-center gap-1.5 ${
+                            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all inline-flex items-center justify-center gap-1.5 border ${
                                 activeTab === 'progression'
-                                    ? 'bg-indigo-600 text-white shadow-md'
-                                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                                    ? 'bg-indigo-600 text-white shadow-md border-indigo-500'
+                                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white border-slate-700/60'
                             }`}
                         >
                             <span>🎯</span>
@@ -910,16 +1116,38 @@ export default function SystemOperations() {
                                 {progressionsList.length}
                             </span>
                         </button>
+
+                        <button
+                            type="button"
+                            onClick={() => { setActiveTab('session-locks'); fetchSessionLocks(); }}
+                            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all inline-flex items-center justify-center gap-1.5 border ${
+                                activeTab === 'session-locks'
+                                    ? 'bg-amber-600 text-white shadow-md border-amber-500'
+                                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white border-slate-700/60'
+                            }`}
+                        >
+                            <span>🔒</span>
+                            <span>Session Locks & Emergency Access</span>
+                            {locksData.total_locked_schools > 0 && (
+                                <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-full tabular-nums ${
+                                    activeTab === 'session-locks' ? 'bg-amber-800 text-white' : 'bg-red-500 text-white'
+                                }`}>
+                                    {locksData.total_locked_schools}
+                                </span>
+                            )}
+                        </button>
+
                         <button
                             type="button"
                             onClick={() => setActiveTab('telemetry')}
-                            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all ${
+                            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all inline-flex items-center gap-1.5 border ${
                                 activeTab === 'telemetry'
-                                    ? 'bg-purple-600 text-white shadow-md'
-                                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                                    ? 'bg-purple-600 text-white shadow-md border-purple-500'
+                                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white border-slate-700/60'
                             }`}
                         >
-                            AI Telemetry
+                            <span>📊</span>
+                            <span>AI Telemetry</span>
                         </button>
                     </div>
                 </div>
@@ -1177,7 +1405,7 @@ export default function SystemOperations() {
 
                         {/* Triage Summary Metrics */}
                         {triageData.counts.total_students > 0 && (
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                                 <button
                                     type="button"
                                     onClick={() => setTriageSubTab('pending_exams')}
@@ -1245,7 +1473,7 @@ export default function SystemOperations() {
                                 <button
                                     type="button"
                                     onClick={() => setTriageSubTab('non_examees')}
-                                    className={`p-3.5 rounded-xl border text-left transition-all col-span-2 sm:col-span-1 ${
+                                    className={`p-3.5 rounded-xl border text-left transition-all ${
                                         triageSubTab === 'non_examees'
                                             ? 'bg-slate-100 border-slate-400 ring-2 ring-slate-400/20'
                                             : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
@@ -1257,32 +1485,62 @@ export default function SystemOperations() {
                                     </div>
                                     <p className="text-[11px] text-slate-500 leading-snug">Class enrolled only</p>
                                 </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setTriageSubTab('promoted_history')}
+                                    className={`p-3.5 rounded-xl border text-left transition-all ${
+                                        triageSubTab === 'promoted_history'
+                                            ? 'bg-purple-50 border-purple-400 ring-2 ring-purple-500/20'
+                                            : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                >
+                                    <div className="flex justify-between items-center gap-1 mb-1">
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-purple-800 leading-tight">🎉 Promoted History</span>
+                                        <span className="text-xl font-black text-purple-700 tabular-nums">{triageData.counts.promoted || 0}</span>
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 leading-snug">Official promotion log</p>
+                                </button>
                             </div>
                         )}
 
                         {/* Execute Master Promotion Button */}
                         {triageData.counts.eligible > 0 && triageSubTab === 'eligible' && (
-                            <div className="bg-emerald-50/70 border border-emerald-200 p-4 sm:p-5 rounded-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                            <div className="bg-emerald-50/80 border border-emerald-200 p-4 sm:p-5 rounded-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shadow-2xs">
                                 <div>
-                                    <h4 className="font-extrabold text-emerald-900 text-sm sm:text-base flex items-center gap-2">
-                                        <span>⚡</span> {triageData.counts.eligible.toLocaleString('en-IN')} Students Cleared for Promotion
-                                    </h4>
-                                    <p className="text-xs text-emerald-700 mt-1">
-                                        Advances class grades, generates {nextSession} fee invoices, and preserves {currentSession} marksheets in historical audit records.
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h4 className="font-extrabold text-emerald-900 text-sm sm:text-base flex items-center gap-2">
+                                            <span>⚡</span> {selectedEligibleIds.length} of {triageData.counts.eligible.toLocaleString('en-IN')} Students Selected for Promotion
+                                        </h4>
+                                        <span className="bg-emerald-100 text-emerald-800 text-[10px] font-black px-2 py-0.5 rounded-full border border-emerald-300">
+                                            Selective Control Active
+                                        </span>
+                                    </div>
+                                    <p className="text-xs text-emerald-700 mt-1 max-w-2xl leading-relaxed">
+                                        Select exactly who to promote using the checkboxes below, or promote any student individually. Unchecked students will remain untouched.
                                     </p>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={executePromotion}
-                                    disabled={isPromoting}
-                                    className="w-full md:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 py-3 rounded-xl shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap active:scale-95 disabled:opacity-50 shrink-0"
-                                >
-                                    {isPromoting
-                                        ? 'Promoting...'
-                                        : selectedSchoolFilter !== 'ALL'
-                                        ? `Promote ${triageData.counts.eligible} Students (${selectedSchoolFilter})`
-                                        : `Promote All ${triageData.counts.eligible} Students`}
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={toggleSelectAllEligible}
+                                        className="px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-emerald-300 text-emerald-900 font-bold rounded-xl text-xs transition-all shadow-2xs shrink-0"
+                                    >
+                                        {selectedEligibleIds.length === (triageData.eligible || []).length ? 'Deselect All' : `Select All (${triageData.counts.eligible})`}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={executePromotion}
+                                        disabled={isPromoting || selectedEligibleIds.length === 0}
+                                        className="w-full md:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl shadow-xs transition-all text-xs sm:text-sm whitespace-nowrap active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                                    >
+                                        {isPromoting
+                                            ? 'Promoting...'
+                                            : selectedEligibleIds.length === 0
+                                            ? 'Select Students Below'
+                                            : `Promote ${selectedEligibleIds.length} Selected Student${selectedEligibleIds.length > 1 ? 's' : ''}`}
+                                    </button>
+                                </div>
                             </div>
                         )}
 
@@ -1305,6 +1563,24 @@ export default function SystemOperations() {
                                 >
                                     {isRollingOver ? 'Rolling Over...' : `🔄 Rollover All to ${nextSession}`}
                                 </button>
+                            </div>
+                        )}
+
+                        {/* Promoted History Action Banner */}
+                        {triageSubTab === 'promoted_history' && (
+                            <div className="bg-purple-50/80 border border-purple-200 p-4 sm:p-5 rounded-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                                <div>
+                                    <h4 className="font-extrabold text-purple-900 text-sm sm:text-base flex items-center gap-2">
+                                        <span>🎉</span> {(triageData.counts.promoted || 0).toLocaleString('en-IN')} Students Successfully Promoted from Session {currentSession}
+                                    </h4>
+                                    <p className="text-xs text-purple-700 mt-1 max-w-2xl leading-relaxed">
+                                        These students have successfully advanced to their next grade or graduated. Official marks, percentage, and audit timestamps are locked in the national registry archive.
+                                    </p>
+                                </div>
+                                <span className="inline-flex items-center gap-1.5 bg-purple-100 text-purple-800 font-black text-xs px-3 py-1.5 rounded-lg border border-purple-200 shrink-0">
+                                    <span className="w-2 h-2 rounded-full bg-purple-600" />
+                                    Official Audit Archive
+                                </span>
                             </div>
                         )}
 
@@ -1359,9 +1635,20 @@ export default function SystemOperations() {
                                     <table className="w-full table-fixed text-left text-xs lg:text-sm">
                                         <thead className="bg-slate-50 border-b border-slate-200">
                                             <tr>
-                                                <th className="w-[26%] p-3 font-bold text-slate-500 uppercase tracking-wider text-[10px]">Student Info</th>
-                                                <th className="w-[22%] p-3 font-bold text-slate-500 uppercase tracking-wider text-[10px]">Progression</th>
-                                                <th className="w-[24%] p-3 font-bold text-slate-500 uppercase tracking-wider text-[10px]">Academic Result</th>
+                                                {triageSubTab === 'eligible' && (
+                                                    <th className="w-[5%] p-3 text-center">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={selectedEligibleIds.length > 0 && selectedEligibleIds.length === (triageData.eligible || []).length}
+                                                            onChange={toggleSelectAllEligible}
+                                                            className="w-4 h-4 rounded text-emerald-600 accent-emerald-600 cursor-pointer"
+                                                            title="Select / Deselect All Eligible"
+                                                        />
+                                                    </th>
+                                                )}
+                                                <th className={`${triageSubTab === 'eligible' ? 'w-[24%]' : 'w-[26%]'} p-3 font-bold text-slate-500 uppercase tracking-wider text-[10px]`}>Student Info</th>
+                                                <th className={`${triageSubTab === 'eligible' ? 'w-[20%]' : 'w-[22%]'} p-3 font-bold text-slate-500 uppercase tracking-wider text-[10px]`}>Progression</th>
+                                                <th className={`${triageSubTab === 'eligible' ? 'w-[23%]' : 'w-[24%]'} p-3 font-bold text-slate-500 uppercase tracking-wider text-[10px]`}>Academic Result</th>
                                                 <th className="w-[12%] p-3 font-bold text-slate-500 uppercase tracking-wider text-[10px]">Advance Fee</th>
                                                 <th className="w-[16%] p-3 font-bold text-slate-500 uppercase tracking-wider text-[10px] text-right">Actions</th>
                                             </tr>
@@ -1369,13 +1656,24 @@ export default function SystemOperations() {
                                         <tbody className="divide-y divide-slate-100">
                                             {paginatedTriageRows.length === 0 ? (
                                                 <tr>
-                                                    <td colSpan={5} className="p-8 text-center text-xs text-slate-400 font-semibold">
+                                                    <td colSpan={triageSubTab === 'eligible' ? 6 : 5} className="p-8 text-center text-xs text-slate-400 font-semibold">
                                                         No students match this filter.
                                                     </td>
                                                 </tr>
                                             ) : (
                                                 paginatedTriageRows.map((st) => (
-                                                    <tr key={st.id} className="hover:bg-slate-50/70 transition-colors align-middle">
+                                                    <tr key={st.id} className={`transition-colors align-middle ${triageSubTab === 'eligible' && selectedEligibleIds.includes(st.id) ? 'bg-emerald-50/40 hover:bg-emerald-50/70' : 'hover:bg-slate-50/70'}`}>
+                                                        {triageSubTab === 'eligible' && (
+                                                            <td className="p-3 text-center">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={selectedEligibleIds.includes(st.id)}
+                                                                    onChange={() => toggleSelectEligible(st.id)}
+                                                                    className="w-4 h-4 rounded text-emerald-600 accent-emerald-600 cursor-pointer"
+                                                                    title={`Select ${st.name}`}
+                                                                />
+                                                            </td>
+                                                        )}
                                                         <td className="p-3">
                                                             <p className="font-bold text-slate-900 truncate" title={st.name}>{st.name}</p>
                                                             <p className="font-mono text-[10px] font-semibold text-slate-500 mt-0.5 truncate">
@@ -1383,7 +1681,15 @@ export default function SystemOperations() {
                                                             </p>
                                                         </td>
                                                         <td className="p-3">
-                                                            {triageSubTab === 'pending_exams' || triageSubTab === 'eligible' ? (
+                                                            {triageSubTab === 'promoted_history' ? (
+                                                                <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold">
+                                                                    <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">{st.previous_grade || st.current_grade}</span>
+                                                                    <span className="text-slate-400">➔</span>
+                                                                    <span className="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded">
+                                                                        {st.promoted_to_grade || st.next_grade}
+                                                                    </span>
+                                                                </div>
+                                                            ) : triageSubTab === 'pending_exams' || triageSubTab === 'eligible' ? (
                                                                 <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold">
                                                                     <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">{st.current_grade}</span>
                                                                     <span className="text-slate-400">➔</span>
@@ -1421,20 +1727,43 @@ export default function SystemOperations() {
                                         paginatedTriageRows.map((st) => (
                                             <div key={st.id} className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5 shadow-2xs">
                                                 <div className="flex items-start justify-between gap-2">
-                                                    <div className="min-w-0">
-                                                        <p className="font-bold text-sm text-slate-900 truncate">{st.name}</p>
-                                                        <p className="font-mono text-[11px] text-slate-500 truncate">{st.registration_no} • {st.school_code}</p>
+                                                    <div className="flex items-center gap-2.5 min-w-0">
+                                                        {triageSubTab === 'eligible' && (
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={selectedEligibleIds.includes(st.id)}
+                                                                onChange={() => toggleSelectEligible(st.id)}
+                                                                className="w-4 h-4 rounded text-emerald-600 accent-emerald-600 cursor-pointer shrink-0"
+                                                                title={`Select ${st.name}`}
+                                                            />
+                                                        )}
+                                                        <div className="min-w-0">
+                                                            <p className="font-bold text-sm text-slate-900 truncate">{st.name}</p>
+                                                            <p className="font-mono text-[11px] text-slate-500 truncate">{st.registration_no} • {st.school_code}</p>
+                                                        </div>
                                                     </div>
                                                     <div className="shrink-0">{renderTriageAdvanceBadge(st)}</div>
                                                 </div>
                                                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                                                    <span className="bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">{st.current_grade}</span>
-                                                    {(triageSubTab === 'pending_exams' || triageSubTab === 'eligible') && st.next_grade && (
-                                                        <>
+                                                    {triageSubTab === 'promoted_history' ? (
+                                                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                                                            <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded">{st.previous_grade || st.current_grade}</span>
                                                             <span className="text-slate-400">➔</span>
-                                                            <span className={`font-bold px-2 py-0.5 rounded ${triageSubTab === 'eligible' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
-                                                                {st.next_grade}
+                                                            <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded">
+                                                                {st.promoted_to_grade || st.next_grade}
                                                             </span>
+                                                        </div>
+                                                    ) : (
+                                                        <>
+                                                            <span className="bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded">{st.current_grade}</span>
+                                                            {(triageSubTab === 'pending_exams' || triageSubTab === 'eligible') && st.next_grade && (
+                                                                <>
+                                                                    <span className="text-slate-400">➔</span>
+                                                                    <span className={`font-bold px-2 py-0.5 rounded ${triageSubTab === 'eligible' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
+                                                                        {st.next_grade}
+                                                                    </span>
+                                                                </>
+                                                            )}
                                                         </>
                                                     )}
                                                 </div>
@@ -2226,6 +2555,323 @@ export default function SystemOperations() {
                             </p>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {/* --- TAB 5: ACADEMIC SESSION LOCKS & EMERGENCY ACCESS --- */}
+            {activeTab === 'session-locks' && (
+                <div className="space-y-5 animate-fade-in">
+                    {/* Header Banner */}
+                    <div className="bg-gradient-to-r from-amber-900 via-slate-900 to-slate-900 rounded-2xl p-5 sm:p-6 text-white shadow-md border border-amber-800/50 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <div>
+                            <div className="flex items-center gap-2 mb-1">
+                                <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full">
+                                    HQ Security Command
+                                </span>
+                            </div>
+                            <h2 className="text-xl sm:text-2xl font-black tracking-tight">
+                                Academic Session Security &amp; Emergency Access
+                            </h2>
+                            <p className="text-amber-200/80 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
+                                Audit institution session finalization states. Perform authorized emergency unlocks when schools need write access restored for corrections or late reconciliations.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={fetchSessionLocks}
+                            disabled={isLoadingLocks}
+                            className="bg-white/10 hover:bg-white/20 active:scale-95 text-white font-bold px-4 py-2.5 rounded-xl text-xs transition-all border border-white/20 shrink-0 inline-flex items-center gap-2"
+                        >
+                            <span className={isLoadingLocks ? "animate-spin" : ""}>🔄</span>
+                            <span>Refresh Live Status</span>
+                        </button>
+                    </div>
+
+                    {/* Quick Stats Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs">
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Total Affiliate Schools</span>
+                            <p className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">
+                                {locksData.total_schools || 0}
+                            </p>
+                            <span className="text-xs text-slate-500 font-medium mt-1 block">Registered in CFAC System</span>
+                        </div>
+
+                        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-amber-200 shadow-xs bg-gradient-to-br from-amber-50/50 to-white">
+                            <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block mb-1">Schools With Locked Sessions</span>
+                            <p className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums">
+                                {locksData.total_locked_schools || 0}
+                            </p>
+                            <span className="text-xs text-amber-700 font-medium mt-1 block">Read-Only Preservation Active</span>
+                        </div>
+
+                        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs">
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Fully Open Schools</span>
+                            <p className="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums">
+                                {Math.max(0, (locksData.total_schools || 0) - (locksData.total_locked_schools || 0))}
+                            </p>
+                            <span className="text-xs text-slate-500 font-medium mt-1 block">Unrestricted Operational Write Mode</span>
+                        </div>
+
+                        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs">
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">HQ Emergency Override</span>
+                            <p className="text-xs font-bold text-slate-700 mt-2">
+                                Every emergency unlock requires an authorization reason and is permanently recorded in the system audit trail.
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* Filter & Search Bar */}
+                    <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
+                        <div className="relative flex-1">
+                            <input
+                                type="text"
+                                value={locksSearch}
+                                onChange={(e) => setLocksSearch(e.target.value)}
+                                placeholder="Search by school name, code (e.g. AKN-101), or city..."
+                                className="w-full pl-9 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-800 placeholder-slate-400 outline-none focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-100 transition-all"
+                            />
+                            <span className="absolute left-3 top-3 text-slate-400 text-xs">🔍</span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {/* Status Filter */}
+                            <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
+                                <button
+                                    type="button"
+                                    onClick={() => setLocksFilterStatus('ALL')}
+                                    className={`px-3 py-1.5 rounded-lg transition-all ${locksFilterStatus === 'ALL' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+                                >
+                                    All Schools
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setLocksFilterStatus('LOCKED')}
+                                    className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1 ${locksFilterStatus === 'LOCKED' ? 'bg-amber-600 text-white shadow-xs' : 'text-amber-800 hover:text-amber-950'}`}
+                                >
+                                    <span>🔒 Locked Only</span>
+                                    {locksData.total_locked_schools > 0 && (
+                                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${locksFilterStatus === 'LOCKED' ? 'bg-amber-800 text-white' : 'bg-amber-200 text-amber-900'}`}
+                                        >
+                                            {locksData.total_locked_schools}
+                                        </span>
+                                    )}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setLocksFilterStatus('OPEN')}
+                                    className={`px-3 py-1.5 rounded-lg transition-all ${locksFilterStatus === 'OPEN' ? 'bg-emerald-600 text-white shadow-xs' : 'text-emerald-800 hover:text-emerald-950'}`}
+                                >
+                                    🔓 Open Only
+                                </button>
+                            </div>
+
+                            {/* Session Filter */}
+                            <select
+                                value={locksFilterSession}
+                                onChange={(e) => setLocksFilterSession(e.target.value)}
+                                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-amber-500"
+                            >
+                                <option value="ALL">All Academic Sessions</option>
+                                <option value="2026">Session 2026</option>
+                                <option value="2027">Session 2027</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    {/* School Cards / Roster */}
+                    {isLoadingLocks ? (
+                        <div className="bg-white rounded-2xl p-12 text-center text-slate-500 font-bold border border-slate-200 animate-pulse">
+                            Loading institution session states...
+                        </div>
+                    ) : filteredLockSchools.length === 0 ? (
+                        <div className="bg-white rounded-2xl p-12 text-center text-slate-400 font-semibold border border-slate-200">
+                            No institutions found matching your filter criteria.
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            {filteredLockSchools.map((sch) => (
+                                <div
+                                    key={sch.school_id}
+                                    className={`bg-white rounded-2xl p-4 sm:p-5 border transition-all shadow-xs ${
+                                        sch.has_locked_session ? 'border-amber-300 bg-gradient-to-r from-amber-50/20 to-white' : 'border-slate-200'
+                                    }`}
+                                >
+                                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                                        {/* School Info */}
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <h3 className="font-black text-slate-900 text-sm sm:text-base truncate">
+                                                    {sch.school_name}
+                                                </h3>
+                                                <span className="font-mono text-xs font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded border border-slate-200">
+                                                    {sch.school_code}
+                                                </span>
+                                                {sch.has_locked_session ? (
+                                                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
+                                                        <span>🔒</span> Contains Locked Session
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">
+                                                        <span>✓</span> All Sessions Open
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="text-xs text-slate-500 mt-1">
+                                                {sch.city ? `${sch.city}, ${sch.state || ''}` : (sch.state || 'India')} • Phone: {sch.contact_phone || 'N/A'} • Email: {sch.contact_email || 'N/A'}
+                                            </p>
+                                        </div>
+
+                                        {/* Sessions Status & Action Column */}
+                                        <div className="flex flex-wrap items-center gap-3 shrink-0">
+                                            {sch.sessions.map((sess) => (
+                                                <div
+                                                    key={sess.session_name}
+                                                    className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+                                                        sess.is_locked
+                                                            ? 'bg-amber-50 border-amber-200 text-amber-950'
+                                                            : 'bg-slate-50 border-slate-200 text-slate-700'
+                                                    }`}
+                                                >
+                                                    <div>
+                                                        <div className="flex items-center gap-1.5">
+                                                            <span className="font-bold">
+                                                                Session {sess.session_name}
+                                                            </span>
+                                                            {sess.is_locked ? (
+                                                                <span className="text-[10px] font-black uppercase text-amber-700 bg-amber-200/70 px-1.5 py-0.2 rounded">
+                                                                    Locked
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100 px-1.5 py-0.2 rounded">
+                                                                    Open
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {sess.is_locked && sess.locked_at && (
+                                                            <p className="text-[10px] text-amber-800/80 mt-0.5">
+                                                                Locked {new Date(sess.locked_at).toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'})}
+                                                            </p>
+                                                        )}
+                                                    </div>
+
+                                                    {sess.is_locked && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setUnlockModal({
+                                                                isOpen: true,
+                                                                school: sch,
+                                                                session: sess,
+                                                                reason: '',
+                                                                isSubmitting: false
+                                                            })}
+                                                            className="px-3 py-1.5 bg-gradient-to-r from-red-600 to-amber-600 hover:from-red-700 hover:to-amber-700 text-white font-extrabold text-[11px] rounded-lg shadow-xs transition-transform active:scale-95 inline-flex items-center gap-1.5 shrink-0"
+                                                        >
+                                                            <span>⚡</span>
+                                                            <span>Emergency Unlock</span>
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    {/* EMERGENCY UNLOCK CONFIRMATION MODAL */}
+                    {unlockModal.isOpen && unlockModal.school && unlockModal.session && (
+                        <div className="fixed inset-0 z-[99999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+                            <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
+                                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-lg">
+                                            ⚡
+                                        </div>
+                                        <div>
+                                            <h3 className="text-base sm:text-lg font-black text-slate-900 leading-tight">
+                                                Emergency Session Unlock
+                                            </h3>
+                                            <p className="text-xs font-semibold text-slate-500">
+                                                Super Admin Authorization Override
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setUnlockModal({ isOpen: false, school: null, session: null, reason: '', isSubmitting: false })}
+                                        className="w-8 h-8 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center font-bold"
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
+
+                                <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-1.5">
+                                    <div className="flex justify-between">
+                                        <span className="text-slate-500 font-medium">Institution:</span>
+                                        <strong className="font-bold text-slate-900">{unlockModal.school.school_name} ({unlockModal.school.school_code})</strong>
+                                    </div>
+                                    <div className="flex justify-between">
+                                        <span className="text-slate-500 font-medium">Session to Unlock:</span>
+                                        <strong className="font-bold text-amber-700">Academic Session {unlockModal.session.session_name}</strong>
+                                    </div>
+                                    {unlockModal.session.locked_by && (
+                                        <div className="flex justify-between">
+                                            <span className="text-slate-500 font-medium">Originally Locked By:</span>
+                                            <span className="text-slate-700 font-medium">{unlockModal.session.locked_by}</span>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="p-3 bg-red-50 rounded-xl border border-red-200 text-red-900 text-xs leading-relaxed">
+                                    ⚠️ <b>Operational Impact:</b> Unlocking will immediately remove the read-only restriction for this school. The school administration will regain the ability to enroll students, adjust fee masters, enter board exam marks, and modify payment records for Session {unlockModal.session.session_name}.
+                                </div>
+
+                                <form onSubmit={handleEmergencyUnlock} className="space-y-3.5">
+                                    <div>
+                                        <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1">
+                                            Authorization Reason (Mandatory for Audit Trail)
+                                        </label>
+                                        <textarea
+                                            required
+                                            rows={3}
+                                            value={unlockModal.reason}
+                                            onChange={(e) => setUnlockModal({ ...unlockModal, reason: e.target.value })}
+                                            placeholder="e.g. Principal requested emergency unlock for late board exam marks entry and fee reconciliation."
+                                            className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 outline-none focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-100 leading-relaxed resize-none"
+                                        />
+                                    </div>
+
+                                    <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
+                                        <span>Authorized Agent: <b>Super Admin HQ</b></span>
+                                        <span>Action Logged: <b>Yes (admin_logs)</b></span>
+                                    </div>
+
+                                    <div className="flex gap-2.5 pt-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setUnlockModal({ isOpen: false, school: null, session: null, reason: '', isSubmitting: false })}
+                                            className="flex-1 py-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            disabled={unlockModal.isSubmitting || !unlockModal.reason.trim()}
+                                            className="flex-1 py-3 rounded-xl bg-gradient-to-r from-red-600 to-amber-600 hover:from-red-700 hover:to-amber-700 text-white text-xs font-black shadow-md transition-transform active:scale-95 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                                        >
+                                            {unlockModal.isSubmitting ? (
+                                                <>⏳ Unlocking Session...</>
+                                            ) : (
+                                                <>⚡ Confirm Emergency Unlock</>
+                                            )}
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
                 </div>
             )}
         </div>

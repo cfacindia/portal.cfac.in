@@ -17,7 +17,7 @@ export default function TeacherNotices() {
     const fetchNotices = async (schoolCode) => {
         try {
             // Note: We use audience=Teachers to ensure they only see general/teacher notices
-            const res = await fetch(`http://localhost:5000/api/notices/school/${schoolCode}?audience=Teachers`);
+            const res = await fetch(`https://cfac.in/api/notices/school/${schoolCode}?audience=Teachers`);
             if (res.ok) {
                 setNotices(await res.json());
             }

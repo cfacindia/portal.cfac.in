@@ -45,7 +45,7 @@ export default function SchoolDownloadHub() {
 
     const loadDashboardData = async (currentSchool) => {
         try {
-            const schoolRes = await fetch(`http://localhost:5000/api/schools/code/${currentSchool.code}`);
+            const schoolRes = await fetch(`https://cfac.in/api/schools/code/${currentSchool.code}`);
             if (schoolRes.ok) {
                 const liveSchool = await schoolRes.json();
                 if (liveSchool && liveSchool.courses_offered) {
@@ -60,7 +60,7 @@ export default function SchoolDownloadHub() {
                 }
             }
 
-            const res = await fetch(`http://localhost:5000/api/downloads?t=${new Date().getTime()}`, {
+            const res = await fetch(`https://cfac.in/api/downloads?t=${new Date().getTime()}`, {
                 headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
             });
             
@@ -132,7 +132,7 @@ export default function SchoolDownloadHub() {
         formData.append('lesson_file', selectedFile); 
 
         try {
-            const res = await fetch('http://localhost:5000/api/downloads', {
+            const res = await fetch('https://cfac.in/api/downloads', {
                 method: 'POST',
                 body: formData
             });
@@ -163,7 +163,7 @@ export default function SchoolDownloadHub() {
         setFiles(prevFiles => prevFiles.filter(file => file.id !== id));
 
         try {
-            const res = await fetch(`http://localhost:5000/api/downloads/${id}`, { method: 'DELETE' });
+            const res = await fetch(`https://cfac.in/api/downloads/${id}`, { method: 'DELETE' });
             
             if (res.ok) {
                 // Fetch fresh data in the background just to be safe
@@ -309,7 +309,7 @@ export default function SchoolDownloadHub() {
                     </div>
                 ) : (
                     displayFiles.map((file) => {
-                        const downloadUrl = `http://localhost:5000/api${file.file_path}`;
+                        const downloadUrl = `https://cfac.in/api${file.file_path}`;
                         
                         let tCourses = ['ALL'];
                         try { 
