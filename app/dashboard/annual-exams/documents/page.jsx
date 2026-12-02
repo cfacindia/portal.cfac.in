@@ -26,13 +26,14 @@ export default function DocumentVault() {
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [syncingSheet, setSyncingSheet] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('External'); // 'External' | 'Internal'
   const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'file' | 'link'
 
   // Modal & Drawer States
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [deleteModal, setDeleteModal] = useState({ open: false, doc: null });
+  const [deleteModal, setDeleteModal] = useState({ open: false, doc: null, reason: '', error: '' });
   const [saving, setSaving] = useState(false);
   const [uploadMode, setUploadMode] = useState('file');
   const [editId, setEditId] = useState(null);
@@ -46,7 +47,10 @@ export default function DocumentVault() {
   });
   const [selectedFile, setSelectedFile] = useState(null);
 
-  const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://cfac.in';
+  const API_BASE = (process.env.NEXT_PUBLIC_CFAC_API || process.env.NEXT_PUBLIC_API_URL || 'https://cfac.in')
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
+  const BACKUP_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1NtyuFp7i1yCoBxWs8V2Y_LWbPHZ-8rDKCEEIRsXaQaQ/edit';
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -60,7 +64,7 @@ export default function DocumentVault() {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        if (deleteModal.open) setDeleteModal({ open: false, doc: null });
+        if (deleteModal.open) setDeleteModal({ open: false, doc: null, reason: '', error: '' });
         else if (isModalOpen) setIsModalOpen(false);
       }
     };
@@ -68,15 +72,15 @@ export default function DocumentVault() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [deleteModal.open, isModalOpen]);
 
-  const fetchDocuments = async (isBackgroundSync = false) => {
+  const fetchDocuments = async (isBackgroundSync = false, silentToast = false) => {
     if (isBackgroundSync) setSyncing(true);
     else setLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE}/api/exam-ops/documents`);
+      const res = await fetch(`${API_BASE}/api/exam-ops/documents`, { cache: 'no-store' });
       if (res.ok) {
         setDocuments(await res.json());
-        if (isBackgroundSync) showToast('Document vault synced.');
+        if (isBackgroundSync && !silentToast) showToast('Document vault synced.');
       } else {
         setDocuments([]);
       }
@@ -86,6 +90,26 @@ export default function DocumentVault() {
     } finally {
       setLoading(false);
       setSyncing(false);
+    }
+  };
+
+  const handleSyncToSheet = async () => {
+    if (syncingSheet) return;
+    setSyncingSheet(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/exam-ops/documents/sync-sheet`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to sync with Google Sheet.');
+      }
+      showToast(data.message || `Synced ${data.total || 0} document(s) to Google Sheet.`);
+    } catch (err) {
+      showToast(`Sheet sync failed: ${err.message}`, 'error');
+    } finally {
+      setSyncingSheet(false);
     }
   };
 
@@ -181,10 +205,20 @@ export default function DocumentVault() {
       });
 
       if (res.ok) {
-        showToast(editId ? 'Resource updated successfully.' : 'Resource added to vault.');
+        const resData = await res.json().catch(() => ({}));
+        if (resData.google_synced === false) {
+          showToast(
+            `${editId ? 'Resource updated' : 'Resource added'}, but Sheet sync failed: ${resData.google_sync_error || 'Check server logs.'}`,
+            'error'
+          );
+        } else if (resData.google_synced === true) {
+          showToast(editId ? 'Resource updated & synced to Sheet.' : 'Resource added & synced to Sheet.');
+        } else {
+          showToast(editId ? 'Resource updated successfully.' : 'Resource added to vault.');
+        }
         setIsModalOpen(false);
         setActiveTab(formData.category);
-        fetchDocuments(true);
+        fetchDocuments(true, true);
       } else {
         showToast('Failed to save document record.', 'error');
       }
@@ -198,15 +232,45 @@ export default function DocumentVault() {
   const executeDelete = async () => {
     const doc = deleteModal.doc;
     if (!doc) return;
+    const trimmedReason = (deleteModal.reason || '').trim();
+    if (!trimmedReason) {
+      setDeleteModal((prev) => ({
+        ...prev,
+        error: 'A deletion reason is required before deleting this resource.'
+      }));
+      showToast('Please enter a deletion reason.', 'error');
+      return;
+    }
+
+    const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
+    const deletedBy = currentUser.name || currentUser.full_name || 'Admin';
+
     setSaving(true);
     try {
-      const res = await fetch(`${API_BASE}/api/exam-ops/documents/${doc.id}`, { method: 'DELETE' });
+      const res = await fetch(`${API_BASE}/api/exam-ops/documents/${doc.id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          delete_reason: trimmedReason,
+          deleted_by: deletedBy
+        })
+      });
+      const resData = await res.json().catch(() => ({}));
       if (res.ok) {
-        showToast(`"${doc.title}" deleted from vault.`);
-        setDeleteModal({ open: false, doc: null });
-        fetchDocuments(true);
+        if (resData.google_synced === false) {
+          showToast(
+            `"${doc.title}" deleted, but Sheet audit log failed: ${resData.google_sync_error || 'Check server logs.'}`,
+            'error'
+          );
+        } else {
+          showToast(`"${doc.title}" deleted & audit record saved to Sheet.`);
+        }
+        setDeleteModal({ open: false, doc: null, reason: '', error: '' });
+        fetchDocuments(true, true);
       } else {
-        showToast('Failed to delete resource.', 'error');
+        const msg = resData.error || 'Failed to delete resource.';
+        setDeleteModal((prev) => ({ ...prev, error: msg }));
+        showToast(msg, 'error');
       }
     } catch (err) {
       showToast('Network error while deleting resource.', 'error');
@@ -299,6 +363,28 @@ export default function DocumentVault() {
             <MdRefresh className={`text-sm ${syncing ? 'animate-spin text-blue-600' : ''}`} />
             <span>Sync</span>
           </button>
+
+          <button
+            type="button"
+            onClick={handleSyncToSheet}
+            disabled={syncingSheet}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 text-xs font-semibold transition-colors disabled:opacity-50"
+            title="Sync all vault documents & links to Document Vault Backup Google Sheet"
+          >
+            <MdRefresh className={`text-sm ${syncingSheet ? 'animate-spin' : ''}`} />
+            <span>{syncingSheet ? 'Syncing Sheet...' : 'Sync to Sheet'}</span>
+          </button>
+
+          <a
+            href={BACKUP_SHEET_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50/40 text-xs font-semibold transition-colors"
+            title="Open Document Vault Backup in Google Sheets"
+          >
+            <MdOpenInNew className="text-sm" />
+            <span>Open Sheet</span>
+          </a>
 
           <button
             type="button"
@@ -465,16 +551,13 @@ export default function DocumentVault() {
               const directDownloadUrl = isLink
                 ? doc.file_path
                 : `${API_BASE}/api/exam-ops/documents/${doc.id}/download`;
-              let targetUrl = doc.file_path || '#';
-              if (!isLink && doc.file_path) {
-                let cleanPath = doc.file_path;
-                if (cleanPath.startsWith('/uploads/')) {
-                  cleanPath = `/api${cleanPath}`;
-                } else if (!cleanPath.startsWith('/api/')) {
-                  cleanPath = `/api/${cleanPath.replace(/^\/+/, '')}`;
-                }
-                targetUrl = `${API_BASE}${cleanPath}`;
-              }
+              const isDirectExternalFile =
+                isLink &&
+                /\.(pdf|docx?|xlsx?|pptx?|csv|jpg|jpeg|png|gif|webp|bmp|svg)(\?.*)?$/i.test(doc.file_path || '');
+              const targetUrl =
+                (!isLink || isDirectExternalFile) && doc.id
+                  ? `${API_BASE}/api/exam-ops/documents/${doc.id}/preview`
+                  : doc.file_path || '#';
 
               return (
                 <div
@@ -591,7 +674,7 @@ export default function DocumentVault() {
 
                     <button
                       type="button"
-                      onClick={() => setDeleteModal({ open: true, doc })}
+                      onClick={() => setDeleteModal({ open: true, doc, reason: '', error: '' })}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
                       title="Delete Resource"
                     >
@@ -822,26 +905,57 @@ export default function DocumentVault() {
       {deleteModal.open && deleteModal.doc && (
         <div
           className="fixed inset-0 z-[260] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
-          onClick={() => setDeleteModal({ open: false, doc: null })}
+          onClick={() => !saving && setDeleteModal({ open: false, doc: null, reason: '', error: '' })}
         >
           <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-5">
-              <div className="w-10 h-10 rounded-xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center text-xl mb-3">
+            <div className="p-5 space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center text-xl">
                 <MdDeleteOutline />
               </div>
-              <h3 className="text-sm font-bold text-slate-900">Delete Resource?</h3>
-              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                Are you sure you want to permanently remove{' '}
-                <strong className="text-slate-800">{deleteModal.doc.title}</strong> from the vault?
-              </p>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Delete Resource?</h3>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Removing <strong className="text-slate-800">{deleteModal.doc.title}</strong> hides it from the vault while keeping a permanent deletion audit record in the backup Sheet.
+                </p>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                  Reason for Deletion <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  rows="3"
+                  required
+                  value={deleteModal.reason || ''}
+                  onChange={(e) =>
+                    setDeleteModal((prev) => ({
+                      ...prev,
+                      reason: e.target.value,
+                      error: e.target.value.trim() ? '' : prev.error
+                    }))
+                  }
+                  placeholder="Enter reason (e.g., Replaced with 2026 final file, Duplicate entry)..."
+                  className={`w-full px-3 py-2 bg-white border rounded-lg text-xs font-medium text-slate-800 outline-none resize-none transition-colors ${
+                    deleteModal.error
+                      ? 'border-red-400 focus:border-red-500 bg-red-50/30'
+                      : 'border-slate-200 focus:border-red-500'
+                  }`}
+                />
+                {deleteModal.error ? (
+                  <p className="text-[11px] font-semibold text-red-600 mt-1">{deleteModal.error}</p>
+                ) : (
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Deletion is blocked until a reason is entered. Your name and reason are logged in the backup Sheet.
+                  </p>
+                )}
+              </div>
             </div>
             <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setDeleteModal({ open: false, doc: null })}
+                onClick={() => setDeleteModal({ open: false, doc: null, reason: '', error: '' })}
                 disabled={saving}
                 className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition-colors"
               >

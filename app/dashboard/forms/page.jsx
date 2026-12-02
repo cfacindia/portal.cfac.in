@@ -11,6 +11,7 @@ export default function FormsManager() {
     const [isLoading, setIsLoading] = useState(false);
     
     const [viewingApp, setViewingApp] = useState(null);
+    const [approveSlug, setApproveSlug] = useState('');
     const [isProcessingAction, setIsProcessingAction] = useState(false);
     
     const [walkthroughs, setWalkthroughs] = useState([]);
@@ -61,11 +62,31 @@ export default function FormsManager() {
         finally { setIsProcessingAction(false); }
     };
 
+    useEffect(() => {
+        if (viewingApp && (viewingApp.type === 'Institution Registration' || viewingApp.type?.includes('Registration'))) {
+            const instName = viewingApp.raw_data?.institutionName || viewingApp.raw_data?.['Institution Name'] || viewingApp.applicant || '';
+            const suggested = String(instName)
+                .toLowerCase()
+                .trim()
+                .replace(/&/g, ' and ')
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '')
+                .slice(0, 60);
+            setApproveSlug(suggested);
+        } else {
+            setApproveSlug('');
+        }
+    }, [viewingApp]);
+
     const handleApprove = async (id) => {
-        if (!confirm("Approve this application? If it is a School Registration, this will automatically generate their portal credentials and email them.")) return;
+        if (!confirm("Approve this application? If it is a School Registration, this will automatically generate their portal credentials, live school website, and email them.")) return;
         setIsProcessingAction(true);
         try {
-            const res = await fetch(`https://cfac.in/api/applications/${id}/approve`, { method: 'PUT' });
+            const res = await fetch(`https://cfac.in/api/applications/${id}/approve`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ website_slug: approveSlug || undefined })
+            });
             const data = await res.json();
             if(data.success) {
                 alert(data.message || "Approved Successfully!");
@@ -188,11 +209,31 @@ export default function FormsManager() {
                             </div>
 
                             {viewingApp.status === 'Under Verification' && (
-                                <div className="bg-white p-6 border-t border-slate-200 flex justify-end gap-3">
-                                    <button onClick={() => handleReject(viewingApp.real_db_id)} disabled={isProcessingAction} className="px-6 py-3 rounded-xl font-bold text-sm text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors">Reject</button>
-                                    <button onClick={() => handleApprove(viewingApp.real_db_id)} disabled={isProcessingAction} className="px-8 py-3 rounded-xl font-black text-sm text-white bg-indigo-600 hover:bg-indigo-700 shadow-lg shadow-indigo-200 transition-all active:scale-95 flex items-center gap-2">
-                                        {isProcessingAction ? 'Processing...' : <><FaCheckCircle /> Approve & Generate Access</>}
-                                    </button>
+                                <div className="bg-white p-6 border-t border-slate-200 space-y-4">
+                                    {(viewingApp.type === 'Institution Registration' || viewingApp.type?.includes('Registration')) && (
+                                        <div className="bg-cyan-50 border border-cyan-200 rounded-2xl p-4">
+                                            <label className="block text-[10px] font-black uppercase tracking-widest text-cyan-800 mb-1.5">
+                                                Auto-Generated School Website Subdomain (Editable)
+                                            </label>
+                                            <div className="flex items-center bg-white border border-cyan-200 rounded-xl overflow-hidden">
+                                                <span className="px-3 py-2 text-xs font-bold text-slate-400 bg-slate-50 border-r border-slate-200">https://</span>
+                                                <input
+                                                    type="text"
+                                                    value={approveSlug}
+                                                    onChange={(e) => setApproveSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/--+/g, '-'))}
+                                                    placeholder="auto-generated-from-name"
+                                                    className="flex-1 px-3 py-2 text-sm font-mono font-bold text-slate-900 outline-none"
+                                                />
+                                                <span className="px-3 py-2 text-xs font-bold text-slate-500 bg-slate-50 border-l border-slate-200">.cfac.in</span>
+                                            </div>
+                                        </div>
+                                    )}
+                                    <div className="flex justify-end gap-3">
+                                        <button onClick={() => handleReject(viewingApp.real_db_id)} disabled={isProcessingAction} className="px-6 py-3 rounded-xl font-bold text-sm text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors">Reject</button>
+                                        <button onClick={() => handleApprove(viewingApp.real_db_id)} disabled={isProcessingAction} className="px-8 py-3 rounded-xl font-black text-sm text-white bg-indigo-600 hover:bg-indigo-700 shadow-lg shadow-indigo-200 transition-all active:scale-95 flex items-center gap-2">
+                                            {isProcessingAction ? 'Processing...' : <><FaCheckCircle /> Approve & Generate Access</>}
+                                        </button>
+                                    </div>
                                 </div>
                             )}
                         </motion.div>

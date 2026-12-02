@@ -458,7 +458,10 @@ export default function ExaminerRoster() {
     else setLoading(true);
 
     try {
-      const res = await fetch(`https://cfac.in/api/exam-ops/examiners?session=${session}`);
+      const apiBase = (process.env.NEXT_PUBLIC_CFAC_API || 'https://cfac.in/api').replace(/\/+$/, '');
+      const res = await fetch(`${apiBase}/exam-ops/examiners?session=${encodeURIComponent(session)}`, {
+        cache: 'no-store'
+      });
       if (res.ok) {
         setExaminers(await res.json());
         if (isBackgroundSync) showToast('Examiner roster synced.');
@@ -834,6 +837,7 @@ export default function ExaminerRoster() {
     const inactiveCount = examiners.length - activeCount;
     const totalDuties = examiners.reduce((acc, curr) => acc + (curr.duty_count || 0), 0);
     const totalPendingDues = examiners.reduce((acc, curr) => acc + parseFloat(curr.pending_dues || 0), 0);
+    const totalPaid = examiners.reduce((acc, curr) => acc + parseFloat(curr.paid_amount || 0), 0);
     const withDuesCount = examiners.filter((e) => parseFloat(e.pending_dues || 0) > 0 || e.unpaid_count > 0).length;
 
     return {
@@ -842,6 +846,7 @@ export default function ExaminerRoster() {
       inactiveCount,
       totalDuties,
       totalPendingDues,
+      totalPaid,
       withDuesCount
     };
   }, [examiners]);
@@ -956,6 +961,13 @@ export default function ExaminerRoster() {
             <span className="text-slate-500 font-medium">Honorarium Due:</span>
             <span className={`font-bold ${stats.totalPendingDues > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
               ₹{stats.totalPendingDues.toLocaleString('en-IN')}
+            </span>
+          </div>
+          <span className="h-3.5 w-px bg-slate-300" />
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-500 font-medium">Honorarium Paid:</span>
+            <span className="font-bold text-emerald-600">
+              ₹{stats.totalPaid.toLocaleString('en-IN')}
             </span>
           </div>
         </div>
@@ -1078,7 +1090,7 @@ export default function ExaminerRoster() {
               <div className="col-span-3">Examiner Profile</div>
               <div className="col-span-2">Contact Info</div>
               <div className="col-span-2">Allocations</div>
-              <div className="col-span-2">Honorarium Due</div>
+              <div className="col-span-2">Honorarium</div>
               <div className="col-span-3 text-right">Actions</div>
             </div>
 
@@ -1169,24 +1181,35 @@ export default function ExaminerRoster() {
                     </span>
                   </div>
 
-                  {/* COL 4: Honorarium Due */}
-                  <div className="lg:col-span-2 flex items-center">
+                  {/* COL 4: Honorarium (Due / Paid) */}
+                  <div className="lg:col-span-2 flex flex-wrap items-center gap-1.5">
                     {!examiner.duty_count || examiner.duty_count === 0 ? (
                       <span className="px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400 bg-slate-50 border border-slate-200">
                         No Duties
                       </span>
                     ) : examiner.unpaid_count > 0 ? (
-                      examiner.pending_dues > 0 ? (
-                        <span className="px-2.5 py-0.5 rounded-md text-xs font-bold text-red-700 bg-red-50 border border-red-200">
-                          ₹{parseFloat(examiner.pending_dues).toLocaleString('en-IN')} Due
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200">
-                          Pending Setup
-                        </span>
-                      )
+                      <>
+                        {examiner.pending_dues > 0 ? (
+                          <span className="px-2.5 py-0.5 rounded-md text-xs font-bold text-red-700 bg-red-50 border border-red-200 whitespace-nowrap">
+                            ₹{parseFloat(examiner.pending_dues).toLocaleString('en-IN')} Due
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 whitespace-nowrap">
+                            Pending Setup
+                          </span>
+                        )}
+                        {parseFloat(examiner.paid_amount || 0) > 0 && (
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 whitespace-nowrap">
+                            ₹{parseFloat(examiner.paid_amount).toLocaleString('en-IN')} Paid
+                          </span>
+                        )}
+                      </>
+                    ) : parseFloat(examiner.paid_amount || 0) > 0 ? (
+                      <span className="px-2.5 py-0.5 rounded-md text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 whitespace-nowrap">
+                        ₹{parseFloat(examiner.paid_amount).toLocaleString('en-IN')} Paid
+                      </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200">
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 whitespace-nowrap">
                         Cleared
                       </span>
                     )}

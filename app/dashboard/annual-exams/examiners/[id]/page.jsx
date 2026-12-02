@@ -31,12 +31,13 @@ import {
   MdUploadFile
 } from 'react-icons/md';
 
-const API_BASE_URL = 'https://cfac.in';
+const API_BASE = (process.env.NEXT_PUBLIC_CFAC_API || 'https://cfac.in/api').replace(/\/+$/, '');
+const API_BASE_URL = API_BASE.replace(/\/api$/i, '');
 
 const getPhotoUrl = (url) => {
   if (!url) return null;
   if (url.startsWith('http')) return url;
-  return `${API_BASE_URL}/api/${url.replace(/^\/+/, '')}`;
+  return `${API_BASE}/${url.replace(/^\/+/, '').replace(/^api\//, '')}`;
 };
 
 const cleanIndianMobile = (raw) => {
@@ -98,12 +99,15 @@ export default function ExaminerProfile() {
     setTimeout(() => setToast(null), 3500);
   };
 
-  const fetchProfileData = async (isBackgroundSync = false) => {
+  const fetchProfileData = async (isBackgroundSync = false, silentToast = false) => {
     if (isBackgroundSync) setSyncing(true);
     else setLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/exam-ops/examiners/${params.id}`);
+      const res = await fetch(
+        `${API_BASE}/exam-ops/examiners/${params.id}?session=${encodeURIComponent(session)}`,
+        { cache: 'no-store' }
+      );
       if (!res.ok) throw new Error("Profile not found");
 
       const data = await res.json();
@@ -112,11 +116,12 @@ export default function ExaminerProfile() {
 
       const initialInputs = {};
       (data.duties || []).forEach((duty) => {
-        initialInputs[duty.id] = duty.honorarium_amount || '';
+        const parsedAmount = parseFloat(duty.honorarium_amount);
+        initialInputs[duty.id] = Number.isFinite(parsedAmount) && parsedAmount > 0 ? String(parsedAmount) : '';
       });
       setHonorariumInputs(initialInputs);
 
-      if (isBackgroundSync) showToast("Profile data synced.");
+      if (isBackgroundSync && !silentToast) showToast("Profile data synced.");
     } catch (err) {
       console.error("Failed to fetch examiner:", err);
       if (!isBackgroundSync) setExaminer(null);
@@ -148,29 +153,58 @@ export default function ExaminerProfile() {
   };
 
   // --- SPLIT SAVE VS. PAY LOGIC ---
-  const handleUpdateLedger = async (dutyId, actionType) => {
-    setUpdatingDuty(dutyId);
-    const amount = parseFloat(honorariumInputs[dutyId]) || 0;
+  const handleUpdateLedger = async (dutyOrId, actionType) => {
+    const dutyId = typeof dutyOrId === 'object' && dutyOrId !== null ? dutyOrId.id : dutyOrId;
+    if (!dutyId) {
+      showToast('Invalid duty record.', 'error');
+      return;
+    }
+
+    const targetDuty =
+      typeof dutyOrId === 'object' && dutyOrId !== null
+        ? dutyOrId
+        : duties.find((d) => d.id === dutyId);
+    const allocationIds =
+      Array.isArray(targetDuty?.allocation_ids) && targetDuty.allocation_ids.length > 0
+        ? targetDuty.allocation_ids
+        : [dutyId];
+
+    const rawInput = honorariumInputs[dutyId];
+    let amount = 0;
+    if (rawInput !== undefined && rawInput !== null && String(rawInput).trim() !== '') {
+      const parsed = Number(rawInput);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        showToast('Please enter a valid non-negative honorarium amount.', 'error');
+        return;
+      }
+      amount = Math.round(parsed * 100) / 100;
+    }
+
     const targetStatus = actionType === 'Pay' ? 'Paid' : 'Pending';
+    setUpdatingDuty(dutyId);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/exam-ops/duties/${dutyId}/honorarium`, {
+      const res = await fetch(`${API_BASE}/exam-ops/duties/${dutyId}/honorarium`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           honorarium_amount: amount,
-          honorarium_status: targetStatus
+          honorarium_status: targetStatus,
+          allocation_ids: allocationIds
         })
       });
 
-      if (!res.ok) throw new Error("Failed to update ledger");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to update ledger");
 
       setPayConfirmModal({ open: false, duty: null, amount: 0 });
-      await fetchProfileData(true);
+      await fetchProfileData(true, true);
       showToast(
         actionType === 'Pay'
           ? `Honorarium of ₹${amount.toLocaleString('en-IN')} finalized.`
-          : 'Amount saved to pending ledger.'
+          : amount > 0
+          ? `Honorarium of ₹${amount.toLocaleString('en-IN')} saved to pending ledger.`
+          : 'Pending honorarium cleared to ₹0.'
       );
     } catch (err) {
       showToast(`Error: ${err.message}`, "error");
@@ -973,7 +1007,11 @@ export default function ExaminerProfile() {
                             year: 'numeric'
                           })
                         : 'Date TBD';
-                      const currentInputAmount = parseFloat(honorariumInputs[duty.id]) || 0;
+                      const parsedInputAmount = parseFloat(honorariumInputs[duty.id]);
+                      const currentInputAmount =
+                        Number.isFinite(parsedInputAmount) && parsedInputAmount >= 0
+                          ? Math.round(parsedInputAmount * 100) / 100
+                          : 0;
 
                       return (
                         <div
@@ -1084,6 +1122,7 @@ export default function ExaminerProfile() {
                                   <input
                                     type="number"
                                     min="0"
+                                    step="any"
                                     value={honorariumInputs[duty.id] !== undefined ? honorariumInputs[duty.id] : ''}
                                     onChange={(e) => handleHonorariumChange(duty.id, e.target.value)}
                                     placeholder="0"
@@ -1093,24 +1132,29 @@ export default function ExaminerProfile() {
 
                                 <button
                                   type="button"
-                                  onClick={() => handleUpdateLedger(duty, 'Save')}
+                                  onClick={() => handleUpdateLedger(duty.id, 'Save')}
                                   disabled={updatingDuty === duty.id}
                                   className="h-9 px-2.5 bg-white hover:bg-slate-100 text-slate-600 hover:text-blue-600 border border-slate-200 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 inline-flex items-center gap-1"
                                   title="Save pending honorarium amount"
                                 >
                                   <MdSave className="text-base" />
-                                  <span className="hidden sm:inline">Save</span>
+                                  <span className="hidden sm:inline">{updatingDuty === duty.id ? 'Saving...' : 'Save'}</span>
                                 </button>
 
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={() => {
+                                    const rawVal = honorariumInputs[duty.id];
+                                    if (rawVal !== undefined && rawVal !== '' && (!Number.isFinite(Number(rawVal)) || Number(rawVal) < 0)) {
+                                      showToast('Please enter a valid non-negative honorarium amount.', 'error');
+                                      return;
+                                    }
                                     setPayConfirmModal({
                                       open: true,
                                       duty,
                                       amount: currentInputAmount
-                                    })
-                                  }
+                                    });
+                                  }}
                                   disabled={updatingDuty === duty.id}
                                   className="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap"
                                 >
@@ -1262,7 +1306,7 @@ export default function ExaminerProfile() {
               </button>
               <button
                 type="button"
-                onClick={() => handleUpdateLedger(payConfirmModal.duty, 'Pay')}
+                onClick={() => handleUpdateLedger(payConfirmModal.duty.id, 'Pay')}
                 disabled={updatingDuty === payConfirmModal.duty.id}
                 className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
               >

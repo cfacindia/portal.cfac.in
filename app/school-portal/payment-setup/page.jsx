@@ -17,6 +17,7 @@ export default function PaymentSetupPage() {
     const [connectionIntent, setConnectionIntent] = useState(''); // 'new', 'existing', or 'custom'
     const [customProvider, setCustomProvider] = useState('');
     const [customNotes, setCustomNotes] = useState('');
+    const [copiedKycKey, setCopiedKycKey] = useState('');
 
     // ==========================================
     // RAZORPAY CONFIGURATION
@@ -140,6 +141,64 @@ export default function PaymentSetupPage() {
                          <p className="text-blue-700 text-sm font-medium">Your request to link <strong>{features.custom_gateway_request.provider}</strong> is currently being reviewed by CFAC Administration.</p>
                      </div>
                  </div>
+            )}
+
+            {/* WEBSITE & COMPLIANCE URLS FOR GATEWAY KYC */}
+            {school?.website_slug && (
+                <div className="bg-white rounded-3xl p-6 md:p-8 border border-cyan-200 shadow-sm space-y-4">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div>
+                            <p className="text-[11px] font-black uppercase tracking-widest text-cyan-600 mb-1">Gateway Brand Verification Ready</p>
+                            <h3 className="text-xl font-black text-slate-900">Your Official Website & Policy Links</h3>
+                            <p className="text-sm text-slate-600 mt-1">
+                                Submit these verified links during Razorpay or payment gateway onboarding to verify your school&apos;s digital presence under your brand name.
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2.5 shrink-0">
+                            <a
+                                href={`https://${school.website_slug}.cfac.in`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black transition-colors"
+                            >
+                                Visit Live Site &nearr;
+                            </a>
+                            <a
+                                href="/school-portal/website"
+                                className="px-4 py-2.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 text-xs font-black transition-colors"
+                            >
+                                Customize Website
+                            </a>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+                        {[
+                            { key: 'home', label: 'Website URL', url: `https://${school.website_slug}.cfac.in` },
+                            { key: 'terms', label: 'Terms & Conditions URL', url: `https://${school.website_slug}.cfac.in/terms` },
+                            { key: 'privacy', label: 'Privacy Policy URL', url: `https://${school.website_slug}.cfac.in/privacy` },
+                            { key: 'refunds', label: 'Cancellation & Refund URL', url: `https://${school.website_slug}.cfac.in/refunds` }
+                        ].map(item => (
+                            <div key={item.key} className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5">
+                                <div className="min-w-0">
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">{item.label}</p>
+                                    <p className="text-xs font-mono font-bold text-slate-800 truncate">{item.url}</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        navigator.clipboard?.writeText(item.url);
+                                        setCopiedKycKey(item.key);
+                                        setTimeout(() => setCopiedKycKey(''), 2000);
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 shrink-0"
+                                >
+                                    {copiedKycKey === item.key ? 'Copied!' : 'Copy'}
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
             )}
 
             {/* OPTIONS GRID */}

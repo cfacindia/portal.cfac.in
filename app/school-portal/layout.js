@@ -5,7 +5,7 @@ import ArchivedBanner from '../components/ArchivedBanner';
 import { 
     LineChart, Users, UserPlus, Briefcase, Image as ImageIcon, BookOpen, 
     Book, Pin, Download, Calendar, Wallet, CheckSquare, BarChart3, Settings, 
-    FileText, PieChart, BadgeInfo, Ticket, Award, Trophy, LogOut, School 
+    FileText, PieChart, BadgeInfo, Ticket, Award, Trophy, LogOut, School, Globe 
 } from 'lucide-react';
 
 export default function SchoolPortalLayout({ children }) {
@@ -158,7 +158,10 @@ export default function SchoolPortalLayout({ children }) {
 
     // Added bold strokeWidths and specific vibrant colors for dark backgrounds
     const menuSections = [
-        { title: "Core Hub", items: [{ name: 'Executive Dashboard', iconColor: 'text-sky-400', icon: <LineChart className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal', show: true }] },
+        { title: "Core Hub", items: [
+            { name: 'Executive Dashboard', iconColor: 'text-sky-400', icon: <LineChart className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal', show: true },
+            { name: 'My School Website', iconColor: 'text-cyan-400', icon: <Globe className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/website', show: isEnabled('school_website') }
+        ] },
         { title: "Students & Admissions", showSection: isEnabled('student_registry') || isEnabled('enroll_students'),
             items: [ 
                 { name: 'Student Registry', iconColor: 'text-indigo-400', icon: <Users className="w-5 h-5" strokeWidth={2.5} />, path: '/school-portal/registry', show: isEnabled('student_registry') }, 

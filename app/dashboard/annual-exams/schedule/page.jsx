@@ -20,15 +20,66 @@ import {
   MdApartment
 } from 'react-icons/md';
 
+const API_BASE = (process.env.NEXT_PUBLIC_CFAC_API || 'https://cfac.in/api').replace(/\/+$/, '');
+
+const toDateInputValue = (dateVal) => {
+  if (!dateVal) return '';
+  const str = String(dateVal).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const d = new Date(dateVal);
+  return isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
+};
+
 const formatDateSafe = (dateVal) => {
   if (!dateVal) return 'Date TBD';
-  const d = new Date(dateVal);
+  const ymd = toDateInputValue(dateVal);
+  const d = ymd ? new Date(`${ymd}T00:00:00`) : new Date(dateVal);
   return isNaN(d.getTime()) ? 'Date TBD' : d.toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric'
   });
 };
+
+const parseRescheduleHistory = (raw) => {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
+const hasScheduledDate = (item) => Boolean(item?.schedule_id && toDateInputValue(item?.exam_date));
+
+function RescheduleHistoryContent({ history, notes }) {
+  return (
+    <div className="space-y-2">
+      {history.map((entry, i) => (
+        <div key={i} className="border-l-2 border-blue-300 pl-3 py-0.5 text-xs">
+          <p className="font-semibold text-slate-800">
+            {formatDateSafe(entry.previous_date)} &rarr; {formatDateSafe(entry.new_date)}
+          </p>
+          {entry.reason && <p className="text-slate-600 mt-0.5">{entry.reason}</p>}
+          <p className="text-[10px] text-slate-400 mt-0.5">
+            {entry.changed_by || 'Admin'}
+            {entry.changed_on ? ` • ${formatDateSafe(entry.changed_on)}` : ''}
+          </p>
+        </div>
+      ))}
+      {notes && (
+        <div className="text-xs text-slate-600 whitespace-pre-line leading-relaxed border-l-2 border-slate-200 pl-3">
+          {notes}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function CenterSchedules() {
   const [schedules, setSchedules] = useState([]);
@@ -85,7 +136,9 @@ export default function CenterSchedules() {
     else setLoading(true);
 
     try {
-      const res = await fetch(`https://cfac.in/api/exam-ops/schedules?session=${session}`);
+      const res = await fetch(`${API_BASE}/exam-ops/schedules?session=${encodeURIComponent(session)}`, {
+        cache: 'no-store'
+      });
       if (res.ok) {
         setSchedules(await res.json());
         if (isBackgroundSync) showToast('Schedules synced successfully.');
@@ -104,7 +157,7 @@ export default function CenterSchedules() {
   const openScheduleModal = (school) => {
     setActiveSchool(school);
     setFormData({
-      exam_date: (school.exam_date && !isNaN(new Date(school.exam_date).getTime())) ? school.exam_date.split('T')[0] : '',
+      exam_date: toDateInputValue(school.exam_date),
       date_type: school.date_type || 'estimated',
       start_time: school.start_time || '10:00',
       end_time: school.end_time || '13:00',
@@ -121,14 +174,14 @@ export default function CenterSchedules() {
     }
     setSaving(true);
     const currentUser = JSON.parse(localStorage.getItem('cfac_user') || '{}');
-    const apiBase = (process.env.NEXT_PUBLIC_CFAC_API || 'https://cfac.in/api').replace(/\/+$/, '');
 
     try {
-      const res = await fetch(`${apiBase}/exam-ops/schedules`, {
+      const res = await fetch(`${API_BASE}/exam-ops/schedules`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(15000),
         body: JSON.stringify({
+          is_center: Boolean(activeSchool.is_center),
           center_id: activeSchool.center_id || null,
           school_code: activeSchool.code,
           exam_session: session,
@@ -137,19 +190,19 @@ export default function CenterSchedules() {
           start_time: formData.start_time,
           end_time: formData.end_time,
           reschedule_reason: formData.reschedule_reason,
-          previous_date: activeSchool.exam_date ? String(activeSchool.exam_date).split('T')[0] : null,
+          previous_date: toDateInputValue(activeSchool.exam_date) || null,
           admin_name: currentUser.name || currentUser.full_name || 'Admin'
         })
       });
 
       if (res.ok) {
         showToast(
-          activeSchool.schedule_id
+          hasScheduledDate(activeSchool)
             ? `Schedule updated for ${activeSchool.name}.`
             : `Exam date scheduled for ${activeSchool.name}.`
         );
         setIsModalOpen(false);
-        fetchSchedules(true);
+        await fetchSchedules(true);
       } else {
         const errData = await res.json().catch(() => ({}));
         showToast(errData.error || 'Failed to save schedule.', 'error');
@@ -166,14 +219,14 @@ export default function CenterSchedules() {
     if (!activeSchool?.schedule_id) return;
     setSaving(true);
     try {
-      const res = await fetch(`https://cfac.in/api/exam-ops/schedules/${activeSchool.schedule_id}`, {
+      const res = await fetch(`${API_BASE}/exam-ops/schedules/${activeSchool.schedule_id}`, {
         method: 'DELETE'
       });
       if (res.ok) {
         showToast(`Schedule removed for ${activeSchool.name}.`);
         setConfirmRemoveOpen(false);
         setIsModalOpen(false);
-        fetchSchedules(true);
+        await fetchSchedules(true);
       } else {
         showToast('Failed to remove schedule.', 'error');
       }
@@ -206,10 +259,11 @@ export default function CenterSchedules() {
       if (filterType === 'centers' && !s.is_center) return false;
       if (filterType === 'schools' && s.is_center) return false;
 
-      if (statusFilter === 'scheduled' && !s.schedule_id) return false;
-      if (statusFilter === 'unscheduled' && s.schedule_id) return false;
-      if (statusFilter === 'final' && (!s.schedule_id || s.date_type?.toLowerCase() !== 'final')) return false;
-      if (statusFilter === 'estimated' && (!s.schedule_id || s.date_type?.toLowerCase() !== 'estimated')) return false;
+      const isScheduled = hasScheduledDate(s);
+      if (statusFilter === 'scheduled' && !isScheduled) return false;
+      if (statusFilter === 'unscheduled' && isScheduled) return false;
+      if (statusFilter === 'final' && (!isScheduled || s.date_type?.toLowerCase() !== 'final')) return false;
+      if (statusFilter === 'estimated' && (!isScheduled || s.date_type?.toLowerCase() !== 'estimated')) return false;
 
       return true;
     });
@@ -217,7 +271,7 @@ export default function CenterSchedules() {
 
   // Metrics
   const stats = useMemo(() => {
-    const scheduled = schedules.filter((s) => s.schedule_id);
+    const scheduled = schedules.filter((s) => hasScheduledDate(s));
     const finalDates = scheduled.filter((s) => s.date_type?.toLowerCase() === 'final').length;
     const estimatedDates = scheduled.length - finalDates;
     const centersCount = schedules.filter((s) => s.is_center).length;
@@ -435,7 +489,10 @@ export default function CenterSchedules() {
             {filteredSchedules.map((school, idx) => {
               const rowKey = `${school.is_center ? 'c' : 's'}_${school.center_id || school.code}_${idx}`;
               const assignedSchools = school.assigned_schools || [];
-              const hasExpandableDetails = assignedSchools.length > 0 || (school.schedule_id && !!school.notes);
+              const rescheduleHistory = parseRescheduleHistory(school.reschedule_history);
+              const isScheduled = hasScheduledDate(school);
+              const hasHistory = rescheduleHistory.length > 0 || Boolean(school.notes);
+              const hasExpandableDetails = assignedSchools.length > 0 || (Boolean(school.schedule_id) && hasHistory);
               const isExpanded = expandedRowKey === rowKey;
 
               return (
@@ -527,7 +584,7 @@ export default function CenterSchedules() {
 
                     {/* COL 3: Scheduled Date & Status */}
                     <div className="lg:col-span-2 flex items-center gap-2">
-                      {school.schedule_id ? (
+                      {isScheduled ? (
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-xs font-bold text-slate-800 whitespace-nowrap flex items-center gap-1">
                             <MdEventNote className="text-blue-500 text-sm shrink-0" />
@@ -552,10 +609,10 @@ export default function CenterSchedules() {
 
                     {/* COL 4: Timing */}
                     <div className="lg:col-span-2">
-                      {school.schedule_id ? (
+                      {isScheduled ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-slate-600">
                           <MdOutlineAccessTime className="text-slate-400 text-sm shrink-0" />
-                          {school.start_time} – {school.end_time}
+                          {school.start_time || '10:00'} – {school.end_time || '13:00'}
                         </span>
                       ) : (
                         <span className="text-xs text-slate-400">—</span>
@@ -567,7 +624,7 @@ export default function CenterSchedules() {
                       className="lg:col-span-2 flex items-center justify-end gap-2"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {school.schedule_id && school.notes && (
+                      {hasHistory && (
                         <button
                           type="button"
                           onClick={() => openScheduleModal(school)}
@@ -581,13 +638,13 @@ export default function CenterSchedules() {
                         type="button"
                         onClick={() => openScheduleModal(school)}
                         className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                          school.schedule_id
+                          isScheduled
                             ? 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 hover:border-slate-300'
                             : 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
                         }`}
                       >
                         <MdEditCalendar className="text-sm" />
-                        <span>{school.schedule_id ? 'Reschedule' : 'Schedule'}</span>
+                        <span>{isScheduled ? 'Reschedule' : 'Schedule'}</span>
                       </button>
                     </div>
                   </div>
@@ -599,7 +656,7 @@ export default function CenterSchedules() {
                         {assignedSchools.length > 0 && (
                           <div
                             className={`${
-                              school.schedule_id && school.notes ? 'lg:col-span-7' : 'lg:col-span-12'
+                              hasHistory ? 'lg:col-span-7' : 'lg:col-span-12'
                             } bg-white rounded-xl border border-slate-200 p-4`}
                           >
                             <div className="flex items-center justify-between mb-2.5">
@@ -631,7 +688,7 @@ export default function CenterSchedules() {
                           </div>
                         )}
 
-                        {school.schedule_id && school.notes && (
+                        {hasHistory && (
                           <div
                             className={`${
                               assignedSchools.length > 0 ? 'lg:col-span-5' : 'lg:col-span-12'
@@ -640,8 +697,8 @@ export default function CenterSchedules() {
                             <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
                               <MdHistory className="text-sm" /> Rescheduling History
                             </h4>
-                            <div className="max-h-[120px] overflow-y-auto text-xs text-slate-600 whitespace-pre-line leading-relaxed border-l-2 border-slate-200 pl-3">
-                              {school.notes}
+                            <div className="max-h-[120px] overflow-y-auto">
+                              <RescheduleHistoryContent history={rescheduleHistory} notes={school.notes} />
                             </div>
                           </div>
                         )}
@@ -658,7 +715,14 @@ export default function CenterSchedules() {
       {/* ========================================================================= */}
       {/* SLIDE-OVER SCHEDULE / RESCHEDULE DRAWER */}
       {/* ========================================================================= */}
-      {isModalOpen && activeSchool && (
+      {isModalOpen && activeSchool && (() => {
+        const activeHasDate = hasScheduledDate(activeSchool);
+        const activeOldDateStr = toDateInputValue(activeSchool.exam_date);
+        const isDateChanged = Boolean(activeHasDate && formData.exam_date && activeOldDateStr && formData.exam_date !== activeOldDateStr);
+        const activeHistory = parseRescheduleHistory(activeSchool.reschedule_history);
+        const hasDrawerHistory = activeHistory.length > 0 || Boolean(activeSchool.notes);
+
+        return (
         <div className="fixed inset-0 z-[200] flex justify-end">
           <div
             className="absolute inset-0 bg-slate-900/50 backdrop-blur-[2px]"
@@ -670,7 +734,7 @@ export default function CenterSchedules() {
             <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  {activeSchool.schedule_id ? 'Reschedule Exam Date' : 'Schedule Exam Date'}
+                  {activeHasDate ? 'Reschedule Exam Date' : 'Schedule Exam Date'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">Session {session}</p>
               </div>
@@ -705,7 +769,7 @@ export default function CenterSchedules() {
               </div>
 
               {/* Current Schedule Summary */}
-              {activeSchool.schedule_id && (
+              {activeHasDate && (
                 <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-3">
                   <div>
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Current Schedule</p>
@@ -727,20 +791,20 @@ export default function CenterSchedules() {
                   <div className="text-right">
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Timing</p>
                     <p className="text-xs font-mono font-bold text-slate-700 mt-1">
-                      {activeSchool.start_time} – {activeSchool.end_time}
+                      {activeSchool.start_time || '10:00'} – {activeSchool.end_time || '13:00'}
                     </p>
                   </div>
                 </div>
               )}
 
               {/* Rescheduling History */}
-              {activeSchool.schedule_id && activeSchool.notes && (
+              {hasDrawerHistory && (
                 <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
                   <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                     <MdHistory className="text-sm" /> Rescheduling History
                   </h4>
-                  <div className="max-h-36 overflow-y-auto text-xs text-slate-600 whitespace-pre-line leading-relaxed border-l-2 border-slate-300 pl-3">
-                    {activeSchool.notes}
+                  <div className="max-h-36 overflow-y-auto">
+                    <RescheduleHistoryContent history={activeHistory} notes={activeSchool.notes} />
                   </div>
                 </div>
               )}
@@ -800,7 +864,7 @@ export default function CenterSchedules() {
                 {/* Exam Date */}
                 <div>
                   <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                    {activeSchool.schedule_id ? 'New Exam Date' : 'Exam Date'}{' '}
+                    {activeHasDate ? 'New Exam Date' : 'Exam Date'}{' '}
                     <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
@@ -840,14 +904,14 @@ export default function CenterSchedules() {
                 </div>
 
                 {/* Reason for Reschedule */}
-                {activeSchool.schedule_id && (
+                {activeHasDate && (
                   <div>
                     <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                      Reason for Reschedule <span className="text-red-500">*</span>
+                      Reason for Reschedule {isDateChanged && <span className="text-red-500">*</span>}
                     </label>
                     <textarea
                       rows="2"
-                      required
+                      required={isDateChanged}
                       value={formData.reschedule_reason}
                       onChange={(e) => setFormData({ ...formData, reschedule_reason: e.target.value })}
                       placeholder="e.g., Requested by principal, local holiday..."
@@ -897,7 +961,8 @@ export default function CenterSchedules() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* REMOVE SCHEDULE CONFIRMATION MODAL */}
