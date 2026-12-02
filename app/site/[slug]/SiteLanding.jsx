@@ -43,7 +43,7 @@ const TEMPLATE_PRESETS = {
 };
 
 export default function SiteLanding({ data, basePath }) {
-    const { school, website, hall_of_fame = [], fee_highlights = [] } = data;
+    const { school, website, syllabus_catalog = {}, hall_of_fame = [], fee_highlights = [] } = data;
     const preset = TEMPLATE_PRESETS[website.template_style] || TEMPLATE_PRESETS.classic;
     const primaryColor = website.primary_color || '#1e3a8a';
     const toggles = website.section_toggles || {};
@@ -74,7 +74,7 @@ export default function SiteLanding({ data, basePath }) {
 
     const customCourseDetails = website.course_details || {};
     const courseCards = (school.courses || []).map((courseStr) => {
-        const pres = getCoursePresentation(courseStr, customCourseDetails);
+        const pres = getCoursePresentation(courseStr, customCourseDetails, syllabus_catalog);
         return {
             ...pres,
             image_url: resolveMediaUrl(pres.image_url)
@@ -213,10 +213,12 @@ export default function SiteLanding({ data, basePath }) {
                         </div>
                         <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-4 sm:p-5">
                             <p className="text-[11px] font-bold uppercase tracking-widest text-slate-300">
-                                {school.active_students > 0 ? 'Active Learners' : 'Campus Region'}
+                                {school.active_students > 0 ? 'Active Learners' : (school.teacher_count > 0 ? 'Faculty Mentors' : 'Campus Region')}
                             </p>
                             <p className="font-site-display text-xl sm:text-2xl font-bold text-white mt-1 truncate">
-                                {school.active_students > 0 ? `${school.active_students}+ Students` : (locationShort || 'India')}
+                                {school.active_students > 0
+                                    ? `${school.active_students}+ Students`
+                                    : (school.teacher_count > 0 ? `${school.teacher_count} Mentors` : (locationShort || 'India'))}
                             </p>
                         </div>
                         <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-4 sm:p-5">

@@ -207,9 +207,19 @@ export function CoursesShowcase({ courses, streams, applyHref, primaryColor, sho
                             <h3 className="font-site-display text-xl font-bold text-slate-900 leading-snug mb-2">
                                 {course.title}
                             </h3>
-                            <p className="text-sm text-slate-600 leading-relaxed flex-1 mb-5">
+                            <p className="text-sm text-slate-600 leading-relaxed flex-1 mb-4">
                                 {course.description}
                             </p>
+
+                            {Array.isArray(course.topics) && course.topics.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 mb-4">
+                                    {course.topics.map((topic, tIdx) => (
+                                        <span key={tIdx} className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">
+                                            {topic}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
 
                             <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
                                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500">

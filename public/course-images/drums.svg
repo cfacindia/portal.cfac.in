@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="50%" stop-color="#1e1b4b"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <radialGradient id="spot" cx="50%" cy="25%" r="60%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect width="800" height="500" fill="url(#spot)"/>
+  <ellipse cx="400" cy="420" rx="270" ry="30" fill="#020617" opacity="0.7"/>
+  <!-- Cymbals -->
+  <line x1="215" y1="185" x2="215" y2="395" stroke="#94a3b8" stroke-width="5"/>
+  <ellipse cx="215" cy="185" rx="82" ry="15" fill="#fbbf24" stroke="#fef3c7" stroke-width="2"/>
+  <line x1="585" y1="175" x2="585" y2="395" stroke="#94a3b8" stroke-width="5"/>
+  <ellipse cx="585" cy="175" rx="90" ry="16" fill="#f59e0b" stroke="#fef3c7" stroke-width="2"/>
+  <!-- Bass drum -->
+  <circle cx="400" cy="315" r="98" fill="#dc2626" stroke="#e2e8f0" stroke-width="7"/>
+  <circle cx="400" cy="315" r="82" fill="#f8fafc" stroke="#cbd5e1" stroke-width="3"/>
+  <circle cx="400" cy="315" r="32" fill="#0f172a"/>
+  <!-- Toms & Snare -->
+  <rect x="275" y="215" width="90" height="56" rx="8" fill="#b91c1c" stroke="#e2e8f0" stroke-width="3"/>
+  <rect x="435" y="215" width="90" height="56" rx="8" fill="#b91c1c" stroke="#e2e8f0" stroke-width="3"/>
+  <rect x="215" y="280" width="80" height="44" rx="6" fill="#cbd5e1" stroke="#475569" stroke-width="3"/>
+  <!-- Drumsticks -->
+  <line x1="280" y1="130" x2="365" y2="230" stroke="#fde68a" stroke-width="6" stroke-linecap="round"/>
+  <line x1="520" y1="130" x2="435" y2="230" stroke="#fde68a" stroke-width="6" stroke-linecap="round"/>
+</svg>

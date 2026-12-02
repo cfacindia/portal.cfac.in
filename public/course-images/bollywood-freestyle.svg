@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#831843"/>
+      <stop offset="50%" stop-color="#db2777"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <circle cx="200" cy="120" r="140" fill="#fde047" opacity="0.18"/>
+  <circle cx="620" cy="360" r="160" fill="#38bdf8" opacity="0.16"/>
+  <!-- Festive stage spotlights -->
+  <polygon points="180,0 320,440 460,440" fill="#ffffff" opacity="0.12"/>
+  <polygon points="620,0 340,440 480,440" fill="#fef08a" opacity="0.14"/>
+  <!-- Vibrant dance silhouette -->
+  <circle cx="400" cy="138" r="24" fill="#ffffff"/>
+  <path d="M395 168 L315 135 L302 158 L378 198 L355 305 L310 398 L345 410 L398 310 L450 408 L482 396 L432 290 L442 195 L515 152 L500 130 L415 168 Z" fill="#fef3c7"/>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="50%" stop-color="#0e7490"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <!-- Flowing movement ribbons -->
+  <path d="M-40 380 C160 220 320 440 520 220 C640 90 740 160 840 90" fill="none" stroke="#67e8f9" stroke-width="18" stroke-linecap="round" opacity="0.35"/>
+  <path d="M-40 420 C190 270 350 470 560 260 C680 140 760 200 840 140" fill="none" stroke="#f0abfc" stroke-width="10" stroke-linecap="round" opacity="0.3"/>
+  <!-- Expressive dancer silhouette -->
+  <circle cx="410" cy="145" r="24" fill="#f8fafc"/>
+  <path d="M405 174 C365 215 350 260 330 335 L360 345 L398 255 L455 320 L495 360 L515 340 L435 235 L485 180 L470 162 Z" fill="#ffffff" opacity="0.95"/>
+  <ellipse cx="400" cy="405" rx="220" ry="26" fill="#020617" opacity="0.45"/>
+</svg>

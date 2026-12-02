@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="60%" stop-color="#312e81"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <!-- Lighting rig beams -->
+  <polygon points="220,70 110,430 330,430" fill="#38bdf8" opacity="0.14"/>
+  <polygon points="400,70 280,430 520,430" fill="#fbbf24" opacity="0.18"/>
+  <polygon points="580,70 470,430 690,430" fill="#f472b6" opacity="0.14"/>
+  <rect x="140" y="56" width="520" height="12" rx="6" fill="#475569"/>
+  <circle cx="220" cy="74" r="14" fill="#94a3b8"/><circle cx="400" cy="74" r="14" fill="#94a3b8"/><circle cx="580" cy="74" r="14" fill="#94a3b8"/>
+  <!-- Script & Storyboard desk -->
+  <rect x="195" y="255" width="230" height="155" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="3" transform="rotate(-4 310 332)"/>
+  <line x1="225" y1="290" x2="385" y2="278" stroke="#64748b" stroke-width="5" stroke-linecap="round"/>
+  <line x1="228" y1="320" x2="365" y2="310" stroke="#94a3b8" stroke-width="4" stroke-linecap="round"/>
+  <line x1="230" y1="348" x2="390" y2="336" stroke="#94a3b8" stroke-width="4" stroke-linecap="round"/>
+  <!-- Clapper / stage frame -->
+  <rect x="435" y="220" width="185" height="150" rx="14" fill="#1e293b" stroke="#fbbf24" stroke-width="3"/>
+  <rect x="455" y="245" width="145" height="90" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+  <circle cx="527" cy="290" r="24" fill="#fbbf24" opacity="0.85"/>
+</svg>

@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useEffect } from 'react';
+import { resolveCourseConceptImage } from '../../site/[slug]/courseHelpers';
 
 const API_BASE = 'https://cfac.in/api';
 
@@ -591,25 +592,26 @@ export default function SchoolWebsiteEditor() {
                             {coursesList.map((courseKey, idx) => {
                                 const detail = form.course_details?.[courseKey] || {};
                                 const uploadId = `course-${idx}`;
+                                const effectivePreview = detail.image_url ? resolvePreviewUrl(detail.image_url) : resolveCourseConceptImage(courseKey);
                                 return (
                                     <div key={courseKey} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                                         <div className="flex items-start justify-between gap-3">
                                             <div>
-                                                <p className="text-[10px] font-black uppercase tracking-widest text-blue-600">Synced Course</p>
+                                                <p className="text-[10px] font-black uppercase tracking-widest text-blue-600">
+                                                    {detail.image_url ? 'Custom Course Photo' : 'Shared CFAC Course Art'}
+                                                </p>
                                                 <h4 className="font-black text-slate-900 text-sm">{courseKey}</h4>
                                             </div>
-                                            {detail.image_url && (
-                                                <img
-                                                    src={resolvePreviewUrl(detail.image_url)}
-                                                    alt={courseKey}
-                                                    className="w-16 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
-                                                />
-                                            )}
+                                            <img
+                                                src={effectivePreview}
+                                                alt={courseKey}
+                                                className="w-20 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                                            />
                                         </div>
 
                                         <div className="flex flex-wrap items-center gap-2">
                                             <label className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-800 cursor-pointer">
-                                                {uploadingKey === uploadId ? 'Uploading...' : (detail.image_url ? 'Change Picture' : 'Upload Course Picture')}
+                                                {uploadingKey === uploadId ? 'Uploading...' : (detail.image_url ? 'Change Custom Picture' : 'Override with Custom Picture')}
                                                 <input
                                                     type="file"
                                                     accept="image/*"
@@ -624,7 +626,7 @@ export default function SchoolWebsiteEditor() {
                                                     onClick={() => updateCourseDetail(courseKey, 'image_url', '')}
                                                     className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 text-xs font-bold"
                                                 >
-                                                    Remove Picture
+                                                    Reset to Shared Art
                                                 </button>
                                             )}
                                         </div>
@@ -641,7 +643,7 @@ export default function SchoolWebsiteEditor() {
                                                 type="text"
                                                 value={detail.duration || ''}
                                                 onChange={(e) => updateCourseDetail(courseKey, 'duration', e.target.value)}
-                                                placeholder="Duration / Age (e.g. 1 Year)"
+                                                placeholder="Duration (defaults from syllabus)"
                                                 className="w-full p-2.5 text-xs"
                                             />
                                         </div>
@@ -650,7 +652,7 @@ export default function SchoolWebsiteEditor() {
                                             rows={2}
                                             value={detail.description || ''}
                                             onChange={(e) => updateCourseDetail(courseKey, 'description', e.target.value)}
-                                            placeholder="Write a short description of what students learn in this course..."
+                                            placeholder="Leave blank to pull official syllabus description automatically..."
                                             className="w-full p-2.5 text-xs"
                                         />
                                     </div>

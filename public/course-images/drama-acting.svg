@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3b0764"/>
+      <stop offset="65%" stop-color="#581c87"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#fde68a" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#fde68a" stop-opacity="0.03"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <!-- Stage curtains -->
+  <path d="M0 0 L155 0 C130 160 120 340 165 500 L0 500 Z" fill="#881337"/>
+  <path d="M800 0 L645 0 C670 160 680 340 635 500 L800 500 Z" fill="#881337"/>
+  <!-- Stage floor -->
+  <ellipse cx="400" cy="435" rx="340" ry="52" fill="#0f172a" opacity="0.75"/>
+  <!-- Spotlight beam -->
+  <polygon points="400,20 215,435 585,435" fill="url(#beam)"/>
+  <!-- Comedy / Tragedy expressive stage masks -->
+  <g transform="translate(325,215)">
+    <path d="M-55,-50 C-55,35 -10,65 0,68 C10,65 55,35 55,-50 Z" fill="#fef3c7" stroke="#f59e0b" stroke-width="3"/>
+    <circle cx="-20" cy="-12" r="7" fill="#3b0764"/><circle cx="20" cy="-12" r="7" fill="#3b0764"/>
+    <path d="M-22 14 Q0 34 22 14" fill="none" stroke="#3b0764" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(475,245)">
+    <path d="M-55,-50 C-55,35 -10,65 0,68 C10,65 55,35 55,-50 Z" fill="#fde68a" stroke="#b45309" stroke-width="3"/>
+    <circle cx="-20" cy="-12" r="7" fill="#581c87"/><circle cx="20" cy="-12" r="7" fill="#581c87"/>
+    <path d="M-20 28 Q0 10 20 28" fill="none" stroke="#581c87" stroke-width="5" stroke-linecap="round"/>
+  </g>
+</svg>
