@@ -7,7 +7,7 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en">
       <head>
         <script src="https://cdn.tailwindcss.com"></script>
         {/* PRELOADS: Forces the browser to download the logos instantly, stopping lag */}
@@ -15,7 +15,7 @@ export default function RootLayout({ children }) {
         <link rel="preload" href="/logo 2.png" as="image" />
       </head>
       {/* Set base background to dark blue */}
-      <body className="antialiased text-slate-900 bg-[#0f172a]" suppressHydrationWarning>
+      <body className="antialiased text-slate-900 bg-[#0f172a]">
         
         {/* Wrap children with the Translation Provider */}
         <I18nProvider>
