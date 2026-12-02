@@ -31,14 +31,11 @@ const resources = {
   kn: { translation: knTranslation }
 };
 
-// 3. THE FIX: Safely check if the user previously saved a language
-const savedLanguage = typeof window !== 'undefined' ? localStorage.getItem('cfac_language') : 'en';
-
 i18n
   .use(initReactI18next) 
   .init({
     resources,
-    lng: savedLanguage || "en", // Starts with saved language, falls back to English
+    lng: "en",
     fallbackLng: "en", 
     interpolation: {
       escapeValue: false 

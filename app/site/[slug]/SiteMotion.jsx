@@ -1,21 +1,97 @@
 "use client";
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
-    Menu, X, Phone, MessageCircle, ArrowUpRight, Sparkles,
-    Palette, Music, Award, ZoomIn, Clock, CheckCircle2
+    Menu, X, Phone, MessageCircle, ArrowUpRight,
+    Palette, Music, Award, ZoomIn, Clock, ChevronLeft, ChevronRight, Sparkles
 } from 'lucide-react';
 
-export function MobileNavController({ schoolName, homeHref, navLinks, applyHref, primaryColor, phone }) {
+const EASE_CURVE = [0.16, 1, 0.3, 1];
+
+export function ScrollReveal({ children, className = '', delay = 0, y = 16 }) {
+    const prefersReduced = useReducedMotion();
+    if (prefersReduced) {
+        return <div className={className}>{children}</div>;
+    }
+    return (
+        <motion.div
+            initial={{ opacity: 0, y }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.15 }}
+            transition={{ duration: 0.55, delay, ease: EASE_CURVE }}
+            className={className}
+        >
+            {children}
+        </motion.div>
+    );
+}
+
+export function ResilientImage({ src, fallbackSrc, alt, className = '', fallbackTitle = '' }) {
+    const propKey = `${src || ''}|${fallbackSrc || ''}`;
+    const [errState, setErrState] = useState({ key: propKey, stage: 0 });
+    const stage = errState.key === propKey ? errState.stage : 0;
+
+    const candidates = [src, fallbackSrc].filter(Boolean);
+    const currentSrc = candidates[stage] || '';
+
+    if (!currentSrc) {
+        return (
+            <div className="w-full h-full bg-stone-900 text-stone-200 flex flex-col items-center justify-center p-6 text-center">
+                <Palette className="w-7 h-7 text-stone-400 mb-2" />
+                <span className="font-site-display text-sm font-medium text-stone-300 line-clamp-2 max-w-[200px]">
+                    {fallbackTitle || alt || 'CFAC Associated Institution'}
+                </span>
+            </div>
+        );
+    }
+
+    return (
+        <img
+            src={currentSrc}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            onError={() => {
+                setErrState({ key: propKey, stage: stage + 1 });
+            }}
+            className={className}
+        />
+    );
+}
+
+export function MobileNavController({
+    schoolName,
+    schoolCode,
+    navLinks,
+    applyHref,
+    primaryColor,
+    phone,
+    forceMobile = false,
+    isPreview = false,
+    onNavigateSection
+}) {
     const [open, setOpen] = useState(false);
+
+    const handleLinkClick = (e, item) => {
+        setOpen(false);
+        if (onNavigateSection) {
+            e.preventDefault();
+            onNavigateSection(item.sectionId || item.href);
+        }
+    };
+
+    const buttonVisibility = forceMobile ? 'inline-flex' : 'inline-flex lg:hidden';
+    const drawerPos = isPreview
+        ? 'absolute inset-x-0 top-full z-50'
+        : 'fixed inset-x-0 top-[60px] bottom-0 z-50';
 
     return (
         <>
             <button
                 type="button"
-                aria-label="Toggle Menu"
+                aria-label={open ? 'Close navigation menu' : 'Open navigation menu'}
+                aria-expanded={open}
                 onClick={() => setOpen(v => !v)}
-                className="md:hidden w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-800 hover:bg-slate-100 transition-colors shrink-0"
+                className={`${buttonVisibility} w-11 h-11 rounded-lg border border-stone-200 bg-white items-center justify-center text-stone-900 hover:bg-stone-100 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900`}
             >
                 {open ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -23,47 +99,74 @@ export function MobileNavController({ schoolName, homeHref, navLinks, applyHref,
             <AnimatePresence>
                 {open && (
                     <motion.div
-                        initial={{ opacity: 0, y: -10 }}
+                        initial={{ opacity: 0, y: -8 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -10 }}
-                        transition={{ duration: 0.2 }}
-                        className="md:hidden fixed inset-x-0 top-[72px] z-50 bg-white/98 backdrop-blur-xl border-b border-slate-200 shadow-2xl px-5 py-6 space-y-5"
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.2, ease: EASE_CURVE }}
+                        className={`${forceMobile ? 'block' : 'lg:hidden'} ${drawerPos} bg-[#FAF8F4] border-b border-stone-200 shadow-2xl overflow-y-auto`}
                     >
-                        <div className="space-y-1">
-                            {navLinks.map((item) => (
-                                <a
-                                    key={item.href}
-                                    href={item.href}
-                                    onClick={() => setOpen(false)}
-                                    className="block px-4 py-3 rounded-xl text-base font-bold text-slate-800 hover:bg-slate-100 transition-colors"
-                                >
-                                    {item.label}
-                                </a>
-                            ))}
-                        </div>
+                        <div className="px-5 py-6 flex flex-col justify-between min-h-full gap-6">
+                            <nav aria-label="Mobile Navigation" className="divide-y divide-stone-200/80 border-y border-stone-200/80">
+                                {navLinks.map((item, idx) => (
+                                    <a
+                                        key={item.href}
+                                        href={item.href}
+                                        onClick={(e) => handleLinkClick(e, item)}
+                                        className="flex items-center justify-between py-3.5 text-stone-900 hover:text-stone-600 transition-colors min-h-[44px]"
+                                    >
+                                        <span className="flex items-baseline gap-3">
+                                            <span className="font-site-mono text-xs text-stone-400 tabular-nums">
+                                                {String(idx + 1).padStart(2, '0')}
+                                            </span>
+                                            <span className="font-site-display text-lg font-semibold">
+                                                {item.label}
+                                            </span>
+                                        </span>
+                                        <ArrowUpRight className="w-4 h-4 text-stone-400" />
+                                    </a>
+                                ))}
+                            </nav>
 
-                        <div className="pt-4 border-t border-slate-200 grid grid-cols-2 gap-3">
-                            {phone && (
-                                <a
-                                    href={`tel:${phone}`}
-                                    className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-bold text-sm"
-                                >
-                                    <Phone className="w-4 h-4" /> Call Desk
-                                </a>
-                            )}
-                            {applyHref && (
-                                <a
-                                    href={applyHref}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className={`flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl text-white font-black text-sm ${!phone ? 'col-span-2' : ''}`}
-                                    style={{ backgroundColor: primaryColor }}
-                                >
-                                    Apply Online <ArrowUpRight className="w-4 h-4" />
-                                </a>
-                            )}
+                            <div className="space-y-4">
+                                <div className="grid grid-cols-2 gap-3">
+                                    {phone && (
+                                        <a
+                                            href={isPreview ? undefined : `tel:${phone}`}
+                                            onClick={isPreview ? (e) => e.preventDefault() : undefined}
+                                            className="flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-lg border border-stone-300 bg-white text-stone-900 font-semibold text-sm hover:bg-stone-50 transition-colors"
+                                        >
+                                            <Phone className="w-4 h-4" /> Call Desk
+                                        </a>
+                                    )}
+                                    {applyHref && (
+                                        <a
+                                            href={applyHref}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className={`flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-lg text-white font-semibold text-sm transition-opacity hover:opacity-90 ${!phone ? 'col-span-2' : ''}`}
+                                            style={{ backgroundColor: primaryColor }}
+                                        >
+                                            Apply Online <ArrowUpRight className="w-4 h-4" />
+                                        </a>
+                                    )}
+                                </div>
+
+                                {/* Official CFAC Association Lockup inside Mobile Drawer */}
+                                <div className="bg-white border border-stone-200 rounded-xl p-3.5 flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-lg bg-white border border-stone-200 p-1 flex items-center justify-center shrink-0">
+                                        <img src="/logo.png" alt="CFAC Emblem" className="w-full h-full object-contain" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="text-xs font-semibold text-stone-900 truncate">
+                                            Associated with CFAC
+                                        </p>
+                                        <p className="text-[11px] text-stone-500 truncate font-site-mono">
+                                            {schoolName} · {schoolCode}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                        <p className="text-[11px] text-center text-slate-400 font-semibold">{schoolName}</p>
                     </motion.div>
                 )}
             </AnimatePresence>
@@ -71,15 +174,28 @@ export function MobileNavController({ schoolName, homeHref, navLinks, applyHref,
     );
 }
 
-export function MobileStickyBar({ phone, whatsappHref, applyHref, primaryColor }) {
+export function MobileStickyBar({
+    phone,
+    whatsappHref,
+    applyHref,
+    primaryColor,
+    forceMobile = false,
+    isPreview = false
+}) {
     if (!phone && !whatsappHref && !applyHref) return null;
+
+    const wrapperClass = forceMobile
+        ? (isPreview ? 'sticky bottom-0 inset-x-0 z-30' : 'fixed bottom-0 inset-x-0 z-40')
+        : 'sm:hidden fixed bottom-0 inset-x-0 z-40';
+
     return (
-        <div className="sm:hidden fixed bottom-3 inset-x-3 z-40">
-            <div className="bg-slate-950/95 backdrop-blur-lg border border-white/15 rounded-2xl p-2 shadow-2xl flex items-center gap-2">
+        <div className={wrapperClass}>
+            <div className="bg-stone-950/95 backdrop-blur-md border-t border-white/10 px-3 py-2 flex items-center gap-2">
                 {phone && (
                     <a
-                        href={`tel:${phone}`}
-                        className="flex-1 py-2.5 px-3 rounded-xl bg-white/10 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                        href={isPreview ? undefined : `tel:${phone}`}
+                        onClick={isPreview ? (e) => e.preventDefault() : undefined}
+                        className="flex-1 min-h-[40px] px-3 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                     >
                         <Phone className="w-3.5 h-3.5" /> Call
                     </a>
@@ -89,7 +205,7 @@ export function MobileStickyBar({ phone, whatsappHref, applyHref, primaryColor }
                         href={whatsappHref}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                        className="flex-1 min-h-[40px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                     >
                         <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                     </a>
@@ -99,10 +215,10 @@ export function MobileStickyBar({ phone, whatsappHref, applyHref, primaryColor }
                         href={applyHref}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex-[1.3] py-2.5 px-3 rounded-xl text-white text-xs font-black flex items-center justify-center gap-1"
+                        className="flex-[1.35] min-h-[40px] px-3 rounded-lg text-white text-xs font-semibold flex items-center justify-center gap-1 transition-opacity hover:opacity-90 whitespace-nowrap"
                         style={{ backgroundColor: primaryColor }}
                     >
-                        Apply Now <ArrowUpRight className="w-3.5 h-3.5" />
+                        Apply Online <ArrowUpRight className="w-3.5 h-3.5" />
                     </a>
                 )}
             </div>
@@ -110,53 +226,29 @@ export function MobileStickyBar({ phone, whatsappHref, applyHref, primaryColor }
     );
 }
 
-export function AnimatedCard({ children, className = '', delay = 0 }) {
-    return (
-        <motion.div
-            whileHover={{ y: -5 }}
-            transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-            className={className}
-            style={{ animationDelay: `${delay}ms` }}
-        >
-            {children}
-        </motion.div>
-    );
-}
-
-function CourseArtworkFallback({ icon, gradient, title }) {
-    return (
-        <div className={`w-full h-full bg-gradient-to-br ${gradient} relative overflow-hidden flex items-center justify-center p-6`}>
-            <div className="absolute -top-8 -right-8 w-32 h-32 rounded-full bg-white/15 blur-xl" />
-            <div className="absolute -bottom-8 -left-8 w-36 h-36 rounded-full bg-black/15 blur-xl" />
-            <div className="relative z-10 flex flex-col items-center text-center text-white">
-                <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center mb-2.5 shadow-lg">
-                    {icon === 'vocal' || icon === 'instrument' ? (
-                        <Music className="w-7 h-7" />
-                    ) : icon === 'drama' || icon === 'dance' ? (
-                        <Sparkles className="w-7 h-7" />
-                    ) : (
-                        <Palette className="w-7 h-7" />
-                    )}
-                </div>
-                <span className="text-xs font-black uppercase tracking-widest text-white/90 line-clamp-1 max-w-[200px]">
-                    {title}
-                </span>
-            </div>
-        </div>
-    );
-}
-
-export function CoursesShowcase({ courses, streams, applyHref, primaryColor, showApply }) {
+export function CoursesShowcase({
+    courses,
+    streams,
+    applyHref,
+    primaryColor,
+    showApply,
+    forceMobile = false,
+    cardSurface = 'bg-white border-stone-200'
+}) {
     const [activeStream, setActiveStream] = useState('ALL');
-    const uniqueStreams = ['ALL', ...streams.filter(Boolean)];
+    const uniqueStreams = ['ALL', ...Array.from(new Set(streams.filter(Boolean)))];
     const filtered = activeStream === 'ALL'
         ? courses
         : courses.filter(c => c.stream.toLowerCase() === activeStream.toLowerCase());
 
+    const gridClass = forceMobile
+        ? 'grid grid-cols-1 gap-5'
+        : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7';
+
     return (
         <div className="space-y-8">
             {uniqueStreams.length > 2 && (
-                <div className="flex flex-wrap gap-2">
+                <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-stone-200/60 rounded-lg border border-stone-200/80">
                     {uniqueStreams.map(st => {
                         const active = activeStream === st;
                         return (
@@ -164,7 +256,11 @@ export function CoursesShowcase({ courses, streams, applyHref, primaryColor, sho
                                 key={st}
                                 type="button"
                                 onClick={() => setActiveStream(st)}
-                                className={`px-4 py-2 rounded-full text-xs font-extrabold transition-all border ${active ? 'text-white shadow-md border-transparent' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}`}
+                                className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 ${
+                                    active
+                                        ? 'text-white shadow-sm'
+                                        : 'text-stone-600 hover:text-stone-900'
+                                }`}
                                 style={active ? { backgroundColor: primaryColor } : undefined}
                             >
                                 {st === 'ALL' ? `All Programs (${courses.length})` : st}
@@ -174,64 +270,53 @@ export function CoursesShowcase({ courses, streams, applyHref, primaryColor, sho
                 </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className={gridClass}>
                 {filtered.map((course, idx) => (
                     <motion.article
-                        key={course.raw + idx}
-                        whileHover={{ y: -6 }}
-                        transition={{ type: 'spring', stiffness: 280, damping: 24 }}
-                        className="group bg-white rounded-3xl border border-slate-200/90 overflow-hidden shadow-sm hover:shadow-xl transition-shadow flex flex-col"
+                        key={`${course.raw}-${idx}`}
+                        initial={{ opacity: 0, y: 12 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true, amount: 0.1 }}
+                        transition={{ duration: 0.45, delay: Math.min(idx * 0.05, 0.25), ease: EASE_CURVE }}
+                        whileHover={{ y: -4 }}
+                        className={`group rounded-2xl border overflow-hidden transition-shadow hover:shadow-md flex flex-col ${cardSurface}`}
                     >
-                        <div className="aspect-[16/10] w-full overflow-hidden relative bg-slate-100">
-                            {course.image_url ? (
-                                <img
-                                    src={course.image_url}
-                                    alt={course.title}
-                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                />
-                            ) : (
-                                <CourseArtworkFallback
-                                    icon={course.icon}
-                                    gradient={course.gradient}
-                                    title={course.badge}
-                                />
-                            )}
-                            <div className="absolute top-3 left-3">
-                                <span className="px-3 py-1 rounded-full bg-white/95 backdrop-blur text-slate-900 text-[10px] font-black uppercase tracking-wider shadow-sm">
-                                    {course.badge}
+                        <div className="aspect-[4/3] w-full overflow-hidden relative bg-stone-200">
+                            <ResilientImage
+                                src={course.image_url}
+                                fallbackSrc={course.fallback_image_url}
+                                alt={course.title}
+                                fallbackTitle={course.title}
+                                className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500 ease-out"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-transparent pointer-events-none" />
+                            <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-[11px] font-site-mono text-white/95 tracking-wide">
+                                <span className="truncate">{course.badge}</span>
+                                <span className="tabular-nums opacity-85 shrink-0">
+                                    {String(idx + 1).padStart(2, '0')}
                                 </span>
                             </div>
                         </div>
 
                         <div className="p-6 flex-1 flex flex-col">
-                            <h3 className="font-site-display text-xl font-bold text-slate-900 leading-snug mb-2">
+                            <h3 className="font-site-display text-xl font-semibold text-stone-900 leading-snug mb-2.5">
                                 {course.title}
                             </h3>
-                            <p className="text-sm text-slate-600 leading-relaxed flex-1 mb-4">
+                            <p className="text-sm text-stone-600 leading-relaxed flex-1 mb-5">
                                 {course.description}
                             </p>
 
-                            {Array.isArray(course.topics) && course.topics.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5 mb-4">
-                                    {course.topics.map((topic, tIdx) => (
-                                        <span key={tIdx} className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">
-                                            {topic}
-                                        </span>
-                                    ))}
-                                </div>
-                            )}
-
-                            <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500">
-                                    <Clock className="w-3.5 h-3.5" />
-                                    {course.duration}
+                            <div className="pt-4 border-t border-stone-200/80 flex items-center justify-between gap-3">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-500 truncate">
+                                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                                    <span className="truncate">{course.duration}</span>
                                 </span>
                                 {showApply && (
                                     <a
                                         href={applyHref}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="inline-flex items-center gap-1 text-xs font-black hover:underline"
+                                        className="inline-flex items-center gap-1 text-xs font-semibold hover:underline whitespace-nowrap shrink-0"
                                         style={{ color: primaryColor }}
                                     >
                                         Apply <ArrowUpRight className="w-3.5 h-3.5" />
@@ -246,7 +331,24 @@ export function CoursesShowcase({ courses, streams, applyHref, primaryColor, sho
     );
 }
 
-function ImageLightboxModal({ item, onClose }) {
+function ImageLightboxModal({ items, currentIndex, onClose, onSelectIndex }) {
+    const item = currentIndex !== null && items[currentIndex] ? items[currentIndex] : null;
+
+    useEffect(() => {
+        if (currentIndex === null) return;
+        const onKey = (e) => {
+            if (e.key === 'Escape') onClose();
+            if (e.key === 'ArrowRight' && items.length > 1) {
+                onSelectIndex((currentIndex + 1) % items.length);
+            }
+            if (e.key === 'ArrowLeft' && items.length > 1) {
+                onSelectIndex((currentIndex - 1 + items.length) % items.length);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [currentIndex, items.length, onClose, onSelectIndex]);
+
     return (
         <AnimatePresence>
             {item && (
@@ -254,35 +356,67 @@ function ImageLightboxModal({ item, onClose }) {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
+                    transition={{ duration: 0.2 }}
                     onClick={onClose}
-                    className="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4"
+                    className="fixed inset-0 z-[100] bg-stone-950/92 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
                 >
                     <motion.div
-                        initial={{ scale: 0.94, opacity: 0 }}
+                        initial={{ scale: 0.96, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
-                        exit={{ scale: 0.94, opacity: 0 }}
+                        exit={{ scale: 0.96, opacity: 0 }}
+                        transition={{ duration: 0.22, ease: EASE_CURVE }}
                         onClick={(e) => e.stopPropagation()}
-                        className="max-w-3xl w-full bg-white rounded-3xl overflow-hidden shadow-2xl"
+                        className="max-w-4xl w-full bg-[#FAF8F4] rounded-2xl overflow-hidden shadow-2xl border border-stone-700/40"
                     >
-                        <div className="relative bg-slate-900 flex items-center justify-center max-h-[75vh]">
-                            <img src={item.image_url} alt={item.title || 'Preview'} className="max-h-[75vh] w-auto object-contain" />
+                        <div className="relative bg-stone-950 flex items-center justify-center max-h-[72vh] min-h-[260px]">
+                            <img
+                                src={item.image_url}
+                                alt={item.title || 'Exhibition Preview'}
+                                referrerPolicy="no-referrer"
+                                className="max-h-[72vh] w-auto object-contain"
+                            />
                             <button
                                 type="button"
+                                aria-label="Close lightbox"
                                 onClick={onClose}
-                                className="absolute top-3 right-3 w-10 h-10 rounded-full bg-white/90 text-slate-900 flex items-center justify-center shadow-lg hover:bg-white"
+                                className="absolute top-3 right-3 w-10 h-10 rounded-full bg-stone-900/85 text-white border border-white/15 flex items-center justify-center hover:bg-stone-800 transition-colors"
                             >
                                 <X className="w-5 h-5" />
                             </button>
+                            {items.length > 1 && (
+                                <>
+                                    <button
+                                        type="button"
+                                        aria-label="Previous artwork"
+                                        onClick={() => onSelectIndex((currentIndex - 1 + items.length) % items.length)}
+                                        className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-stone-900/80 text-white border border-white/15 flex items-center justify-center hover:bg-stone-800 transition-colors"
+                                    >
+                                        <ChevronLeft className="w-5 h-5" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-label="Next artwork"
+                                        onClick={() => onSelectIndex((currentIndex + 1) % items.length)}
+                                        className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-stone-900/80 text-white border border-white/15 flex items-center justify-center hover:bg-stone-800 transition-colors"
+                                    >
+                                        <ChevronRight className="w-5 h-5" />
+                                    </button>
+                                </>
+                            )}
                         </div>
-                        {(item.title || item.subtitle) && (
-                            <div className="p-5 flex items-center justify-between gap-4">
-                                <div>
-                                    <p className="font-black text-slate-900 text-base">{item.title}</p>
-                                    {item.subtitle && <p className="text-xs text-slate-500 mt-0.5">{item.subtitle}</p>}
-                                </div>
-                                <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                        <div className="px-6 py-4 flex items-center justify-between gap-4 border-t border-stone-200">
+                            <div className="min-w-0">
+                                <p className="font-site-display font-semibold text-stone-900 text-lg truncate">
+                                    {item.title || 'Campus Showcase'}
+                                </p>
+                                {item.subtitle && (
+                                    <p className="text-xs text-stone-500 mt-0.5 truncate">{item.subtitle}</p>
+                                )}
                             </div>
-                        )}
+                            <span className="font-site-mono text-xs text-stone-500 tabular-nums shrink-0">
+                                Fig. {String(currentIndex + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
+                            </span>
+                        </div>
                     </motion.div>
                 </motion.div>
             )}
@@ -290,99 +424,149 @@ function ImageLightboxModal({ item, onClose }) {
     );
 }
 
-export function InteractiveGalleryGrid({ items }) {
-    const [selected, setSelected] = useState(null);
+export function InteractiveGalleryGrid({ items, forceMobile = false }) {
+    const [selectedIdx, setSelectedIdx] = useState(null);
+
+    const gridClass = forceMobile
+        ? 'grid grid-cols-1 gap-4'
+        : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-5';
 
     return (
         <>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {items.map((item) => (
-                    <motion.button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setSelected(item)}
-                        whileHover={{ y: -4 }}
-                        className="group relative text-left bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-xl transition-all"
-                    >
-                        <div className="aspect-[4/3] bg-slate-100 overflow-hidden relative">
-                            <img
-                                src={item.image_url}
-                                alt={item.title || 'Gallery'}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                            />
-                            <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/30 transition-colors flex items-center justify-center">
-                                <span className="opacity-0 group-hover:opacity-100 transition-opacity w-10 h-10 rounded-full bg-white/90 text-slate-900 flex items-center justify-center shadow-lg">
-                                    <ZoomIn className="w-4 h-4" />
-                                </span>
+            <div className={gridClass}>
+                {items.map((item, idx) => {
+                    // Asymmetric gallery layout on desktop: first item spans 7 cols, second spans 5, rest span 4
+                    const spanClass = forceMobile
+                        ? ''
+                        : idx === 0
+                            ? 'lg:col-span-7'
+                            : idx === 1
+                                ? 'lg:col-span-5'
+                                : 'lg:col-span-4';
+
+                    const aspectClass = !forceMobile && idx < 2 ? 'aspect-[16/10]' : 'aspect-[4/3]';
+
+                    return (
+                        <motion.button
+                            key={item.id || idx}
+                            type="button"
+                            onClick={() => setSelectedIdx(idx)}
+                            initial={{ opacity: 0, y: 12 }}
+                            whileInView={{ opacity: 1, y: 0 }}
+                            viewport={{ once: true, amount: 0.1 }}
+                            transition={{ duration: 0.45, delay: Math.min(idx * 0.05, 0.25), ease: EASE_CURVE }}
+                            className={`group text-left flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 rounded-xl ${spanClass}`}
+                        >
+                            <div className={`w-full ${aspectClass} rounded-xl bg-stone-200 overflow-hidden relative border border-stone-200/80`}>
+                                <ResilientImage
+                                    src={item.image_url}
+                                    alt={item.title || 'Campus Gallery'}
+                                    fallbackTitle={item.title}
+                                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500 ease-out"
+                                />
+                                <div className="absolute inset-0 bg-stone-950/0 group-hover:bg-stone-950/25 transition-colors flex items-center justify-center">
+                                    <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 w-10 h-10 rounded-full bg-white/95 text-stone-900 flex items-center justify-center shadow-md">
+                                        <ZoomIn className="w-4 h-4" />
+                                    </span>
+                                </div>
                             </div>
-                        </div>
-                        {(item.title || item.subtitle) && (
-                            <div className="p-3.5">
-                                <p className="font-bold text-xs text-slate-900 truncate">{item.title}</p>
-                                {item.subtitle && <p className="text-[11px] text-slate-500 truncate mt-0.5">{item.subtitle}</p>}
+                            <div className="pt-2.5 flex items-baseline justify-between gap-3">
+                                <p className="text-xs font-site-display italic text-stone-700 truncate">
+                                    Fig. {String(idx + 1).padStart(2, '0')} — {item.title}
+                                </p>
+                                {item.subtitle && (
+                                    <span className="text-[11px] text-stone-400 truncate shrink-0">
+                                        {item.subtitle}
+                                    </span>
+                                )}
                             </div>
-                        )}
-                    </motion.button>
-                ))}
+                        </motion.button>
+                    );
+                })}
             </div>
-            <ImageLightboxModal item={selected} onClose={() => setSelected(null)} />
+            <ImageLightboxModal
+                items={items}
+                currentIndex={selectedIdx}
+                onClose={() => setSelectedIdx(null)}
+                onSelectIndex={setSelectedIdx}
+            />
         </>
     );
 }
 
-export function AchievementShowcase({ items, primaryColor }) {
-    const [selectedImg, setSelectedImg] = useState(null);
+export function AchievementShowcase({ items, primaryColor, forceMobile = false }) {
+    const [selectedIdx, setSelectedIdx] = useState(null);
+    const lightboxItems = items
+        .filter(a => Boolean(a.image_url))
+        .map(a => ({ image_url: a.image_url, title: a.title, subtitle: [a.year, a.subtitle].filter(Boolean).join(' · ') }));
+
+    const openImage = (ach) => {
+        const idx = lightboxItems.findIndex(x => x.image_url === ach.image_url && x.title === ach.title);
+        if (idx >= 0) setSelectedIdx(idx);
+    };
+
+    const gridClass = forceMobile
+        ? 'grid grid-cols-1 gap-5'
+        : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
 
     return (
         <>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className={gridClass}>
                 {items.map((ach, idx) => (
-                    <motion.div
+                    <motion.article
                         key={ach.id || idx}
-                        whileHover={{ y: -5 }}
-                        transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-                        className="bg-white/10 backdrop-blur-md border border-white/15 rounded-3xl overflow-hidden flex flex-col"
+                        initial={{ opacity: 0, y: 12 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true, amount: 0.1 }}
+                        transition={{ duration: 0.45, delay: Math.min(idx * 0.06, 0.24), ease: EASE_CURVE }}
+                        className="border border-white/12 bg-white/[0.03] rounded-2xl overflow-hidden flex flex-col"
                     >
-                        {ach.image_url ? (
+                        {ach.image_url && (
                             <button
                                 type="button"
-                                onClick={() => setSelectedImg({ image_url: ach.image_url, title: ach.title, subtitle: ach.year || ach.subtitle })}
-                                className="aspect-[16/10] w-full overflow-hidden bg-slate-900/60 relative group"
+                                onClick={() => openImage(ach)}
+                                className="aspect-[16/10] w-full overflow-hidden bg-stone-900 relative group text-left"
                             >
-                                <img
+                                <ResilientImage
                                     src={ach.image_url}
                                     alt={ach.title}
-                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                    fallbackTitle={ach.title}
+                                    className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500"
                                 />
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
                             </button>
-                        ) : null}
+                        )}
 
                         <div className="p-6 flex-1 flex flex-col">
-                            <div className="flex items-center justify-between gap-3 mb-3">
-                                <span
-                                    className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-inner shrink-0"
-                                    style={{ backgroundColor: primaryColor }}
-                                >
-                                    <Award className="w-5 h-5" />
+                            <div className="flex items-center justify-between gap-3 pb-3 mb-4 border-b border-white/10">
+                                <span className="font-site-mono text-xs text-stone-400 tabular-nums">
+                                    {String(idx + 1).padStart(2, '0')} {ach.year ? `/ ${ach.year}` : ''}
                                 </span>
-                                {ach.year && (
-                                    <span className="px-3 py-1 rounded-full bg-white/15 text-amber-200 text-xs font-black uppercase tracking-wider">
-                                        {ach.year}
-                                    </span>
-                                )}
+                                <Award className="w-4 h-4 text-amber-300/90 shrink-0" />
                             </div>
-                            <h3 className="font-site-display text-xl font-bold text-white mb-1.5">{ach.title}</h3>
+                            <h3 className="font-site-display text-xl font-semibold text-stone-50 mb-1.5 leading-snug">
+                                {ach.title}
+                            </h3>
                             {ach.subtitle && (
-                                <p className="text-xs font-bold uppercase tracking-wider text-cyan-200 mb-2.5">{ach.subtitle}</p>
+                                <p className="text-xs font-medium text-amber-200/85 mb-3">
+                                    {ach.subtitle}
+                                </p>
                             )}
                             {ach.description && (
-                                <p className="text-sm text-slate-200 leading-relaxed flex-1">{ach.description}</p>
+                                <p className="text-sm text-stone-300 leading-relaxed flex-1">
+                                    {ach.description}
+                                </p>
                             )}
                         </div>
-                    </motion.div>
+                    </motion.article>
                 ))}
             </div>
-            <ImageLightboxModal item={selectedImg} onClose={() => setSelectedImg(null)} />
+            <ImageLightboxModal
+                items={lightboxItems}
+                currentIndex={selectedIdx}
+                onClose={() => setSelectedIdx(null)}
+                onSelectIndex={setSelectedIdx}
+            />
         </>
     );
 }

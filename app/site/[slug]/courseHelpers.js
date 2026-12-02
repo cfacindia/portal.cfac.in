@@ -1,14 +1,68 @@
+const API_BASE = process.env.NEXT_PUBLIC_CFAC_API || 'https://cfac.in/api';
+const API_ORIGIN = API_BASE.replace(/\/api\/?$/, '');
+
+export function resolveMediaUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+    if (trimmed.startsWith('/website-assets/') || trimmed.startsWith('/logo')) return trimmed;
+    if (trimmed.startsWith('/api/')) return `${API_ORIGIN}${trimmed}`;
+    if (trimmed.startsWith('/uploads/')) return `${API_BASE}${trimmed}`;
+    if (trimmed.startsWith('uploads/')) return `${API_BASE}/${trimmed}`;
+    return trimmed;
+}
+
+export const CURATED_STUDIO_IMAGES = {
+    hero: '/website-assets/atelier_hero_studio.jpg',
+    visualArts: '/website-assets/course_visual_arts.jpg',
+    dance: '/website-assets/course_classical_dance.jpg',
+    music: '/website-assets/course_classical_music.jpg',
+    exhibition: '/website-assets/campus_exhibition_hall.jpg'
+};
+
+export const CURATED_IMAGE_LIBRARY = [
+    {
+        id: 'atelier-hero',
+        label: 'Fine Arts Atelier Studio',
+        category: 'Campus Hero',
+        url: CURATED_STUDIO_IMAGES.hero
+    },
+    {
+        id: 'visual-arts',
+        label: 'Watercolor & Pigment Desk',
+        category: 'Visual Arts',
+        url: CURATED_STUDIO_IMAGES.visualArts
+    },
+    {
+        id: 'classical-dance',
+        label: 'Classical Dance Hall',
+        category: 'Performing Dance',
+        url: CURATED_STUDIO_IMAGES.dance
+    },
+    {
+        id: 'classical-music',
+        label: 'Sitar, Tabla & Harmonium',
+        category: 'Classical Music',
+        url: CURATED_STUDIO_IMAGES.music
+    },
+    {
+        id: 'exhibition-hall',
+        label: 'Annual Exhibition Gallery',
+        category: 'Exhibition & Showcase',
+        url: CURATED_STUDIO_IMAGES.exhibition
+    }
+];
+
 export function parseCourseDisplay(rawCourse) {
     const raw = String(rawCourse || '').trim();
-    if (!raw) return { stream: 'General', title: 'Foundation Program', level: '', raw: '' };
+    if (!raw) return { stream: 'General', title: 'Foundation Program', raw: '' };
 
     if (raw.includes(' - ')) {
         const parts = raw.split(' - ');
-        const level = parts.slice(1).join(' - ').trim();
         return {
             stream: parts[0].trim(),
-            title: `${parts[0].trim()} — ${level}`,
-            level,
+            title: parts.slice(1).join(' - ').trim(),
             raw
         };
     }
@@ -18,143 +72,83 @@ export function parseCourseDisplay(rawCourse) {
         return {
             stream: parenMatch[1].trim(),
             title: `${parenMatch[1].trim()} — ${parenMatch[2].trim()}`,
-            level: parenMatch[2].trim(),
             raw
         };
     }
 
-    return { stream: 'General', title: raw, level: raw, raw };
-}
-
-export function resolveCourseConceptImage(rawCourse) {
-    const s = String(rawCourse || '').toLowerCase();
-
-    // 1. Visual Arts & Craft tracks
-    if (/art|craft|paint|sketch|draw|fine|fad|accdc|dadp|ddp/.test(s)) {
-        if (/accdc|dadp|ddp|design/.test(s)) return '/course-images/art-design-craft.jpg';
-        if (/fad|year/.test(s)) return '/course-images/art-fine-painting.jpg';
-        return '/course-images/art-foundation.jpg';
-    }
-
-    // 2. Dance disciplines
-    if (/kathak/.test(s)) return '/course-images/kathak.jpg';
-    if (/bharatnatyam|bharatanatyam/.test(s)) return '/course-images/bharatnatyam.jpg';
-    if (/odissi|kuchipudi/.test(s)) return '/course-images/odissi-kuchipudi.jpg';
-    if (/rabindra\s*nritya|semi-classical|semi\s*classical/.test(s)) return '/course-images/rabindra-nritya.jpg';
-    if (/contemporary|floorwork/.test(s)) return '/course-images/contemporary-dance.svg';
-    if (/hip[-\s]*hop|urban/.test(s)) return '/course-images/urban-hiphop.svg';
-    if (/bollywood|freestyle/.test(s)) return '/course-images/bollywood-freestyle.svg';
-    if (/dance/.test(s)) return '/course-images/rabindra-nritya.jpg';
-
-    // 3. Instruments
-    if (/guitar/.test(s)) return '/course-images/guitar.jpg';
-    if (/keyboard|piano/.test(s)) return '/course-images/keyboard-piano.jpg';
-    if (/harmonium/.test(s)) return '/course-images/harmonium.jpg';
-    if (/tabla|dholak/.test(s)) return '/course-images/tabla-dholak.svg';
-    if (/drum/.test(s)) return '/course-images/drums.svg';
-    if (/instrumental/.test(s)) return '/course-images/guitar.jpg';
-
-    // 4. Vocal Music & Voice
-    if (/rabindra\s*sangeet|nazrul\s*geeti/.test(s)) return '/course-images/harmonium.jpg';
-    if (/hindustani|carnatic/.test(s)) return '/course-images/classical-vocal.jpg';
-    if (/sugam|folk|lok\s*sangeet|voice|speech|vocal|sing/.test(s)) return '/course-images/sugam-folk-vocal.jpg';
-
-    // 5. Theatre, Direction, Wellness & Elocution
-    if (/stagecraft|production|scriptwriting|direction/.test(s)) return '/course-images/stagecraft-direction.svg';
-    if (/drama|theatre|acting/.test(s)) return '/course-images/drama-acting.svg';
-    if (/yogic|yoga|wellness/.test(s)) return '/course-images/yoga-wellness.svg';
-    if (/elocution|spoken|recitation/.test(s)) return '/course-images/elocution-recitation.svg';
-
-    return '/course-images/art-foundation.jpg';
+    return { stream: 'General', title: raw, raw };
 }
 
 const DISCIPLINE_THEMES = [
     {
-        match: /art|paint|sketch|draw|craft|fine|diploma|fad|accdc|dadp/i,
+        match: /art|paint|sketch|draw|craft|fine|diploma|fad/i,
         badge: 'Visual Arts & Craft',
-        gradient: 'from-rose-600 via-pink-600 to-amber-500',
-        description: 'Hands-on training in sketching, color theory, composition, brushwork, and creative craft guided by certified CFAC syllabus standards.',
-        duration: '12 Months',
+        gradient: 'from-stone-800 via-stone-700 to-amber-900',
+        defaultImage: CURATED_STUDIO_IMAGES.visualArts,
+        description: 'Hands-on studio instruction in drawing, color harmony, composition, brushwork, and traditional craft aligned with certified CFAC syllabus standards.',
+        duration: 'Annual & Modular Batches',
         icon: 'palette'
     },
     {
-        match: /dance|kathak|bharatnatyam|odissi|kuchipudi|nritya|hip-hop|contemporary|bollywood|freestyle/i,
-        badge: 'Dance & Movement',
-        gradient: 'from-emerald-600 via-teal-600 to-cyan-500',
-        description: 'Structured rhythm, footwork, classical posture, expression, and choreography designed for progressive certification levels.',
-        duration: '12 Months',
+        match: /dance|kathak|bharatanatyam|odissi|folk|choreo/i,
+        badge: 'Performing Dance',
+        gradient: 'from-stone-900 via-amber-950 to-stone-800',
+        defaultImage: CURATED_STUDIO_IMAGES.dance,
+        description: 'Structured rhythm, classical footwork, expressive abhinaya, mudra discipline, and stage presentation across progressive CFAC certification levels.',
+        duration: 'Structured Level Batches',
         icon: 'dance'
     },
     {
-        match: /vocal|sing|sangeet|geeti|carnatic|hindustani|voice/i,
+        match: /vocal|sing|classical|rabindra|hindustani|carnatic/i,
         badge: 'Vocal Music',
-        gradient: 'from-blue-700 via-indigo-600 to-violet-600',
-        description: 'Voice culture, swara-tala discipline, raga foundation, and expressive rendition taught step-by-step for stage and exam readiness.',
-        duration: '12 Months',
+        gradient: 'from-slate-900 via-slate-800 to-stone-800',
+        defaultImage: CURATED_STUDIO_IMAGES.music,
+        description: 'Voice culture, swara-tal precision, raga foundations, and classical rendition guided step-by-step for stage recitals and annual examinations.',
+        duration: 'Weekly Guided Sessions',
         icon: 'vocal'
     },
     {
-        match: /instrument|guitar|tabla|dholak|harmonium|piano|keyboard|drum/i,
+        match: /instrument|guitar|tabla|sitar|violin|piano|keyboard|flute|harmonium|drum/i,
         badge: 'Instrumental Music',
-        gradient: 'from-amber-600 via-orange-600 to-rose-600',
-        description: 'Instrument technique, notation reading, rhythmic mastery, and solo repertoire with practical performance milestones.',
-        duration: '12 Months',
+        gradient: 'from-stone-900 via-neutral-800 to-amber-950',
+        defaultImage: CURATED_STUDIO_IMAGES.music,
+        description: 'Instrumental technique, notation literacy, rhythmic accompaniment, and solo repertoire built through practical mentorship and performance milestones.',
+        duration: 'Practical & Theory',
         icon: 'instrument'
     },
     {
-        match: /drama|theatre|acting|stagecraft|scriptwriting|direction/i,
-        badge: 'Theatre & Stagecraft',
-        gradient: 'from-purple-700 via-fuchsia-600 to-pink-600',
-        description: 'Character exploration, voice modulation, stagecraft, and collaborative production cultivating dramatic confidence.',
-        duration: '12 Months',
+        match: /drama|theatre|acting|stage/i,
+        badge: 'Drama & Theatre',
+        gradient: 'from-neutral-900 via-stone-800 to-neutral-700',
+        defaultImage: CURATED_STUDIO_IMAGES.exhibition,
+        description: 'Voice modulation, improvisation, character architecture, and ensemble stagecraft cultivating poise, clarity, and expressive storytelling.',
+        duration: 'Workshop & Term Batches',
         icon: 'drama'
-    },
-    {
-        match: /yoga|yogic|wellness/i,
-        badge: 'Yogic Sciences',
-        gradient: 'from-teal-700 via-emerald-600 to-cyan-600',
-        description: 'Mindful asana practice, pranayama breath awareness, relaxation, and holistic wellness aligned with progressive age levels.',
-        duration: '12 Months',
-        icon: 'drama'
-    },
-    {
-        match: /elocution|spoken|recitation/i,
-        badge: 'Spoken Word & Elocution',
-        gradient: 'from-rose-700 via-indigo-700 to-slate-800',
-        description: 'Phonetics, voice projection, recitation repertoire, and confident public speaking and stage presentation.',
-        duration: '12 Months',
-        icon: 'vocal'
     }
 ];
 
-export function getCoursePresentation(rawCourse, customDetailsMap = {}, syllabusCatalog = {}) {
+export function getCoursePresentation(rawCourse, customDetailsMap = {}) {
     const parsed = parseCourseDisplay(rawCourse);
     const custom = (customDetailsMap && typeof customDetailsMap === 'object' ? customDetailsMap[rawCourse] : null) || {};
-    const syl = (syllabusCatalog && typeof syllabusCatalog === 'object' ? syllabusCatalog[rawCourse] : null) || {};
 
     const matched = DISCIPLINE_THEMES.find(t => t.match.test(rawCourse)) || {
         badge: parsed.stream || 'Academic Program',
-        gradient: 'from-slate-800 via-blue-900 to-indigo-800',
-        description: 'Comprehensive guided coursework aligned with CFAC curriculum milestones, regular assessments, and annual certification.',
-        duration: '12 Months',
+        gradient: 'from-slate-900 via-slate-800 to-stone-900',
+        defaultImage: CURATED_STUDIO_IMAGES.exhibition,
+        description: 'Comprehensive guided coursework aligned with CFAC curriculum milestones, structured practical assessments, and recognized annual certification.',
+        duration: 'Certified Program',
         icon: 'palette'
     };
-
-    const rawDesc = custom.description?.trim() || syl.description?.trim() || matched.description;
-    const shortDesc = rawDesc.length > 220 ? `${rawDesc.slice(0, 217).trim()}...` : rawDesc;
-
-    const targetAge = syl.target_age ? String(syl.target_age).trim() : '';
-    const duration = custom.duration?.trim() || syl.duration?.trim() || matched.duration;
 
     return {
         raw: rawCourse,
         stream: parsed.stream,
         title: custom.title?.trim() || parsed.title,
-        badge: custom.badge?.trim() || (parsed.stream !== 'General' ? parsed.stream : matched.badge),
-        duration: targetAge ? `${targetAge} • ${duration}` : duration,
-        description: shortDesc,
-        topics: Array.isArray(syl.topics) ? syl.topics.slice(0, 3) : [],
-        image_url: custom.image_url?.trim() || resolveCourseConceptImage(rawCourse),
+        badge: custom.badge?.trim() || matched.badge,
+        duration: custom.duration?.trim() || matched.duration,
+        description: custom.description?.trim() || matched.description,
+        image_url: custom.image_url?.trim() || '',
+        fallback_image_url: matched.defaultImage,
         gradient: matched.gradient,
         icon: matched.icon
     };
