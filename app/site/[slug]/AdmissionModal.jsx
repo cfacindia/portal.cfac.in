@@ -153,6 +153,11 @@ export default function AdmissionModal({ open, onClose, initialCourse, school, c
     // Preselect the program when the modal opens from a course pill.
     useEffect(() => {
         if (!open) return;
+        if (initialCourse) {
+            setStep(1);
+            setErrors({});
+            if (bodyRef.current) bodyRef.current.scrollTop = 0;
+        }
         setForm((prev) => {
             if (initialCourse) {
                 const parsed = parseCourseDisplay(initialCourse);
@@ -189,9 +194,9 @@ export default function AdmissionModal({ open, onClose, initialCourse, school, c
         const onKey = (e) => {
             if (e.key === 'Escape') { onClose(); return; }
             if (e.key !== 'Tab' || !dialogRef.current) return;
-            const focusables = dialogRef.current.querySelectorAll(
+            const focusables = [...dialogRef.current.querySelectorAll(
                 'a[href], button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), textarea, select, [tabindex]:not([tabindex="-1"])'
-            );
+            )].filter((element) => element.getClientRects().length > 0);
             if (!focusables.length) return;
             const first = focusables[0];
             const last = focusables[focusables.length - 1];
@@ -483,25 +488,14 @@ export default function AdmissionModal({ open, onClose, initialCourse, school, c
                                             <div>
                                                 <p className="mb-2 text-xs font-bold text-slate-700">Level offered at {schoolName} <span className="text-rose-600">*</span></p>
                                                 {form.stream ? (
-                                                    <>
-                                                        <div className="sm:hidden">
-                                                            <label htmlFor="adm-level" className="sr-only">Level offered at {schoolName}</label>
-                                                            <select id="adm-level" className={inputCls} value={form.class_grade} onChange={(e) => setField('class_grade', e.target.value)} aria-invalid={Boolean(errors.class_grade)}>
-                                                                <option value="">Select a level</option>
-                                                                {levelOptions.map((l) => <option key={l.raw} value={l.level}>{l.level}</option>)}
-                                                            </select>
-                                                            {errors.class_grade && <p className="mt-1 text-xs font-semibold text-rose-600">{errors.class_grade}</p>}
-                                                        </div>
-                                                        <div className="hidden sm:block">
-                                                            <PillGroup
-                                                                label="Level"
-                                                                options={levelOptions.map((l) => ({ value: l.level, label: l.level }))}
-                                                                value={form.class_grade}
-                                                                onChange={(v) => setField('class_grade', v)}
-                                                                error={errors.class_grade}
-                                                            />
-                                                        </div>
-                                                    </>
+                                                    <div>
+                                                        <label htmlFor="adm-level" className="sr-only">Level offered at {schoolName}</label>
+                                                        <select id="adm-level" className={inputCls} value={form.class_grade} onChange={(e) => setField('class_grade', e.target.value)} aria-invalid={Boolean(errors.class_grade)} aria-describedby={errors.class_grade ? 'adm-level-error' : undefined}>
+                                                            <option value="">Select a level</option>
+                                                            {levelOptions.map((l) => <option key={l.raw} value={l.level}>{l.level}</option>)}
+                                                        </select>
+                                                        {errors.class_grade && <p id="adm-level-error" className="mt-1 text-xs font-semibold text-rose-600">{errors.class_grade}</p>}
+                                                    </div>
                                                 ) : (
                                                     <p className="rounded-xl border border-dashed border-slate-300 px-4 py-3 text-xs text-slate-500">
                                                         Choose a stream to see the levels this institution offers.

@@ -251,49 +251,35 @@ function levelOrder(level) {
 }
 
 const ART_TRACKS = [
-    {
-        id: 'early-foundation',
-        title: 'Early Foundation Track',
-        blurb: 'Gentle first steps in line, colour and play for the youngest learners.',
-        test: /^(kg|lkg|ukg|nursery|std|class|grade)/i
-    },
-    {
-        id: 'preparatory',
-        title: 'Preparatory Art Track',
-        blurb: 'Beginner to Primary levels that build drawing, colour and observation habits.',
-        test: /^(beginner|primary|foundation)/i
-    },
-    {
-        id: 'senior-years',
-        title: '7-Year Senior Diploma Track',
-        blurb: 'Year-by-year progression through composition, medium handling and portfolio work.',
-        test: /\byear\b/i
-    },
-    {
-        id: 'fad',
-        title: 'Fine Arts Diploma (FAD)',
-        blurb: 'Advanced studio practice in painting, drawing and fine-art expression.',
-        test: /^fad\b/i
-    },
-    {
-        id: 'accdc',
-        title: 'Craft & Design Certificate (ACCDC)',
-        blurb: 'Heritage crafts, textiles and design thinking taken to an exhibition-ready portfolio.',
-        test: /^accdc\b/i
-    },
-    {
-        id: 'dadp',
-        title: 'Applied Design Diploma (DADP)',
-        blurb: 'Applied design practice leading to professional-level creative work.',
-        test: /^dadp\b/i
-    },
-    {
-        id: 'ddp',
-        title: 'Design Diploma (DDP)',
-        blurb: 'Concluding design diploma for students ready for a creative career.',
-        test: /^ddp\b/i
-    }
+    { id: 'early-foundation', title: 'Early Foundation', stage: 'Early learning', blurb: 'A gentle introduction to creative expression.', test: /^(kg|lkg|ukg|nursery|std|class|grade)/i },
+    { id: 'beginner', title: 'Beginner Art & Craft Certificate', stage: 'Prārambha · Initiation stage', blurb: 'A playful introduction to drawing, colour and creative confidence.', test: /^beginner\b/i },
+    { id: 'primary', title: 'Primary Art & Craft Certificate', stage: 'Madhyama · Foundation stage', blurb: 'Build strong foundations in observation, drawing and colour.', test: /^primary\b/i },
+    { id: 'junior', title: 'Junior Art & Craft Certificate', stage: 'Udbhava · Development stage', blurb: 'Develop technique, composition and a confident creative practice.', test: /^[123](?:st|nd|rd)?\s*year\b/i },
+    { id: 'visharad', title: 'Kala Visharad Diploma in Art & Craft', stage: 'Kala Visharad', blurb: 'Deepen visual expression and practical art skills.', test: /^[45](?:th)?\s*year\b/i },
+    { id: 'praveen', title: 'Kala Praveen Diploma in Art & Craft', stage: 'Kala Praveen', blurb: 'Refine advanced technique and develop a distinctive artistic voice.', test: /^[67](?:th)?\s*year\b/i },
+    { id: 'fad', title: 'Four-Year Aptitude Diploma (FAD)', stage: 'Aptitude diploma · Senior students', blurb: 'A four-year path for senior students to develop artistic aptitude.', test: /^fad\b/i },
+    { id: 'accdc', title: 'Advanced Certificate Course in Design & Craft', stage: 'Specialised advanced certificate', blurb: 'Explore design thinking, traditional craft and practical making.', test: /^accdc\b/i },
+    { id: 'ddp', title: 'Diploma in Drawing & Painting', stage: 'Specialised professional diploma', blurb: 'Develop drawing and painting skills through focused studio practice.', test: /^ddp\b/i },
+    { id: 'dadp', title: 'Applied Design Diploma (DADP)', stage: 'Specialised diploma', blurb: 'Explore applied design through structured creative practice.', test: /^dadp\b/i }
 ];
+
+const ART_LEVEL_DETAILS = {
+    beginner: [{ age: '4+', standard: 'Kindergarten' }, { age: '5+', standard: 'Kindergarten' }],
+    primary: [{ age: '6+', standard: 'Class 1' }, { age: '7+', standard: 'Class 2' }, { age: '8+', standard: 'Class 3' }],
+    junior: [{ age: '9+', standard: 'Class 4' }, { age: '10+', standard: 'Class 5' }, { age: '11+', standard: 'Class 6' }],
+    visharad: [{ age: '12+', standard: 'Class 7' }, { age: '13+', standard: 'Class 8' }],
+    praveen: [{ age: '14+', standard: 'Class 9' }, { age: '15+', standard: 'Class 10' }],
+    fad: [{ age: '12+', standard: 'Class 7' }, { age: '13+', standard: 'Class 8' }, { age: '14+', standard: 'Class 9' }, { age: '15+', standard: 'Class 10' }]
+};
+
+function artLevelDetails(trackId, level) {
+    const entries = ART_LEVEL_DETAILS[trackId];
+    if (trackId === 'accdc' || trackId === 'ddp') return { age: '16+', qualification: 'Class 10 or equivalent', programmeDuration: '2-year programme' };
+    if (!entries) return {};
+    const position = levelOrder(level) % 100 - 1;
+    const index = trackId === 'visharad' ? position - 3 : trackId === 'praveen' ? position - 5 : position;
+    return entries[index] ? { ...entries[index], brochureDuration: '1 year' } : {};
+}
 
 function genericTrackFor(stream, level) {
     const s = String(level || '').toLowerCase();
@@ -347,14 +333,15 @@ export function buildCourseTracks(courses = [], customDetails = {}, syllabusCata
 
         const key = `${stream}::${trackDef.id}`;
         if (!buckets.has(key)) {
-            buckets.set(key, { id: key, stream, title: trackDef.title, blurb: trackDef.blurb, order, levels: [] });
+            buckets.set(key, { id: key, trackType: trackDef.id, stream, title: trackDef.title, stage: trackDef.stage || '', blurb: trackDef.blurb, order, levels: [] });
         }
         buckets.get(key).levels.push({
             raw,
             level,
             stream,
             sort: levelOrder(level),
-            description: pres.fullDescription,
+            description: sanitizeAssociation(pres.fullDescription),
+            ...artLevelDetails(trackDef.id, level),
             targetAge: pres.targetAge,
             duration: pres.durationOnly,
             topics: pres.topics,
