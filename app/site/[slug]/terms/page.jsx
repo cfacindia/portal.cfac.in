@@ -33,7 +33,7 @@ export default async function SchoolTermsPage({ params }) {
 
                     <h2 className="font-bold text-lg text-slate-900">1. Educational Services & Admissions</h2>
                     <p>
-                        {school.name} offers structured educational training and courses in affiliation with the Contemporary Foundation for Art and Craft (CFAC). Admission approval, batch allocation, schedules, and course progression are governed by the institution&apos;s academic rules.
+                        {school.name} offers structured educational training and courses in association with the Contemporary Foundation for Art and Craft (CFAC). Admission approval, batch allocation, schedules, and course progression are governed by the institution&apos;s academic rules.
                     </p>
 
                     <h2 className="font-bold text-lg text-slate-900">2. Fee Structure & Digital Payment Processing</h2>
