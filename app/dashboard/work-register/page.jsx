@@ -267,28 +267,44 @@ export default function WorkRegister() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#f8fafc] absolute inset-0 text-slate-800" style={{ fontFamily: "'Inter', sans-serif" }}>
-      
-      <style dangerouslySetInnerHTML={{__html: `@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');`}} />
+    <div
+      className="flex flex-col min-h-full w-full bg-[#f8fafc] text-slate-800"
+      style={{ fontFamily: "'Inter', sans-serif" }}
+    >
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');`,
+        }}
+      />
 
       {toast && (
-          <div className={`fixed top-6 left-1/2 -translate-x-1/2 z-[300] px-6 py-3 rounded-full shadow-lg font-bold text-sm animate-in slide-in-from-top-4 fade-in duration-300 ${toast.type === 'error' ? 'bg-red-600 text-white shadow-red-200' : 'bg-emerald-600 text-white shadow-emerald-200'}`}>
-              {toast.message}
-          </div>
+        <div
+          className={`fixed top-6 left-1/2 -translate-x-1/2 z-[300] px-6 py-3 rounded-full shadow-lg font-bold text-sm animate-in slide-in-from-top-4 fade-in duration-300 ${
+            toast.type === 'error'
+              ? 'bg-red-600 text-white shadow-red-200'
+              : 'bg-emerald-600 text-white shadow-emerald-200'
+          }`}
+        >
+          {toast.message}
+        </div>
       )}
 
       {/* HEADER */}
-      <div className="px-8 py-6 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white shrink-0 shadow-sm z-10">
+      <div className="px-4 md:px-8 py-5 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white shrink-0 shadow-sm">
         <div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Office Work Register</h1>
-          <p className="text-sm font-medium text-slate-500 mt-1">Centralized task delegation and operations tracker.</p>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+            Office Work Register
+          </h1>
+          <p className="text-sm font-medium text-slate-500 mt-1">
+            Centralized task delegation and operations tracker.
+          </p>
         </div>
 
-        <button 
-            onClick={() => openForm(null)}
-            className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition-colors shadow-md"
+        <button
+          onClick={() => openForm(null)}
+          className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-lg font-bold text-sm transition-colors shadow-md whitespace-nowrap"
         >
-            <MdAddBox className="text-lg" /> Create Task
+          <MdAddBox className="text-lg" /> Create Task
         </button>
       </div>
 
@@ -349,7 +365,7 @@ export default function WorkRegister() {
       </div>
 
       {/* MAIN DATA LIST */}
-      <div className="flex-1 overflow-y-auto p-4 md:p-8 custom-scrollbar">
+      <div className="flex-1 p-4 md:p-8">
           <div className="max-w-[1400px] mx-auto space-y-4">
               
               {loading ? (

@@ -2,6 +2,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import ExamSessionSelector from '../components/ExamSessionSelector';
 import ExaminerCertificateStudio from '../components/ExaminerCertificateStudio';
+import InvitationVariablesSection from '../components/InvitationVariablesSection';
+import {
+  deriveDutyInvitationFields,
+  buildCustomVariablesPayload,
+  buildAppointmentLetterPreviewUrl
+} from '../components/invitationUtils';
 import { useRouter } from 'next/navigation';
 import { FaWhatsapp } from 'react-icons/fa';
 import {
@@ -155,6 +161,7 @@ export default function ExaminerRoster() {
     const rawPhone = examiner.whatsapp || examiner.phone || '';
     const cleanPhone = cleanIndianMobile(rawPhone);
     const defaultName = examiner.full_name || '';
+    const fallbackFields = deriveDutyInvitationFields(null);
 
     setDispatchModal({
       open: true,
@@ -174,9 +181,7 @@ export default function ExaminerRoster() {
       customPdfSize: '',
       uploadingPdf: false,
       var1_name: defaultName,
-      var2_centre: 'CFAC Designated Centre',
-      var3_date: '29 Nov 2026',
-      var4_time: '10:00 AM'
+      ...fallbackFields
     });
 
     try {
@@ -185,29 +190,14 @@ export default function ExaminerRoster() {
         const data = await res.json();
         const dutiesList = data.duties || [];
         const chosenDuty = initialDutyId ? dutiesList.find(d => d.id === initialDutyId) : (dutiesList[0] || null);
-        let centreText = 'CFAC Designated Centre';
-        let dateText = '29 Nov 2026';
-        let timeText = '10:00 AM';
-
-        if (chosenDuty) {
-          const cName = chosenDuty.center_name || chosenDuty.school_name || 'Designated Centre';
-          centreText = `${cName}${chosenDuty.city ? `, ${chosenDuty.city}` : ''}`;
-          if (chosenDuty.exam_date) {
-            dateText = new Date(chosenDuty.exam_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-          }
-          if (chosenDuty.start_time) {
-            timeText = String(chosenDuty.start_time).substring(0, 5);
-          }
-        }
+        const derived = deriveDutyInvitationFields(chosenDuty);
 
         setDispatchModal(prev => ({
           ...prev,
           duties: dutiesList,
           selectedDutyId: chosenDuty?.id || (dutiesList[0]?.id || null),
           var1_name: defaultName,
-          var2_centre: centreText,
-          var3_date: dateText,
-          var4_time: timeText,
+          ...derived,
           loadingDuties: false
         }));
       } else {
@@ -223,27 +213,12 @@ export default function ExaminerRoster() {
 
   const handleSelectDuty = (dutyId) => {
     const chosenDuty = (dispatchModal.duties || []).find(d => d.id === Number(dutyId));
-    let centreText = dispatchModal.var2_centre;
-    let dateText = dispatchModal.var3_date;
-    let timeText = dispatchModal.var4_time;
-
-    if (chosenDuty) {
-      const cName = chosenDuty.center_name || chosenDuty.school_name || 'Designated Centre';
-      centreText = `${cName}${chosenDuty.city ? `, ${chosenDuty.city}` : ''}`;
-      if (chosenDuty.exam_date) {
-        dateText = new Date(chosenDuty.exam_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-      }
-      if (chosenDuty.start_time) {
-        timeText = String(chosenDuty.start_time).substring(0, 5);
-      }
-    }
+    const derived = chosenDuty ? deriveDutyInvitationFields(chosenDuty) : {};
 
     setDispatchModal(prev => ({
       ...prev,
       selectedDutyId: Number(dutyId),
-      var2_centre: centreText,
-      var3_date: dateText,
-      var4_time: timeText
+      ...derived
     }));
   };
 
@@ -423,12 +398,7 @@ export default function ExaminerRoster() {
           adminName: adminName || 'Admin',
           custom_pdf_url: dispatchModal.attachmentMode === 'custom' ? finalCustomPdfUrl : null,
           custom_pdf_name: dispatchModal.attachmentMode === 'custom' ? dispatchModal.customPdfName : null,
-          custom_variables: {
-            var1: dispatchModal.var1_name,
-            var2: dispatchModal.var2_centre,
-            var3: dispatchModal.var3_date,
-            var4: dispatchModal.var4_time
-          }
+          custom_variables: buildCustomVariablesPayload(dispatchModal)
         })
       });
 
@@ -1779,7 +1749,7 @@ export default function ExaminerRoster() {
       {/* ========================================================================= */}
       {dispatchModal.open && dispatchModal.examiner && (() => {
         const selectedDuty = (dispatchModal.duties || []).find(d => d.id === dispatchModal.selectedDutyId) || dispatchModal.duties?.[0] || null;
-        const examDateFormatted = dispatchModal.var3_date || '29 Nov 2026';
+        const examDateFormatted = dispatchModal.var3_date || 'As Scheduled';
         const reportingTimeFormatted = dispatchModal.var4_time || '10:00 AM';
 
         return (
@@ -1912,71 +1882,10 @@ export default function ExaminerRoster() {
                   </div>
 
                   {/* EDITABLE TEMPLATE VARIABLES SECTION */}
-                  <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                        <MdEdit className="text-blue-600 text-sm" />
-                        <span>Template Message Variables (Editable)</span>
-                      </label>
-                      <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-semibold">
-                        Live Preview Sync
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
-                          Variable {'{{1}}'}: Examiner Name
-                        </label>
-                        <input
-                          type="text"
-                          value={dispatchModal.var1_name || ''}
-                          onChange={(e) => setDispatchModal(prev => ({ ...prev, var1_name: e.target.value }))}
-                          className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
-                          placeholder="Examiner Full Name"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
-                          Variable {'{{2}}'}: Exam Centre & Venue
-                        </label>
-                        <input
-                          type="text"
-                          value={dispatchModal.var2_centre || ''}
-                          onChange={(e) => setDispatchModal(prev => ({ ...prev, var2_centre: e.target.value }))}
-                          className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
-                          placeholder="Centre Name, City"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
-                          Variable {'{{3}}'}: Exam Date
-                        </label>
-                        <input
-                          type="text"
-                          value={dispatchModal.var3_date || ''}
-                          onChange={(e) => setDispatchModal(prev => ({ ...prev, var3_date: e.target.value }))}
-                          className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
-                          placeholder="e.g. 29 Nov 2026"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
-                          Variable {'{{4}}'}: Reporting Time
-                        </label>
-                        <input
-                          type="text"
-                          value={dispatchModal.var4_time || ''}
-                          onChange={(e) => setDispatchModal(prev => ({ ...prev, var4_time: e.target.value }))}
-                          className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
-                          placeholder="e.g. 10:00 AM"
-                        />
-                      </div>
-                    </div>
-                  </div>
+                  <InvitationVariablesSection
+                    dispatchModal={dispatchModal}
+                    setDispatchModal={setDispatchModal}
+                  />
 
                   {/* Recipient Contact Details */}
                   <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-3">
@@ -2073,7 +1982,7 @@ export default function ExaminerRoster() {
                           <span className="truncate">CFAC_Appointment_Letter.pdf (Official System Draft)</span>
                         </div>
                         <a
-                          href={`https://cfac.in/api/exam-ops/examiners/${dispatchModal.examiner.id}/appointment-letter?duty_id=${dispatchModal.selectedDutyId || ''}&var1=${encodeURIComponent(dispatchModal.var1_name || '')}&var2=${encodeURIComponent(dispatchModal.var2_centre || '')}&var3=${encodeURIComponent(dispatchModal.var3_date || '')}&var4=${encodeURIComponent(dispatchModal.var4_time || '')}`}
+                          href={buildAppointmentLetterPreviewUrl(dispatchModal.examiner.id, dispatchModal)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="px-2.5 py-1 bg-white hover:bg-blue-100 text-blue-700 font-bold rounded-md border border-blue-300 text-[11px] whitespace-nowrap transition-colors"
@@ -2195,7 +2104,7 @@ export default function ExaminerRoster() {
                                   ? dispatchModal.customPdfName 
                                   : `CFAC_Appointment_Letter_${(dispatchModal.var1_name || 'Examiner').replace(/\s+/g, '_')}.pdf`}
                               </div>
-                              <div className="text-[10px] text-slate-500">Official Letter Document • 1 Page</div>
+                              <div className="text-[10px] text-slate-500">Official Letter Document • 2 Pages (PDF)</div>
                             </div>
                           </div>
 
