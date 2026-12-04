@@ -2,6 +2,7 @@ import React from 'react';
 import { fetchSchoolSiteOrRedirect, getSiteBasePath } from './lib';
 import { SiteNotFound } from './SiteChrome';
 import SiteLanding from './SiteLanding';
+import { sanitizeAssociation } from './courseHelpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,9 +12,13 @@ export async function generateMetadata({ params }) {
     if (!data) {
         return { title: 'Institution Website Not Found | CFAC Network' };
     }
+    const name = sanitizeAssociation(data.school.name);
     return {
-        title: `${data.school.name} | Official Website`,
-        description: data.website.tagline || `${data.school.name} (${data.school.code}) — Associated Institution of Contemporary Foundation for Art and Craft.`
+        title: `${name} | Official Website`,
+        description: sanitizeAssociation(
+            data.website.tagline ||
+            `${name} (${data.school.code}) \u2014 Associated Institution of Contemporary Foundation for Art and Craft.`
+        )
     };
 }
 
