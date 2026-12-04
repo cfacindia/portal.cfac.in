@@ -189,19 +189,28 @@ export default function SiteLanding({ data, basePath }) {
                             <h1 className="mt-5 text-balance font-site-display text-3xl font-bold leading-[1.12] text-slate-900 sm:text-4xl lg:text-[3.1rem]">
                                 {heroTitle}
                             </h1>
-                            <p className="mt-4 max-w-xl text-pretty text-base leading-relaxed text-slate-600 sm:text-lg">{tagline}</p>
+                            <p className="mt-3 max-w-xl text-pretty text-sm leading-relaxed text-slate-600 sm:mt-4 sm:text-lg">{tagline}</p>
 
-                            <div className="mt-6 flex flex-wrap items-center gap-3">
+                            <div className="site-matte mt-5 overflow-hidden rounded-2xl p-1.5 lg:hidden">
+                                <div className="relative overflow-hidden rounded-xl">
+                                    <img src={heroImage} alt={`${schoolName} atelier and learning spaces`} className="h-40 w-full object-cover sm:h-64" />
+                                    <div className="absolute bottom-2 left-2 flex items-center gap-2 rounded-full bg-white/95 px-3 py-2 text-xs font-bold text-slate-800 shadow-sm">
+                                        <LiveDot /> Admissions Open {sessionLabel}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="mt-5 flex flex-wrap items-stretch gap-2.5 sm:mt-6 sm:items-center sm:gap-3">
                                 <AdmissionButton
                                     fallbackHref="#admissions"
-                                    className="site-primary-bg inline-flex min-h-[52px] items-center gap-2.5 rounded-full px-6 text-sm font-bold shadow-md transition-transform hover:-translate-y-0.5"
+                                    className="site-primary-bg inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold shadow-sm transition-transform hover:-translate-y-0.5 sm:w-auto sm:rounded-full sm:px-6"
                                 >
                                     <LiveDot className="bg-green-300" />
                                     Admission Open &mdash; Apply Online
                                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                                 </AdmissionButton>
                                 {showCourses && (
-                                    <a href="#courses" className="site-primary-outline inline-flex min-h-[52px] items-center rounded-full px-6 text-sm font-bold">
+                                    <a href="#courses" className="site-primary-outline inline-flex min-h-[48px] flex-1 items-center justify-center rounded-xl px-3 text-center text-sm font-bold sm:min-h-[52px] sm:flex-none sm:rounded-full sm:px-6">
                                         Explore Courses
                                     </a>
                                 )}
@@ -210,7 +219,7 @@ export default function SiteLanding({ data, basePath }) {
                                         href={whatsappHref}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="inline-flex min-h-[52px] items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-5 text-sm font-bold text-emerald-800 hover:bg-emerald-100"
+                                        className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2 text-center text-sm font-bold text-emerald-800 hover:bg-emerald-100 sm:min-h-[52px] sm:flex-none sm:rounded-full sm:px-5"
                                     >
                                         <MessageCircle className="h-4 w-4" aria-hidden="true" /> WhatsApp Inquiry
                                     </a>
@@ -221,13 +230,13 @@ export default function SiteLanding({ data, basePath }) {
                                 {trust.map((t) => (
                                     <div key={t.label} className="rounded-2xl border border-slate-200 bg-white px-3.5 py-3 shadow-sm">
                                         <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{t.label}</dt>
-                                        <dd className="mt-1 truncate font-site-display text-base font-bold text-slate-900">{t.value}</dd>
+                                        <dd className="mt-1 break-words font-site-display text-sm font-bold leading-snug text-slate-900 sm:text-base">{t.value}</dd>
                                     </div>
                                 ))}
                             </dl>
                         </div>
 
-                        <div className="site-rise-2 lg:col-span-5">
+                        <div className="site-rise-2 hidden lg:col-span-5 lg:block">
                             <div className="relative mx-auto w-full max-w-md lg:max-w-none">
                                 <div className="site-matte site-arch p-3">
                                     <div className="site-arch relative h-[340px] overflow-hidden bg-[#FAF8F5] sm:h-[420px] lg:h-[calc(100svh-250px)] lg:max-h-[500px] lg:min-h-[380px]">
@@ -249,7 +258,7 @@ export default function SiteLanding({ data, basePath }) {
                 </section>
 
                 {/* 2A. ABOUT */}
-                <section id="about" className="bg-white px-4 py-16 sm:px-6 md:py-24">
+                <section id="about" className="bg-white px-4 py-12 sm:px-6 sm:py-16 md:py-24">
                     <div className="mx-auto grid max-w-7xl grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-16">
                         <Reveal className="lg:col-span-6">
                             <p className="site-primary-text text-xs font-bold uppercase tracking-[0.2em]">About The Institution</p>
@@ -291,10 +300,10 @@ export default function SiteLanding({ data, basePath }) {
 
                 {/* 2B. PRINCIPAL'S DESK */}
                 {showPrincipal && (
-                    <section id="principal" className="site-paper border-y site-hairline px-4 py-16 sm:px-6 md:py-24">
+                    <section id="principal" className="site-paper border-y site-hairline px-4 py-12 sm:px-6 sm:py-16 md:py-24">
                         <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-14">
                             <div className="flex flex-col items-center lg:col-span-4">
-                                <div className="site-matte site-arch w-64 p-2.5 sm:w-72">
+                                <div className="site-matte site-arch w-48 max-w-full p-2 sm:w-72 sm:p-2.5">
                                     <div className="site-arch relative aspect-[4/5] overflow-hidden bg-white">
                                         {principalPhoto ? (
                                             <img src={principalPhoto} alt={school.principal_name || 'Principal'} className="h-full w-full object-cover" />
@@ -334,7 +343,7 @@ export default function SiteLanding({ data, basePath }) {
 
                 {/* 2C. ACHIEVEMENTS */}
                 {showAchievements && (
-                    <section id="achievements" className="bg-white px-4 py-16 sm:px-6 md:py-24">
+                    <section id="achievements" className="bg-white px-4 py-12 sm:px-6 sm:py-16 md:py-24">
                         <div className="mx-auto max-w-7xl">
                             <SectionHeading
                                 eyebrow="Honours & Recognition"
@@ -348,7 +357,7 @@ export default function SiteLanding({ data, basePath }) {
 
                 {/* 3. COURSES */}
                 {showCourses && (
-                    <section id="courses" className="site-paper border-y site-hairline px-4 py-16 sm:px-6 md:py-24">
+                    <section id="courses" className="site-paper border-y site-hairline px-4 py-12 sm:px-6 sm:py-16 md:py-24">
                         <div className="mx-auto max-w-7xl">
                             <SectionHeading
                                 eyebrow="Academic Programs"
@@ -367,7 +376,7 @@ export default function SiteLanding({ data, basePath }) {
 
                 {/* 5. HALL OF FAME & GALLERY */}
                 {showGallery && (
-                    <section id="gallery" className="site-paper px-4 py-16 sm:px-6 md:py-24">
+                    <section id="gallery" className="site-paper px-4 py-12 sm:px-6 sm:py-16 md:py-24">
                         <div className="mx-auto max-w-7xl">
                             <SectionHeading
                                 eyebrow="Student Showcase"
@@ -416,7 +425,7 @@ export default function SiteLanding({ data, basePath }) {
                 </section>
 
                 {/* 7. CONTACT */}
-                <section id="contact" className="site-paper border-t site-hairline px-4 py-16 sm:px-6 md:py-24">
+                <section id="contact" className="site-paper border-t site-hairline px-4 py-12 sm:px-6 sm:py-16 md:py-24">
                     <div className="mx-auto max-w-7xl">
                         <SectionHeading
                             eyebrow="Admissions & Verification Desk"

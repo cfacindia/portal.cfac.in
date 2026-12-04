@@ -121,7 +121,7 @@ const SITE_CSS = `
 
 export default function SchoolSiteLayout({ children }) {
     return (
-        <div className={`${playfair.variable} ${jakarta.variable} site-root font-site-sans min-h-screen overflow-x-hidden`}>
+        <div className={`${playfair.variable} ${jakarta.variable} site-root font-site-sans min-h-screen overflow-x-clip`}>
             <style dangerouslySetInnerHTML={{ __html: SITE_CSS }} />
             {children}
         </div>

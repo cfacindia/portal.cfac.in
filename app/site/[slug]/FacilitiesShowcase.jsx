@@ -228,9 +228,9 @@ export default function FacilitiesShowcase({ school, event }) {
     ];
 
     return (
-        <section id="facilities" className="site-mist border-y site-hairline px-4 py-16 sm:px-6 md:py-24">
+        <section id="facilities" className="site-mist border-y site-hairline px-4 py-12 sm:px-6 sm:py-16 md:py-24">
             <div className="mx-auto max-w-7xl">
-                <div className="site-matte relative overflow-hidden rounded-[2rem] p-6 sm:p-10 lg:p-12">
+                <div className="site-matte relative overflow-hidden rounded-3xl p-5 sm:rounded-[2rem] sm:p-10 lg:p-12">
                     <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
                         <div className="lg:col-span-7">
                             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -260,7 +260,7 @@ export default function FacilitiesShowcase({ school, event }) {
                                 </a>
                                 <a
                                     href={SITE_LINKS.portal}
-                                    className="site-primary-outline inline-flex min-h-[54px] items-center gap-2 rounded-full px-6 text-sm font-bold"
+                                    className="site-primary-outline inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-3 text-center text-sm font-bold sm:min-h-[54px] sm:w-auto sm:rounded-full sm:px-6"
                                 >
                                     Launch Web Student Portal <ExternalLink className="h-4 w-4" aria-hidden="true" />
                                 </a>

@@ -38,7 +38,7 @@ function TrackCard({ track }) {
                                         aria-selected={isActive}
                                         aria-controls={panelId}
                                         onClick={() => setActive(i)}
-                                        className={`min-h-[36px] rounded-full border px-3.5 text-xs font-bold transition-colors sm:text-[13px] ${
+                                        className={`min-h-[44px] rounded-full border px-3.5 text-xs font-bold transition-colors sm:min-h-[36px] sm:text-[13px] ${
                                             isActive
                                                 ? 'site-primary-bg border-transparent shadow-sm'
                                                 : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'

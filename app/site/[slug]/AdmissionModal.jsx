@@ -30,7 +30,7 @@ const EMPTY_FORM = {
 };
 
 const inputCls =
-    'w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[color:var(--site-primary)] focus:outline-none focus:ring-2 focus:ring-[color:color-mix(in_srgb,var(--site-primary)_25%,transparent)]';
+    'w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 sm:text-sm placeholder:text-slate-400 focus:border-[color:var(--site-primary)] focus:outline-none focus:ring-2 focus:ring-[color:color-mix(in_srgb,var(--site-primary)_25%,transparent)]';
 
 function Field({ id, label, required, hint, error, children }) {
     return (
@@ -395,7 +395,7 @@ export default function AdmissionModal({ open, onClose, initialCourse, school, c
                                         return (
                                             <li key={s.id} aria-current={current ? 'step' : undefined}>
                                                 <div className={`h-1.5 rounded-full ${done || current ? 'site-primary-bg' : 'bg-slate-200'}`} />
-                                                <p className={`mt-1.5 flex items-center gap-1 text-[11px] font-bold ${current ? 'site-primary-text' : done ? 'text-slate-700' : 'text-slate-400'}`}>
+                                                <p className={`mt-1.5 hidden items-center gap-1 text-[11px] font-bold sm:flex ${current ? 'site-primary-text' : done ? 'text-slate-700' : 'text-slate-400'}`}>
                                                     {done ? <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> : <span>{s.id}.</span>}
                                                     <span className="truncate">{s.label}</span>
                                                 </p>
@@ -404,6 +404,7 @@ export default function AdmissionModal({ open, onClose, initialCourse, school, c
                                     })}
                                 </ol>
                             )}
+                            {!receipt && <p className="site-primary-text mt-2 text-xs font-bold sm:hidden">Step {step} of 3 &bull; {STEPS[step - 1].label}</p>}
                         </div>
 
                         {/* Body */}
@@ -482,13 +483,25 @@ export default function AdmissionModal({ open, onClose, initialCourse, school, c
                                             <div>
                                                 <p className="mb-2 text-xs font-bold text-slate-700">Level offered at {schoolName} <span className="text-rose-600">*</span></p>
                                                 {form.stream ? (
-                                                    <PillGroup
-                                                        label="Level"
-                                                        options={levelOptions.map((l) => ({ value: l.level, label: l.level }))}
-                                                        value={form.class_grade}
-                                                        onChange={(v) => setField('class_grade', v)}
-                                                        error={errors.class_grade}
-                                                    />
+                                                    <>
+                                                        <div className="sm:hidden">
+                                                            <label htmlFor="adm-level" className="sr-only">Level offered at {schoolName}</label>
+                                                            <select id="adm-level" className={inputCls} value={form.class_grade} onChange={(e) => setField('class_grade', e.target.value)} aria-invalid={Boolean(errors.class_grade)}>
+                                                                <option value="">Select a level</option>
+                                                                {levelOptions.map((l) => <option key={l.raw} value={l.level}>{l.level}</option>)}
+                                                            </select>
+                                                            {errors.class_grade && <p className="mt-1 text-xs font-semibold text-rose-600">{errors.class_grade}</p>}
+                                                        </div>
+                                                        <div className="hidden sm:block">
+                                                            <PillGroup
+                                                                label="Level"
+                                                                options={levelOptions.map((l) => ({ value: l.level, label: l.level }))}
+                                                                value={form.class_grade}
+                                                                onChange={(v) => setField('class_grade', v)}
+                                                                error={errors.class_grade}
+                                                            />
+                                                        </div>
+                                                    </>
                                                 ) : (
                                                     <p className="rounded-xl border border-dashed border-slate-300 px-4 py-3 text-xs text-slate-500">
                                                         Choose a stream to see the levels this institution offers.

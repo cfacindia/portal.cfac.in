@@ -270,9 +270,9 @@ export function MobileBottomDock({ phone, whatsappHref, showStudentLogin, homeHr
                 )}
                 <AdmissionButton
                     fallbackHref={`${homeHref}#admissions`}
-                    className="site-primary-bg flex min-h-[48px] flex-[1.6] items-center justify-center gap-2 rounded-xl px-3 text-sm font-bold shadow-sm"
+                    className="site-primary-bg flex min-h-[48px] flex-[1.5] items-center justify-center gap-1.5 rounded-xl px-2 text-center text-xs font-bold leading-tight shadow-sm sm:text-sm"
                 >
-                    <LiveDot className="bg-green-300" /> Admission Open
+                    <LiveDot className="shrink-0 bg-green-300" /> <span>Admission Open</span>
                 </AdmissionButton>
             </div>
         </div>

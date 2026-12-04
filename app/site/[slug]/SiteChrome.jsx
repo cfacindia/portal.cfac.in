@@ -134,7 +134,7 @@ export function SiteNavbar({ school, website, basePath, navItems }) {
                         )}
                         <AdmissionButton
                             fallbackHref={`${homeHref}#admissions`}
-                            className="site-primary-bg inline-flex min-h-[44px] items-center gap-2 rounded-full px-3 text-xs font-bold shadow-sm sm:px-5 sm:text-sm"
+                            className="site-primary-bg hidden min-h-[44px] items-center gap-2 rounded-full px-3 text-xs font-bold shadow-sm sm:inline-flex sm:px-5 sm:text-sm"
                         >
                             <LiveDot className="bg-green-300" />
                             <span className="whitespace-nowrap">Admission Open</span>
